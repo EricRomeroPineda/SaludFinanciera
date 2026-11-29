@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { pool } from './db.js'
 import { readImage } from './evidence.js'
-import { saveMovementInTransaction } from '../saludFinanciera/server/movements.js'
+import { saveMovementInTransaction, classifyExpense } from '../saludFinanciera/server/movements.js'
 import { getAjoGeminiContext, processAjoMessage } from '../saludFinanciera/server/ajo-service.js'
+import { getAjoSuggestion } from '../saludFinanciera/server/ajo-finance.js'
 
 function invalid(message, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode })
@@ -138,10 +139,11 @@ export async function saveConfirmedMovement(userId, input) {
       return { ok: true, id: existing[0].movementId, duplicate: true }
     }
     const result = await saveMovementInTransaction(connection, userId, {
-      operation: 'expense',
+      operation: input.operation === 'transfer' ? 'transfer' : 'expense',
       amount: input.amount,
       date: input.date,
       originAccountId: input.originAccountId,
+      destinationAccountId: input.operation === 'transfer' ? input.destinationAccountId : null,
       categoryId: input.categoryId || null,
       description: input.description,
     })
@@ -161,6 +163,20 @@ export async function saveConfirmedMovement(userId, input) {
 
 export async function handleAjoRoute(request, response, url, { getUserId, readJson, sendJson }) {
   const route = `${request.method} ${url.pathname}`
+  if (route === 'GET /api/ajo/suggestion') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    sendJson(response, 200, { suggestion: await getAjoSuggestion(userId) })
+    return true
+  }
+  if (route === 'POST /api/ajo/classify') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const input = await readJson(request)
+    if (input.confirm !== true) throw invalid('Revisa la categoría y confirma el cambio.')
+    sendJson(response, 200, await classifyExpense(userId, input.movementId, input.categoryId))
+    return true
+  }
   if (route === 'POST /api/ajo') {
     const userId = await getUserId(request, response)
     if (!userId) return true

@@ -29,6 +29,7 @@ class FinancialCalendar extends LitElement {
     revision: { attribute: false },
     scope: { state: true },
     familyView: { type: Boolean },
+    assistantFilter: { attribute: false },
   }
 
   constructor() {
@@ -121,12 +122,19 @@ class FinancialCalendar extends LitElement {
   }
 
   renderMonthlyTable(monthTitle) {
-    const items = this.data?.movements || []
+    const filter = this.assistantFilter
+    const items = (this.data?.movements || []).filter((row) => (!filter?.accountId
+      || Number(row.originAccountId) === Number(filter.accountId) || Number(row.destinationAccountId) === Number(filter.accountId))
+      && (!filter?.period || (row.date >= filter.period.start && row.date <= filter.period.end)))
     const period = this.scope === 'all' ? 'Todos los registros'
       : this.scope === 'year' ? `Año ${this.month.slice(0, 4)}` : monthTitle
     return html`
       <section class="calendar-card monthly-register">
         <h2>Registro general · ${period}</h2>
+        ${filter ? html`<p class="day-total">Filtro de Ajo en este registro:
+          ${filter.accountName || 'Todas las cuentas'}${filter.period ? ` · ${filter.period.start}–${filter.period.end}` : ''}.
+          <button class="calendar-action" type="button" @click=${() => { this.assistantFilter = null }}>Quitar filtro</button>
+        </p>` : ''}
         <label class="register-scope">Mostrar
           <select aria-label="Periodo del registro general" .value=${this.scope}
             @change=${(event) => { this.scope = event.currentTarget.value; this.loadMonth() }}>

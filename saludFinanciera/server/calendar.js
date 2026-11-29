@@ -12,7 +12,7 @@ function invalid(message) {
   return error
 }
 
-export async function getCalendarData(userId, month, scope = 'month') {
+export async function getCalendarData(userId, month, scope = 'month', { includeDescriptions = false } = {}) {
   if (!['all', 'year', 'month'].includes(scope)) throw invalid('Selecciona todos los registros, año o mes.')
   if (!/^\d{4}-\d{2}$/.test(month)) {
     throw invalid('El mes debe tener formato AAAA-MM.')
@@ -66,7 +66,7 @@ export async function getCalendarData(userId, month, scope = 'month') {
   )
 
   const [movements] = await pool.execute(
-    `SELECT m.id, m.monto AS amount, ${movementSharingFields},
+    `SELECT m.id, m.monto AS amount, ${includeDescriptions ? 'm.descripcion AS description,' : ''} ${movementSharingFields},
             EXISTS(SELECT 1 FROM movimiento_evidencia AS e WHERE e.id_movimiento = m.id) AS hasEvidence,
             DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
             m.id_categoria AS categoryId, m.id_plan_futuro AS planId,

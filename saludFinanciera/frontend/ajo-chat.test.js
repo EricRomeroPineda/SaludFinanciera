@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { test } from 'node:test'
+import { pool } from '../../server/db.js'
+import { installAjoFixtures } from '../server/ajo-fixtures.js'
+import { handleAjoRoute } from '../../server/ajo.js'
+
+registerHooks({
+  load(url, context, next) {
+    if (url.endsWith('.css?inline')) return { format: 'module', source: 'export default ""', shortCircuit: true }
+    return next(url, context)
+  },
+})
+const components = new Map()
+globalThis.customElements = { define: (name, component) => components.set(name, component) }
+const { AjoChat } = await import('./ajo-chat.js')
+await import('./salud-financiera.js')
+const methods = (prototype) => Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(prototype))
+  .filter(([name, descriptor]) => name !== 'constructor' && typeof descriptor.value === 'function')
+  .map(([name, descriptor]) => [name, descriptor.value]))
+const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
+  : value?.strings ? value.strings.reduce((output, part, index) => output + part + flatten(value.values[index]), '')
+    : value == null || typeof value === 'function' ? '' : String(value)
+
+function state(changes = {}) {
+  return {
+    ...methods(AjoChat.prototype), messages: [], context: {}, sessionId: 7, showOptions: true, opened: true,
+    busy: false, useGemini: false, receiptFile: null, requestUpdate() {}, dispatchEvent() {},
+    renderRoot: { querySelector: () => null }, ...changes,
+  }
+}
+
+function api(t) {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 29, 12) })
+  const data = installAjoFixtures(t, pool)
+  let userId = 7
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (path, options = {}) => {
+    requests.push({ path, options })
+    let status = 200
+    let payload
+    try {
+      const handled = await handleAjoRoute({ method: options.method || 'GET' }, {}, new URL(path, 'http://localhost'), {
+        getUserId: async () => userId,
+        readJson: async () => JSON.parse(options.body),
+        sendJson: (_, code, result) => { status = code; payload = result },
+      })
+      assert.equal(handled, true)
+    } catch (error) {
+      status = error.statusCode || 500
+      payload = { error: error.message }
+    }
+    return new Response(JSON.stringify(payload), { status })
+  })
+  return { data, requests, login: (id) => { userId = id } }
+}
+
+test('chat journey: typed account question, real-name choice, esa cuenta, then largest expense', async (t) => {
+  api(t)
+  const chat = state()
+  await chat.sendMessage('¿Cuánto tengo en BBVA?')
+  const choice = chat.messages.at(-1).data
+  assert.equal(choice.intent, 'account-choice')
+  await chat.sendMessage(choice.resume.message, choice.resume.action, '', { accountId: 71 })
+  assert.equal(chat.context.accountId, 71)
+  await chat.sendMessage('¿Y cuánto gasté de esa cuenta esta quincena?')
+  assert.equal(chat.messages.at(-1).data.total, 201.99)
+  await chat.sendMessage('Muéstrame el gasto más grande')
+  assert.equal(chat.messages.at(-1).data.movements[0].id, 701)
+  assert.equal(chat.context.accountId, 71)
+  assert.equal(chat.busy, false)
+  assert.equal(chat.showOptions, false)
+})
+
+test('chat journey: suggestion opens a preview; confirmation refreshes advice and comparison and fires screen refresh', async (t) => {
+  const { data } = api(t)
+  const events = []
+  const chat = state({ dispatchEvent: (event) => events.push(event.type) })
+  await chat.sendMessage('', 'explain')
+  await chat.refreshSuggestion()
+  assert.equal(chat.suggestion.kind, 'classification')
+  await chat.runAction(chat.suggestion.action)
+  const preview = chat.messages.at(-1)
+  assert.equal(preview.data.intent, 'classify')
+  assert.equal(data.updates, 0)
+  chat.updateData(preview.id, { ...preview.data, categoryId: 21 })
+  await chat.confirmClassification(chat.messages.find((row) => row.id === preview.id))
+  assert.equal(data.updates, 1)
+  assert.equal(chat.messages.find((row) => row.id === preview.id).data.saved, true)
+  assert.notEqual(chat.suggestion.kind, 'classification')
+  assert.ok(events.includes('finance-data-changed'))
+  const explanation = chat.messages.find((row) => row.data?.intent === 'explain').data
+  assert.equal(explanation.categories.find((row) => row.name === 'Comida').current, 901.99)
+})
+
+test('discarded suggestion stays hidden on reopening and becomes visible when its situation changes', async (t) => {
+  const store = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  })
+  Object.defineProperty(globalThis, 'localStorage', { value: {
+    getItem: (key) => store.get(key), setItem: (key, value) => store.set(key, value),
+  }, configurable: true })
+  const chat = state({ suggestion: { id: 'situation-a' } })
+  chat.dismissSuggestion()
+  assert.equal(chat.suggestionDismissed(), true)
+  const reopened = state({ suggestion: { id: 'situation-a' } })
+  assert.equal(reopened.suggestionDismissed(), true)
+  reopened.suggestion = { id: 'situation-b' }
+  assert.equal(reopened.suggestionDismissed(), false)
+})
+
+test('suggestion and actions do not replace the composer or remove free typing', () => {
+  const chat = state({ suggestion: { id: 'a', message: 'Consejo ficticio', evidence: 'Dato ficticio', action: { label: 'Actuar' } },
+    suggestionDismissed: () => false })
+  const markup = flatten(chat.render())
+  assert.match(markup, /Sugerencia de Ajo/)
+  assert.match(markup, /Consejo ficticio/)
+  assert.match(markup, /Dato ficticio/)
+  assert.match(markup, /Actuar/)
+  assert.match(markup, /<footer class="composer">/)
+  assert.match(markup, /Pregúntame o cuéntame un gasto/)
+  assert.match(AjoChat.styles.cssText, /grid-template-rows: auto auto minmax\(0, 1fr\) auto/)
+  assert.match(AjoChat.styles.cssText, /@media \(max-width: 650px\)/)
+})
+
+test('navigation opens the actual account and preserves account/period filters in the movement register', async () => {
+  const prototype = components.get('salud-financiera').prototype
+  const calendar = { loadMonth: async () => {}, selectedDay: '' }
+  const account = { id: 71, name: 'BBVA Nómina' }
+  const finance = {
+    ...methods(prototype), dashboard: { accounts: [account] }, refreshDashboard: async () => {},
+    updateComplete: Promise.resolve(), renderRoot: { querySelector: () => calendar },
+  }
+  await finance.navigateFromAjo({ target: 'account', accountId: 71 })
+  assert.equal(finance.activeTab, 'cards')
+  assert.equal(finance.selectedCard, account)
+  await finance.navigateFromAjo({ target: 'movements', accountId: 71, period: { start: '2026-11-16', end: '2026-11-29' } })
+  assert.equal(finance.activeTab, 'movements')
+  assert.equal(calendar.assistantFilter.accountId, 71)
+  assert.equal(calendar.assistantFilter.period.start, '2026-11-16')
+  assert.equal(calendar.scope, 'all')
+  await finance.navigateFromAjo({ target: 'account', accountId: 81 })
+  assert.match(finance.error, /no está disponible/)
+})
+
+test('a late response from a previous user cannot restore their financial data after clearing the session', async (t) => {
+  let resolve
+  t.mock.method(globalThis, 'fetch', () => new Promise((done) => { resolve = done }))
+  const chat = state()
+  const pending = chat.sendMessage('¿Cuánto dinero tengo?')
+  chat.clearConversation()
+  chat.sessionId = 8
+  resolve(new Response(JSON.stringify({ intent: 'balance', message: 'Respuesta anterior',
+    context: { accountId: 71 }, accounts: [{ name: 'Cuenta privada de A' }] })))
+  await pending
+  assert.equal(chat.messages.length, 1)
+  assert.equal(chat.messages[0].id, 'welcome')
+  assert.deepEqual(chat.context, {})
+  assert.equal(chat.busy, false)
+})
+
+test('the movement action filters the real register and financial revisions reload subscriptions', () => {
+  const calendar = {
+    ...methods(components.get('financial-calendar').prototype), scope: 'all', loading: false,
+    assistantFilter: { accountId: 71, accountName: 'BBVA Nómina', period: { start: '2026-11-16', end: '2026-11-29' } },
+    data: { movements: [
+      { id: 1, date: '2026-11-20', originAccountId: 71, amount: 5 },
+      { id: 2, date: '2026-11-15', originAccountId: 71, amount: 500 },
+      { id: 3, date: '2026-11-20', originAccountId: 81, amount: 900 },
+    ] },
+  }
+  const markup = flatten(calendar.renderMonthlyTable('Noviembre'))
+  assert.match(markup, /\$5\.00/)
+  assert.doesNotMatch(markup, /\$500\.00|\$900\.00/)
+  assert.match(markup, /Quitar filtro/)
+  let reloads = 0
+  const subscriptions = { started: true, load: () => { reloads++ } }
+  components.get('finance-subscriptions').prototype.updated.call(subscriptions, new Set(['revision']))
+  assert.equal(reloads, 1)
+})

@@ -3,12 +3,15 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { pool } from './db.js'
 import { extractReceiptFields, handleAjoRoute, saveConfirmedMovement } from './ajo.js'
+import { installAjoFixtures } from '../saludFinanciera/server/ajo-fixtures.js'
 
 test('Ajo routes authenticate before reading a message or confirmation body', async () => {
   for (const [method, path] of [
     ['POST', '/api/ajo'],
     ['POST', '/api/ajo/confirm-movement'],
     ['POST', '/api/ajo/receipt-ocr'],
+    ['GET', '/api/ajo/suggestion'],
+    ['POST', '/api/ajo/classify'],
   ]) {
     let bodyRead = false
     const response = {}
@@ -25,6 +28,50 @@ test('Ajo routes authenticate before reading a message or confirmation body', as
     assert.equal(response.status, 401)
     assert.equal(bodyRead, false)
   }
+})
+
+test('Ajo data stays available when Gemini is unconfigured, out of quota, or offline; no financial fields leave Node', async (t) => {
+  installAjoFixtures(t, pool)
+  const originalKey = process.env.GEMINI_API_KEY
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = originalKey
+  })
+  process.env.GEMINI_API_KEY = 'fictitious-test-key'
+  const prompts = []
+  for (const mode of ['quota', 'offline', 'missing']) {
+    if (mode === 'missing') delete process.env.GEMINI_API_KEY
+    t.mock.method(globalThis, 'fetch', async (_, options) => {
+      prompts.push(options.body)
+      if (mode === 'offline') throw new Error('Servicio no disponible')
+      return new Response('{}', { status: 429 })
+    })
+    let result
+    await handleAjoRoute({ method: 'POST' }, {}, new URL('http://localhost/api/ajo'), {
+      getUserId: async () => 7,
+      readJson: async () => ({ message: '¿Cuánto dinero tengo?', useGemini: true, userId: 8 }),
+      sendJson: (_, status, payload) => { assert.equal(status, 200); result = payload },
+    })
+    assert.equal(result.intent, 'balance')
+    assert.equal(result.available, 2000)
+    assert.equal(result.accounts.length, 3)
+    assert.ok(['error', 'unconfigured'].includes(result.gemini.status))
+  }
+  assert.equal(prompts.length, 2)
+  for (const body of prompts) assert.doesNotMatch(body, /1600|8000|BBVA|CLABE|Cuánto|movements|accounts/)
+})
+
+test('classification route requires confirmation and rejects foreign resources using the server session', async (t) => {
+  const data = installAjoFixtures(t, pool)
+  const helpers = (input) => ({
+    getUserId: async () => 7,
+    readJson: async () => input,
+    sendJson: () => {},
+  })
+  const url = new URL('http://localhost/api/ajo/classify')
+  await assert.rejects(handleAjoRoute({ method: 'POST' }, {}, url, helpers({ movementId: 701, categoryId: 21 })), { statusCode: 400 })
+  await assert.rejects(handleAjoRoute({ method: 'POST' }, {}, url, helpers({ movementId: 801, categoryId: 22, confirm: true, userId: 8 })), { statusCode: 404 })
+  assert.equal(data.updates, 0)
 })
 
 test('local receipt OCR extracts a Mexican date, merchant and total without external services', () => {
@@ -89,4 +136,54 @@ test('confirming the same expense twice returns its movement without changing th
   assert.deepEqual(await saveConfirmedMovement(7, input), { ok: true, id: 99, duplicate: true })
   assert.equal(movementInserts, 1)
   assert.equal(balanceUpdates, 1)
+})
+
+test('confirmed card payments use existing movement rules and an idempotency key without accepting a foreign destination', async (t) => {
+  let savedId = null
+  let inserts = 0
+  let updates = 0
+  let foreignDestination = false
+  t.mock.method(pool, 'getConnection', async () => ({
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release() {},
+    execute: async (sql, params) => {
+      if (sql.startsWith('INSERT INTO ajo_confirmacion')) return [{ affectedRows: 1 }]
+      if (sql.startsWith('SELECT id_movimiento AS movementId')) return [[{ movementId: savedId }]]
+      if (sql.startsWith('SELECT id, disponible, tipo FROM cuenta')) {
+        assert.deepEqual(params, [7, 71, foreignDestination ? 81 : 73])
+        assert.match(sql, /id_usuario = \?/)
+        return [[{ id: 71, disponible: '1600', tipo: 'Tarjeta de débito' },
+          ...(!foreignDestination ? [{ id: 73, disponible: '8000', tipo: 'Tarjeta de crédito' }] : [])]]
+      }
+      if (sql.startsWith('UPDATE cuenta SET disponible')) {
+        updates++
+        return [{ affectedRows: 1 }]
+      }
+      if (sql.startsWith('INSERT INTO movimiento')) {
+        assert.equal(params[4], 71)
+        assert.equal(params[5], 73)
+        assert.equal(params[6], '600.00')
+        inserts++
+        return [{ insertId: 950 }]
+      }
+      if (sql.startsWith('UPDATE ajo_confirmacion SET id_movimiento')) {
+        savedId = params[0]
+        return [{ affectedRows: 1 }]
+      }
+      assert.fail(`Unexpected query: ${sql}`)
+    },
+  }))
+  const input = {
+    requestId: '4c2b85f0-d29b-4a43-8e90-33e4cb4d8182', operation: 'transfer',
+    amount: '600', date: '2026-11-29', originAccountId: 71, destinationAccountId: 73,
+    description: 'Pago ficticio',
+  }
+  assert.equal((await saveConfirmedMovement(7, input)).duplicate, false)
+  assert.equal((await saveConfirmedMovement(7, input)).duplicate, true)
+  assert.equal(inserts, 1)
+  assert.equal(updates, 2)
+  foreignDestination = true
+  savedId = null
+  await assert.rejects(saveConfirmedMovement(7, { ...input, destinationAccountId: 81 }), { statusCode: 404 })
+  assert.equal(inserts, 1)
+  assert.equal(updates, 2)
 })

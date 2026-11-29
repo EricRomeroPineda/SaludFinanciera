@@ -111,6 +111,18 @@ class Inicio extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
+    this.ajoNavigationListener = (event) => this.navigateFromAjo(event.detail)
+    this.financeChangedListener = async (event) => {
+      const source = event.composedPath()[0]
+      if (source?.localName === 'ajo-chat') {
+        await this.renderRoot.querySelector('salud-financiera')?.loadDashboard()
+      } else {
+        const ajo = this.renderRoot.querySelector('ajo-chat')
+        if (ajo?.opened && !ajo.busy) await Promise.all([ajo.refreshSuggestion(), ajo.refreshFinancialCards()])
+      }
+    }
+    this.addEventListener('ajo-navigate', this.ajoNavigationListener)
+    this.addEventListener('finance-data-changed', this.financeChangedListener)
     this.emailLinkListener = () => this.readEmailLink()
     window.addEventListener('hashchange', this.emailLinkListener)
     this.readEmailLink()
@@ -119,6 +131,8 @@ class Inicio extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.removeEventListener('ajo-navigate', this.ajoNavigationListener)
+    this.removeEventListener('finance-data-changed', this.financeChangedListener)
     window.removeEventListener('hashchange', this.emailLinkListener)
     if (this.photoPreview) URL.revokeObjectURL(this.photoPreview)
   }
@@ -367,6 +381,13 @@ class Inicio extends LitElement {
     this.error = ''
     this.notice = ''
     if (tab === 'profile') this.photoDraft = this.user.photo || ''
+  }
+
+  async navigateFromAjo(action) {
+    this.openFinancialSection()
+    await this.updateComplete
+    const finance = this.renderRoot.querySelector('salud-financiera')
+    if (finance) await finance.navigateFromAjo(action)
   }
 
   renderHeader() {

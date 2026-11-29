@@ -20,6 +20,43 @@ function normalizeId(value, label) {
   return id
 }
 
+export async function classifyExpense(userId, movementId, categoryId) {
+  const id = normalizeId(movementId, 'El movimiento')
+  const category = normalizeId(categoryId, 'La categoría')
+  if (!id || !category) throw invalid('Selecciona el gasto y su categoría.')
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      `SELECT m.id, m.id_categoria AS categoryId FROM movimiento m
+       INNER JOIN cuenta c ON c.id = m.id_cuenta_origen AND c.id_usuario = m.id_usuario
+       WHERE m.id = ? AND m.id_usuario = ? AND m.archivo_familiar IS NULL
+         AND m.id_cuenta_destino IS NULL AND m.id_prestamo IS NULL
+         AND m.id_plan_futuro IS NULL AND m.id_suscripcion IS NULL FOR UPDATE`, [id, userId],
+    )
+    if (!rows.length) throw invalid('No se encontró un gasto editable de tu usuario.', 404)
+    const [categories] = await connection.execute(
+      "SELECT id FROM categorias WHERE id = ? AND tipo = 'gasto' AND (id_usuario IS NULL OR id_usuario = ?)",
+      [category, userId],
+    )
+    if (!categories.length) throw invalid('La categoría de gasto no está disponible para tu usuario.', 404)
+    if (rows[0].categoryId != null && Number(rows[0].categoryId) !== category) {
+      throw invalid('La categoría del gasto cambió. Actualiza la conversación antes de confirmar.', 409)
+    }
+    const duplicate = Number(rows[0].categoryId) === category
+    if (!duplicate) await connection.execute(
+      'UPDATE movimiento SET id_categoria = ? WHERE id = ? AND id_usuario = ?', [category, id, userId],
+    )
+    await connection.commit()
+    return { ok: true, id, categoryId: category, duplicate }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
 export async function getRelatedMovements(userId, relation, value) {
   if (!['account', 'subscription', 'plan', 'loan'].includes(relation)) {
     throw invalid('La relación de movimientos no es válida.')

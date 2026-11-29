@@ -53,7 +53,7 @@ export async function getFamilyTransferAccounts(userId) {
   }
 }
 
-export async function getFamilyView(userId, resource, url) {
+export async function getFamilyView(userId, resource, url, { includeDescriptions = false } = {}) {
   const { family } = await getFamily(userId)
   if (!family) throw Object.assign(new Error('Ya no perteneces a una familia. Regresa a la vista individual.'), { statusCode: 403 })
   const members = family.members
@@ -88,7 +88,7 @@ export async function getFamilyView(userId, resource, url) {
     const month = url.searchParams.get('month') || ''
     const scope = url.searchParams.get('scope') || 'month'
     const data = await Promise.all(members.map(async (member) => {
-      const calendar = await getCalendarData(member.id, month, scope)
+      const calendar = await getCalendarData(member.id, month, scope, { includeDescriptions })
       return {
         ...calendar, movements: tagRows(calendar.movements, member),
         events: tagRows(calendar.events, member).map((event) => ({

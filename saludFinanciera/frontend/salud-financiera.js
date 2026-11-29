@@ -285,7 +285,7 @@ class SaludFinanciera extends LitElement {
     switch (this.activeTab) {
       case 'cards': return this.renderCards()
       case 'accounts': return this.renderAccounts()
-      case 'subscriptions': return html`<finance-subscriptions .familyView=${this.familyView}
+      case 'subscriptions': return html`<finance-subscriptions .familyView=${this.familyView} .revision=${this.dashboard}
         @subscriptions-changed=${this.handleSubscriptionsChanged}
         @register-subscription-movement=${(event) => this.startSubscriptionMovement(event.detail)}></finance-subscriptions>`
       case 'plans': return this.renderPlans()
@@ -573,7 +573,54 @@ class SaludFinanciera extends LitElement {
   async refreshDashboard() {
     const version = this.dashboardRequestVersion = (this.dashboardRequestVersion || 0) + 1
     const data = await apiRequest(`/api/dashboard${this.familyView ? '?view=family' : ''}`)
-    if (version === this.dashboardRequestVersion) this.dashboard = data
+    if (version === this.dashboardRequestVersion) {
+      this.dashboard = data
+      this.dispatchEvent?.(new CustomEvent('finance-data-changed', { bubbles: true, composed: true }))
+    }
+  }
+
+  async navigateFromAjo(action) {
+    this.familyView = action.view === 'family'
+    this.showMovementForm = false
+    this.showPlanForm = false
+    this.showAccountForm = false
+    this.error = ''
+    try {
+      await this.refreshDashboard()
+      if (['account', 'accounts'].includes(action.target)) {
+        const account = this.dashboard.accounts.find((row) => Number(row.id) === Number(action.accountId))
+        if (action.target === 'account' && !account) throw new Error('La cuenta ya no está disponible en esta vista.')
+        this.activeTab = 'cards'
+        this.selectedCard = account || null
+      } else if (action.target === 'create-goal') {
+        if (this.familyView) throw new Error('Cambia a Individual para crear una meta.')
+        this.activeTab = 'plans'
+        this.editingPlan = null
+        this.planUnit = 'mes'
+        this.showPlanForm = true
+      } else if (action.target === 'goals') this.activeTab = 'plans'
+      else if (action.target === 'debts') this.activeTab = 'debtors'
+      else if (action.target === 'subscriptions') this.activeTab = 'subscriptions'
+      else {
+        this.activeTab = 'movements'
+        await this.updateComplete
+        const calendar = this.renderRoot.querySelector('financial-calendar')
+        if (calendar) {
+          const account = this.dashboard.accounts.find((row) => Number(row.id) === Number(action.accountId))
+          if (action.accountId && !account) throw new Error('La cuenta ya no está disponible en esta vista.')
+          calendar.assistantFilter = action.accountId || action.period
+            ? { accountId: action.accountId, accountName: account?.name, period: action.period } : null
+          if (action.period?.start) {
+            calendar.month = action.period.start.slice(0, 7)
+            calendar.selectedDay = action.period.start
+          }
+          calendar.scope = 'all'
+          await calendar.loadMonth()
+        }
+      }
+    } catch (error) {
+      this.error = error.message
+    }
   }
 
   async handleCreateAccount(event) {
@@ -1013,10 +1060,10 @@ class SaludFinanciera extends LitElement {
             </section>
           `)}
         </div>
-        ${cards.some((card) => card.id === this.selectedCard?.id) ? html`
+        ${cards.some((card) => card.id === this.selectedCard?.id) ? keyed(this.dashboard, html`
           <finance-related-movements relation="account"
             .familyView=${this.familyView} .relationId=${this.selectedCard.id} .label=${this.selectedCard.name}></finance-related-movements>
-        ` : ''}
+        `) : ''}
       </section>
     `
   }

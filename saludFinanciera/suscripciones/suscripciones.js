@@ -18,6 +18,7 @@ class Subscriptions extends LitElement {
   static properties = {
     items: { state: true },
     familyView: { type: Boolean },
+    revision: { attribute: false },
     loading: { state: true },
     submitting: { state: true },
     showForm: { state: true },
@@ -60,7 +61,7 @@ class Subscriptions extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has('familyView') || !this.started) {
+    if (changed.has('familyView') || changed.has('revision') || !this.started) {
       this.started = true
       this.load()
     }
@@ -341,10 +342,10 @@ class Subscriptions extends LitElement {
               `)}
             </div>
           ` : html`<p class="empty-state">No tienes suscripciones registradas. Usa «Agregar suscripción» para crear la primera.</p>`}
-        ${this.items.some((item) => item.id === this.selectedSubscription?.id) ? html`
+        ${this.items.some((item) => item.id === this.selectedSubscription?.id) ? keyed(this.items, html`
           <finance-related-movements relation="subscription"
             .familyView=${this.familyView} .relationId=${this.selectedSubscription.id} .label=${this.selectedSubscription.name}></finance-related-movements>
-        ` : ''}
+        `) : ''}
         ${!this.loading && this.error ? html`<button class="quiet-button" type="button" ?disabled=${this.submitting} @click=${this.load}>Actualizar lista</button>` : ''}
         <dialog class="delete-dialog" aria-labelledby="delete-subscription-title"
           aria-describedby="delete-subscription-description"

@@ -56,18 +56,27 @@ function validDate(year, month, day) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
-const actionIntents = new Set(['expense', 'explain', 'search', 'afford', 'receipt', 'goal', 'subscriptions'])
+const actionIntents = new Set(['expense', 'explain', 'search', 'afford', 'receipt', 'goal', 'subscriptions',
+  'balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'classify', 'payment'])
 
 export function detectAjoIntent(text, action = '') {
   if (actionIntents.has(action)) return action
   const input = normalizeAjoText(text)
+  if (/\b(clasificar|clasifica|categorizar|categoria para)\b/.test(input)) return 'classify'
+  if (/\b(registrar pago|pagar tarjeta|abonar a)\b/.test(input)) return 'payment'
+  if (/\b(gasto mas grande|mayor gasto|gaste mas|gasto mayor)\b/.test(input)) return 'largest'
+  if (/\b(alcanza|me queda|hasta el dia|apartar|aparto)\b/.test(input)) return 'afford'
+  if (/\b(cuanto (?:dinero )?(?:tengo|hay)|saldos?|dinero tengo|mis cuentas|dinero disponible)\b/.test(input)) return 'balance'
+  if (/\b(cuanto (?:gaste|gastamos)|gastos? de esa cuenta|gastado|gaste de)\b/.test(input)) return 'spending'
+  if (/\b(gaste|gastamos|registrar gasto|anotar gasto)\b/.test(input)) return 'expense'
+  if (/\b(proximos pagos|pagos pendientes|vencimientos|que debo pagar)\b/.test(input)) return 'payments'
+  if (/\b(mis deudas|cuanto debo|me deben|prestamos)\b/.test(input)) return 'debts'
+  if (/\b(mis metas|ver metas|como van mis metas|mis ahorros|ahorro apartado)\b/.test(input)) return 'goals'
   if (/\b(ticket|recibo|nota de compra)\b/.test(input)) return 'receipt'
   if (/\b(suscripci[oó]n|recurrente|repetid[oa]s|cada mes|cobros)\b/.test(input)) return 'subscriptions'
   if (/\b(meta|ahorrar|juntar|reunir)\b/.test(input)) return 'goal'
-  if (/\b(alcanza|me queda|hasta el d[ií]a|apartar|aparto|disponible)\b/.test(input)) return 'afford'
   if (/\b(busca|buscar|movimientos?|transferencias?|del mes pasado|bbva)\b/.test(input)) return 'search'
   if (/\b(quincena|comparar)\b/.test(input)) return 'explain'
-  if (/\b(gast[eé] en|gastamos|registrar gasto|anotar gasto)\b/.test(input)) return 'expense'
   if (/\b(gastos? de|gastos? del|movimientos?)\b/.test(input)) return 'search'
   if (parseAjoAmounts(text).length) return 'expense'
   return null

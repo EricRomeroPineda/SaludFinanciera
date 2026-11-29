@@ -1,6 +1,7 @@
 import { pool } from '../../server/db.js'
 import { isMoneyAccount } from '../account-types.js'
 import { detectAjoIntent, normalizeAjoText, parseAjoAmounts, parseAjoDate, parseAjoGoalDate } from '../ajo.js'
+import { queryAjoFinance, previewAjoClassification } from './ajo-finance.js'
 
 function invalid(message, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode })
@@ -21,12 +22,6 @@ function getExpenseDate(text, now) {
 function asDate(text) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null
-}
-
-function addDays(date, days) {
-  const result = new Date(date)
-  result.setDate(result.getDate() + days)
-  return result
 }
 
 function dateText(date) {
@@ -86,211 +81,6 @@ async function expenseDrafts(userId, text, now) {
     message: drafts.length
       ? 'Revisa y completa tus borradores. Ajo no guardará nada hasta que confirmes.'
       : '¿Qué gastaste y cómo pagaste?',
-  }
-}
-
-function getFortnight(now) {
-  const day = now.getDate()
-  const currentStart = new Date(now.getFullYear(), now.getMonth(), day <= 15 ? 1 : 16)
-  const elapsedDays = day - currentStart.getDate() + 1
-  let previousStart
-  if (day <= 15) previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 16)
-  else previousStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  const previousPeriodDays = day <= 15
-    ? new Date(previousStart.getFullYear(), previousStart.getMonth() + 1, 0).getDate() - 15
-    : 15
-  const comparisonDays = Math.min(elapsedDays, previousPeriodDays)
-  const currentEnd = addDays(currentStart, comparisonDays - 1)
-  const previousEnd = addDays(previousStart, comparisonDays - 1)
-  return {
-    current: { start: dateText(currentStart), end: dateText(currentEnd) },
-    previous: { start: dateText(previousStart), end: dateText(previousEnd) },
-  }
-}
-
-async function getPeriodTotals(userId, period) {
-  const [rows] = await pool.execute(
-    `SELECT COALESCE(cat.nombre, 'Sin categoría') AS category, SUM(m.monto) AS amount,
-            COUNT(*) AS count, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
-            m.id, m.descripcion AS description, origin.nombre AS account
-     FROM movimiento m
-     LEFT JOIN categorias cat ON cat.id = m.id_categoria
-     LEFT JOIN cuenta origin ON origin.id = m.id_cuenta_origen AND origin.id_usuario = m.id_usuario
-     WHERE m.id_usuario = ? AND m.archivo_familiar IS NULL AND m.id_prestamo IS NULL
-       AND m.id_cuenta_origen IS NOT NULL AND m.id_cuenta_destino IS NULL
-       AND m.id_plan_futuro IS NULL
-       AND m.fecha >= ? AND m.fecha < DATE_ADD(?, INTERVAL 1 DAY)
-     GROUP BY cat.nombre, DATE(m.fecha), m.id, m.descripcion, origin.nombre
-     ORDER BY m.fecha DESC, m.id DESC`,
-    [userId, period.start, period.end],
-  )
-  return rows
-}
-
-async function explainFortnight(userId, now) {
-  const periods = getFortnight(now)
-  const [current, previous] = await Promise.all([
-    getPeriodTotals(userId, periods.current),
-    getPeriodTotals(userId, periods.previous),
-  ])
-  const group = (rows) => rows.reduce((result, row) => {
-    const key = row.category
-    result[key] = (result[key] || 0) + Number(row.amount)
-    return result
-  }, {})
-  const currentByCategory = group(current)
-  const previousByCategory = group(previous)
-  const categories = [...new Set([...Object.keys(currentByCategory), ...Object.keys(previousByCategory)])]
-    .map((name) => ({
-      name, current: money(currentByCategory[name]), previous: money(previousByCategory[name]),
-      change: money((currentByCategory[name] || 0) - (previousByCategory[name] || 0)),
-    }))
-    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
-  const total = (rows) => money(rows.reduce((sum, row) => sum + Number(row.amount), 0))
-  return {
-    intent: 'explain',
-    periods,
-    currentTotal: total(current),
-    previousTotal: total(previous),
-    categories: categories.slice(0, 5),
-    movements: current.map((row) => ({ id: row.id, description: row.description, category: row.category, amount: row.amount, date: row.date, account: row.account }))
-      .concat(previous.map((row) => ({ id: row.id, description: row.description, category: row.category, amount: row.amount, date: row.date, account: row.account }))),
-    message: 'Comparé los gastos registrados durante el mismo número de días de cada quincena.',
-  }
-}
-
-function monthRangeFromText(text, now) {
-  const input = normalizeAjoText(text)
-  if (/\bmes pasado\b|\bmes anterior\b/.test(input)) {
-    const first = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const last = new Date(now.getFullYear(), now.getMonth(), 0)
-    return { start: dateText(first), end: dateText(last), label: 'mes pasado' }
-  }
-  if (/\beste mes\b|\bmes actual\b/.test(input)) {
-    return {
-      start: dateText(new Date(now.getFullYear(), now.getMonth(), 1)),
-      end: dateText(now),
-      label: 'este mes',
-    }
-  }
-  return null
-}
-
-async function searchMovements(userId, text, now) {
-  if (!text.trim()) {
-    return { intent: 'search', missingFields: ['query'], movements: [], message: '¿Qué movimiento buscas?' }
-  }
-  const filters = []
-  const values = [userId]
-  const amount = /(?:más de|mayor(?:es)? a|arriba de)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text)
-  if (amount) {
-    filters.push('m.monto > ?')
-    values.push(Number(amount[1].replaceAll(',', '')))
-  }
-  const range = monthRangeFromText(text, now)
-  if (range) {
-    filters.push('m.fecha >= ? AND m.fecha < DATE_ADD(?, INTERVAL 1 DAY)')
-    values.push(range.start, range.end)
-  }
-  const { accounts } = await getAccountAndCategoryOptions(userId)
-  const normalized = normalizeAjoText(text)
-  const exactAccounts = accounts.filter(({ name }) => normalized.includes(normalizeAjoText(name)))
-  const matchingAccounts = exactAccounts.length ? exactAccounts : accounts.filter(({ name }) => {
-    const accountName = normalizeAjoText(name)
-    return accountName.split(/\s+/).some((word) => word.length > 3 && normalized.includes(word))
-  })
-  const account = matchingAccounts.length === 1 ? matchingAccounts[0] : null
-  if (matchingAccounts.length > 1) {
-    return {
-      intent: 'search',
-      accountOptions: matchingAccounts.map(({ id, name }) => ({ id, name })),
-      movements: [],
-      message: 'Hay más de una cuenta que coincide. Elige cuál quieres usar para afinar la búsqueda.',
-    }
-  }
-  if (account) {
-    filters.push('(m.id_cuenta_origen = ? OR m.id_cuenta_destino = ?)')
-    values.push(account.id, account.id)
-  }
-  const isTransfer = /\btransferencias?\b/i.test(normalized)
-  if (isTransfer) filters.push('m.id_cuenta_origen IS NOT NULL AND m.id_cuenta_destino IS NOT NULL')
-  const searchTerms = normalized.replace(/\b(transferencias?|movimientos?|buscar|busca|mas|de|del|mes|pasado|este|actual|solo|las|los|de|bbva)\b/g, ' ')
-    .replace(/\b\d[\d,]*(?:\.\d+)?\b/g, ' ').trim()
-  if (!filters.length && !searchTerms) {
-    return { intent: 'search', missingFields: ['query'], movements: [], message: '¿Qué movimiento buscas?' }
-  }
-  if (searchTerms && !range && !amount && !account && !isTransfer) {
-    filters.push('(LOWER(COALESCE(m.descripcion, \'\')) LIKE ? OR LOWER(COALESCE(cat.nombre, \'\')) LIKE ?)')
-    values.push(`%${searchTerms}%`, `%${searchTerms}%`)
-  }
-  const where = filters.length ? ` AND ${filters.join(' AND ')}` : ''
-  const [movements] = await pool.execute(
-    `SELECT m.id, m.monto AS amount, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
-            m.descripcion AS description, COALESCE(cat.nombre, 'Sin categoría') AS category,
-            origin.nombre AS originAccount, destination.nombre AS destinationAccount
-     FROM movimiento m
-     LEFT JOIN categorias cat ON cat.id = m.id_categoria
-     LEFT JOIN cuenta origin ON origin.id = m.id_cuenta_origen AND origin.id_usuario = m.id_usuario
-     LEFT JOIN cuenta destination ON destination.id = m.id_cuenta_destino AND destination.id_usuario = m.id_usuario
-     WHERE m.id_usuario = ? AND m.archivo_familiar IS NULL${where}
-     ORDER BY m.fecha DESC, m.id DESC LIMIT 100`,
-    values,
-  )
-  return {
-    intent: 'search',
-    filters: { amountGreaterThan: amount ? Number(amount[1].replaceAll(',', '')) : null, range, account: account?.name || null, transfer: isTransfer },
-    movements,
-    message: movements.length ? `Encontré ${movements.length} movimiento(s). Puedes afinar la búsqueda aquí mismo.` : 'No encontré movimientos con esos filtros. Prueba con otra frase.',
-  }
-}
-
-function targetDateForDay(text, now) {
-  const match = /\b(?:hasta|al|para|el)\s+(?:d[ií]a\s+)?(\d{1,2})\b/i.exec(text)
-  if (!match) return null
-  const day = Number(match[1])
-  if (day < 1 || day > 31) return null
-  let date = new Date(now.getFullYear(), now.getMonth(), day)
-  if (date.getDate() !== day || date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-    date = new Date(now.getFullYear(), now.getMonth() + 1, day)
-  }
-  if (date.getDate() !== day) date = new Date(now.getFullYear(), now.getMonth() + 2, 0)
-  return dateText(date)
-}
-
-async function affordability(userId, text, now) {
-  const amounts = parseAjoAmounts(text)
-  const aside = amounts[0]?.amount || null
-  const targetDate = targetDateForDay(text, now)
-  const missingFields = []
-  if (!aside) missingFields.push('amount')
-  if (!targetDate) missingFields.push('date')
-  if (missingFields.length) {
-    return { intent: 'afford', missingFields, message: '¿Qué cantidad quieres apartar y hasta qué fecha calculamos?' }
-  }
-  const [accounts] = await pool.execute(
-    `SELECT id, nombre AS name, tipo AS type, disponible AS available FROM cuenta WHERE id_usuario = ?`,
-    [userId],
-  )
-  const eligible = accounts.filter((account) => isMoneyAccount(account.type))
-  const available = money(eligible.reduce((sum, account) => sum + Number(account.available), 0))
-  const [payments] = await pool.execute(
-    `SELECT id, nombre AS name, pago_para_no_generar_intereses AS amount,
-            DATE_FORMAT(fecha_limite_pago, '%Y-%m-%d') AS dueDate
-     FROM cuenta
-     WHERE id_usuario = ? AND tipo IN ('Tarjeta de crédito', 'Crédito')
-       AND fecha_limite_pago >= ? AND fecha_limite_pago <= ?
-       AND (fecha_pago_confirmado IS NULL OR fecha_pago_confirmado <> fecha_limite_pago)`,
-    [userId, dateText(now), targetDate],
-  )
-  const pendingTotal = money(payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0))
-  return {
-    intent: 'afford',
-    period: { start: dateText(now), end: targetDate },
-    available: currency(available),
-    setAside: currency(aside),
-    payments: payments.map((payment) => ({ ...payment, amount: currency(payment.amount) })),
-    estimatedRemaining: currency(available - pendingTotal - Number(aside)),
-    message: 'Estimación con los saldos disponibles y pagos de tarjeta registrados con vencimiento dentro del periodo.',
   }
 }
 
@@ -373,14 +163,28 @@ export async function processAjoMessage(userId, input, now = new Date()) {
   if (typeof input.message !== 'string' || input.message.length > 4000) {
     throw invalid('El mensaje debe tener hasta 4,000 caracteres.')
   }
+  if (input.context != null && (typeof input.context !== 'object' || Array.isArray(input.context))) {
+    throw invalid('El contexto de la conversación no es válido.')
+  }
   const intent = detectAjoIntent(input.message, input.action)
+    || (/esa cuenta|^solo\b/i.test(normalizeAjoText(input.message)) ? input.context?.intent : null)
   if (!intent) {
     return { intent: null, missingFields: ['intent'], message: '¿Quieres registrar un gasto, buscar movimientos, explicar tu quincena o planear una meta?' }
   }
+  if ((input.view || input.context?.view) === 'family' && ['expense', 'payment', 'classify', 'goal', 'receipt'].includes(intent)) {
+    throw invalid('La vista familiar es de solo consulta. Cambia a Individual para registrar o editar.', 403)
+  }
   if (intent === 'expense') return expenseDrafts(userId, input.message, now)
-  if (intent === 'explain') return explainFortnight(userId, now)
-  if (intent === 'search') return searchMovements(userId, input.message, now)
-  if (intent === 'afford') return affordability(userId, input.message, now)
+  if (['balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'explain', 'search', 'afford', 'payment'].includes(intent)) {
+    return queryAjoFinance(userId, input, intent, now)
+  }
+  if (intent === 'classify') {
+    const movementId = input.movementId || input.context?.movementId
+    return movementId ? previewAjoClassification(userId, movementId) : {
+      intent: null, message: '¿Qué gasto quieres clasificar? Busca el movimiento o consulta tu gasto más grande.',
+      actions: [{ type: 'query', action: 'search', label: 'Buscar movimientos' }],
+    }
+  }
   if (intent === 'goal') return goalPreview(input.message, now)
   if (intent === 'subscriptions') return findSubscriptions(userId)
   if (intent === 'receipt') {
