@@ -51,6 +51,12 @@ El orden es por menor tiempo para el próximo pago, aportación o compromiso; lo
 
 ## Panorama: actividad y pagos de tarjetas
 
+### Distribución sugerida del sueldo (50/30/20)
+
+Aplica una sola vez `server/migrations/019-salary-budget.sql` antes de iniciar esta versión. Al registrar o editar un ingreso normal cuya categoría contenga Nómina, Sueldo, Salario o Pago de trabajo (sin distinguir mayúsculas ni acentos), el formulario pregunta si quieres calcular su distribución. **Sí, calcular** propone 50 % para necesidades, 30 % para gustos y 20 % para ahorro; puedes cambiar los porcentajes, que deben sumar 100 %, y ver la vista previa antes de guardar. **No, solo registrar** guarda el ingreso sin sugerencia. Crea una categoría personal de tipo Ingreso si todavía no tienes la correspondiente.
+
+Al final de Panorama se muestran como máximo los tres ingresos pasados más recientes con cálculo aceptado, ordenados por fecha e ID e independientes del filtro de mes/año. La consulta no depende de los 250 movimientos del historial; en vista Familiar se muestran solo los cálculos del usuario conectado. Al editar el movimiento se conservan los porcentajes para ajustarlos y se recalculan los importes según el monto actual. Rechazar el cálculo o cambiar a una operación/categoría que no aplique elimina su sugerencia; borrar el movimiento elimina el cálculo asociado. Los ingresos anteriores no se distribuyen sin consentimiento: edítalos para activarlo. Los importes se reparten por centavos sin perder ni exceder el total. La recomendación no transfiere dinero, no crea gastos ni cuenta como ahorro realmente aportado a planes.
+
 Los iconos de calendario de Panorama abren un selector de meses o años, sin desplegables de texto. Usa las flechas para navegar y elige un mes para consultar ese mes o un año para consultar el año completo. Escape cierra el selector y «Mes actual» restablece la consulta. En el tema Oscuro, el modo día usa fondo y paneles blancos; el modo noche conserva sus tonos oscuros.
 
 Aplica `server/migrations/008-card-payment-confirmation.sql` antes de iniciar esta versión. Los ingresos y gastos del mes/año se suman desde todos los movimientos del periodo, sin el límite de 250 registros recientes. Se excluyen transferencias entre cuentas y operaciones de préstamos, igual que en Movimiento. La vista familiar suma la actividad de sus integrantes.

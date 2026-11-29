@@ -195,6 +195,7 @@
 .amount-error:empty { display: none; }
 .movement-dialog { width: min(950px, calc(100% - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); }
 .movement-dialog::backdrop { background: #0009; }
+.salary-budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
 .movement-dialog .section-heading { flex-wrap: wrap; }
 .category-panel { margin: 18px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .category-panel h3 { margin: 0 0 12px; font-size: 15px; }

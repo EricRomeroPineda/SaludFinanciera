@@ -4,6 +4,7 @@ import { getPlans } from './modules.js'
 import { calendarEvents } from './calendar-events.js'
 import { getLoans } from './loans.js'
 import { movementSharingFields, describeSharedMovement } from './movement-sharing.js'
+import { salaryBudgetFields, salaryBudgetJoin } from './salary-budget.js'
 
 function invalid(message) {
   const error = new Error(message)
@@ -71,11 +72,12 @@ export async function getCalendarData(userId, month, scope = 'month') {
             m.id_categoria AS categoryId, m.id_plan_futuro AS planId,
             m.id_suscripcion AS subscriptionId,
             m.id_cuenta_origen AS originAccountId, m.id_cuenta_destino AS destinationAccountId,
-            cat.nombre AS category, cat.tipo AS categoryType,
+            cat.nombre AS category, cat.tipo AS categoryType, ${salaryBudgetFields},
             plan.nombre AS planName, sub.nombre AS subscriptionName,
             origin.nombre AS originAccount, destination.nombre AS destinationAccount,
             m.id_prestamo AS loanId, m.clase_prestamo AS loanKind, loan.persona AS loanName
      FROM movimiento AS m
+     ${salaryBudgetJoin}
      LEFT JOIN categorias AS cat ON cat.id = m.id_categoria
      LEFT JOIN plan_futuro AS plan
        ON plan.id = m.id_plan_futuro AND plan.id_usuario = m.id_usuario

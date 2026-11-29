@@ -66,7 +66,8 @@ function ledger(t) {
         return [{ affectedRows: 1 }]
       }
       if (sql.includes('FROM movimiento_evidencia')) return [[]]
-      if (sql.startsWith('DELETE FROM movimiento')) {
+      if (sql.startsWith('DELETE FROM movimiento_presupuesto')) return [{ affectedRows: 0 }]
+      if (sql.startsWith('DELETE FROM movimiento WHERE')) {
         state.movements = state.movements.filter((movement) => movement.id !== params[0])
         return [{ affectedRows: 1 }]
       }

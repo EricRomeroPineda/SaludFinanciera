@@ -5,6 +5,7 @@ import { lockLoans, validateLoanMovement } from './loan-ledger.js'
 import { removeEvidenceFiles } from '../../server/evidence-files.js'
 import { movementSharingFields, describeSharedMovement } from './movement-sharing.js'
 import { isMoneyAccount } from '../account-types.js'
+import { salaryBudgetFields, salaryBudgetJoin, saveSalaryBudget } from './salary-budget.js'
 
 function invalid(message, statusCode = 400) {
   const error = new Error(message)
@@ -33,13 +34,14 @@ export async function getRelatedMovements(userId, relation, value) {
     `SELECT m.id, m.monto AS amount, ${movementSharingFields},
             EXISTS(SELECT 1 FROM movimiento_evidencia AS e WHERE e.id_movimiento = m.id) AS hasEvidence,
             DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
-            cat.nombre AS category, m.id_plan_futuro AS planId, plan.nombre AS planName,
+            cat.nombre AS category, m.id_plan_futuro AS planId, plan.nombre AS planName, ${salaryBudgetFields},
             origin.nombre AS originAccount, destination.nombre AS destinationAccount,
             sub.nombre AS subscriptionName,
             m.id_prestamo AS loanId, m.clase_prestamo AS loanKind, loan.persona AS loanName,
             m.id_cuenta_origen AS originAccountId,
             m.id_cuenta_destino AS destinationAccountId
      FROM movimiento AS m
+     ${salaryBudgetJoin}
      LEFT JOIN categorias AS cat ON cat.id = m.id_categoria
      LEFT JOIN plan_futuro AS plan ON plan.id = m.id_plan_futuro AND plan.id_usuario = m.id_usuario
      LEFT JOIN cuenta AS origin
@@ -314,6 +316,9 @@ export async function saveMovementInTransaction(connection, userId, input, movem
     id = result.insertId
   }
 
+  if (movementId || input.budget != null) {
+    await saveSalaryBudget(connection, userId, id, movement, input.budget)
+  }
   await syncMonetized(connection, userId, [oldSubscriptionId, movement.subscriptionId])
   await syncPlanSavings(connection, userId, [oldPlanId, movement.planId])
   return { ok: true, id }

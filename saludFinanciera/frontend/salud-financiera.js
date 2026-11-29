@@ -5,6 +5,7 @@ import { isCreditAccount, isDebitAccount, isCashAccount, isMoneyAccount } from '
 import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus } from '../account-summary.js'
 import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
 import { calculatePlanProjection } from '../plan-calculations.js'
+import { isSalaryCategory, calculateSalaryBudget } from '../salary-budget.js'
 import { addIcon, editIcon, sortByDue, viewToggle } from './record-view.js'
 import { accountThemeStyle } from './account-theme.js'
 import { renderCardImage } from './card-catalog-image.js'
@@ -15,6 +16,7 @@ import './calendario.js'
 import './related-movements.js'
 import './prestamos.js'
 import './movement-evidence.js'
+import './salary-budget-form.js'
 import { depositStyles, renderDeposit } from './copy-deposit.js'
 import '../suscripciones/suscripciones.js'
 
@@ -68,6 +70,8 @@ class SaludFinanciera extends LitElement {
     selectedPlan: { state: true },
     pendingDeletePlan: { state: true },
     movementOperation: { state: true },
+    movementCategoryId: { state: true },
+    movementBudgetAmount: { state: true },
     movementMode: { state: true },
     movementLoanId: { state: true },
     editingMovement: { state: true },
@@ -494,6 +498,12 @@ class SaludFinanciera extends LitElement {
     let savedId
 
     try {
+      const category = this.dashboard?.categories.find((item) => Number(item.id) === Number(payload.categoryId))
+      if (mode === 'normal' && operation === 'income' && isSalaryCategory(category?.name)) {
+        const calculator = this.renderRoot?.querySelector('salary-budget-form')
+        if (!calculator) throw new Error('Revisa la distribución de este ingreso antes de guardar.')
+        payload.budget = calculator.getBudget()
+      }
       const result = await apiRequest(editingId ? `/api/movements/${editingId}` : '/api/movements', {
         method: editingId ? 'PUT' : 'POST',
         body: JSON.stringify(payload),
@@ -531,6 +541,8 @@ class SaludFinanciera extends LitElement {
   }
 
   startMovementEdit(movement) {
+    this.movementCategoryId = undefined
+    this.movementBudgetAmount = undefined
     this.movementAmountError = ''
     if (movement.canEdit === false) {
       this.error = 'Solo quien envió el movimiento familiar puede editarlo o eliminarlo.'
@@ -807,7 +819,31 @@ class SaludFinanciera extends LitElement {
         </section>
       ` : ''}
       <p class="overview-footnote">${subscriptions.length} suscripciones · ${plans.length} planes futuros</p>
+      ${this.renderSalaryBudgets()}
     `
+  }
+
+  renderSalaryBudgets() {
+    const budgets = (this.dashboard.salaryBudgets || []).slice(0, 3)
+    if (!budgets.length) return ''
+    return html`<section class="data-card" aria-label="Distribución de tus últimos ingresos de trabajo">
+      <h2>Tus últimos ingresos · Método 50/30/20</h2>
+      <p class="form-hint">Una guía para separar necesidades, gustos y ahorro. Se muestran hasta tres ingresos
+        con cálculo autorizado, del más reciente al más antiguo, sin depender del periodo de Panorama.
+        No mueve dinero ni cuenta como ahorro realizado.</p>
+      <div class="salary-budget-grid">${budgets.map((income) => {
+        const percentages = { needs: income.budgetNeeds, wants: income.budgetWants, savings: income.budgetSavings }
+        const amounts = calculateSalaryBudget(income.amount, percentages)
+        return html`<article class="data-card">
+          <h3>${income.category}</h3>
+          <p>${this.formatDate(income.date)} · <strong>${this.formatMoney(income.amount)}</strong></p>
+          ${[['needs', 'Necesidades'], ['wants', 'Gustos'], ['savings', 'Ahorro']].map(([key, label]) => html`
+            <p>${label} (${Number(percentages[key])} %): <strong>${this.formatMoney(amounts[key])}</strong></p>
+          `)}
+          <small>Sugerencia personalizada. Puedes cambiarla al editar el movimiento.</small>
+        </article>`
+      })}</div>
+    </section>`
   }
 
   selectOverviewPeriod(event, period, scope) {
@@ -1271,6 +1307,8 @@ class SaludFinanciera extends LitElement {
   }
 
   openCalendarMovement({ date, event = null }) {
+    this.movementCategoryId = undefined
+    this.movementBudgetAmount = undefined
     this.movementAmountError = ''
     this.pendingEvidenceMovementId = null
     if (event?.kind === 'loan') {
@@ -1318,6 +1356,7 @@ class SaludFinanciera extends LitElement {
     this.newMovementDefaults = null
     this.createdCategory = null
     this.movementLoanId = null
+    this.movementCategoryId = undefined
     this.movementMode = 'normal'
     if (savedId) {
       this.error = ''
@@ -1369,6 +1408,7 @@ class SaludFinanciera extends LitElement {
         categories: [category, ...this.dashboard.categories.filter((item) => Number(item.id) !== Number(category.id))],
       }
       this.createdCategory = category
+      this.movementCategoryId = undefined
       this.categoryNotice = `Categoría «${category.name}» registrada.`
       form.reset()
     } catch (error) {
@@ -1542,8 +1582,8 @@ class SaludFinanciera extends LitElement {
     const mode = this.movementMode || 'normal'
     const planId = movement.planId || (!this.editingMovement ? this.newMovementDefaults?.planId : null)
     const subscriptionId = movement.subscriptionId || (!this.editingMovement ? this.newMovementDefaults?.subscriptionId : null)
-    const categoryId = this.createdCategory?.type === (this.movementOperation === 'income' ? 'ingreso' : 'gasto')
-      ? this.createdCategory.id : movement.categoryId
+    const categoryId = this.movementCategoryId ?? (this.createdCategory?.type === (this.movementOperation === 'income' ? 'ingreso' : 'gasto')
+      ? this.createdCategory.id : movement.categoryId)
     const originAccountId = movement.originAccountId || this.newMovementDefaults?.originAccountId
     const destinationAccountId = movement.destinationAccountId
       || this.newMovementDefaults?.destinationAccountId
@@ -1585,7 +1625,11 @@ class SaludFinanciera extends LitElement {
           <select
             name="operation"
             .value=${this.movementOperation}
-            @change=${(event) => { this.movementOperation = event.currentTarget.value; this.movementLoanId = null }}
+            @change=${(event) => {
+              this.movementOperation = event.currentTarget.value
+              this.movementLoanId = null
+              this.movementCategoryId = undefined
+            }}
           >
             <option value="expense">Gasto</option>
             <option value="income" ?selected=${this.movementOperation === 'income'}>Ingreso</option>
@@ -1640,7 +1684,10 @@ class SaludFinanciera extends LitElement {
         <label>Monto<input name="amount" type="number" min="0.01" step="0.01" .value=${movement.amount ?? this.newMovementDefaults?.amount ?? ''} required
           class=${this.movementAmountError ? 'amount-invalid' : ''}
           aria-invalid=${this.movementAmountError ? 'true' : 'false'} aria-describedby="movement-amount-error"
-          @input=${(event) => this.validateMovementAmount(event.currentTarget.form)} />
+          @input=${(event) => {
+            this.validateMovementAmount(event.currentTarget.form)
+            this.movementBudgetAmount = event.currentTarget.value
+          }} />
           <span id="movement-amount-error" class="amount-error" role="alert">${this.movementAmountError || ''}</span>
         </label>
         ${mode !== 'family' && this.movementOperation !== 'income' ? html`
@@ -1656,12 +1703,21 @@ class SaludFinanciera extends LitElement {
         ` : ''}
         ${mode === 'normal' && this.movementOperation !== 'transfer' ? html`
           <label>Categoría
-            <select name="categoryId" .value=${String(categoryId || '')}>
+            <select name="categoryId" .value=${String(categoryId || '')}
+              @change=${(event) => {
+                this.movementCategoryId = event.currentTarget.value
+                this.movementBudgetAmount = event.currentTarget.form.elements.amount.value
+              }}>
               <option value="" ?selected=${!categoryId}>Sin categoría</option>
               ${categories.map((category) => html`<option value=${category.id} ?selected=${Number(categoryId) === Number(category.id)}>${category.name}</option>`)}
             </select>
           </label>
         ` : ''}
+        ${mode === 'normal' && this.movementOperation === 'income' &&
+          isSalaryCategory(categories.find((category) => Number(category.id) === Number(categoryId))?.name)
+          ? keyed(`salary-${categoryId}`, html`<salary-budget-form .movement=${this.editingMovement}
+              .amount=${this.movementBudgetAmount ?? movement.amount ?? this.newMovementDefaults?.amount ?? 0}
+              .disabled=${this.submitting}></salary-budget-form>`) : ''}
         <movement-evidence id="movement-evidence" class="form-hint"
           .movementId=${this.pendingEvidenceMovementId || movement.id || null} .expanded=${true}
           .hideToggle=${true} .locked=${this.submitting}></movement-evidence>
