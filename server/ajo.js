@@ -1,0 +1,193 @@
+import { spawn } from 'node:child_process'
+import { pool } from './db.js'
+import { readImage } from './evidence.js'
+import { saveMovementInTransaction } from '../saludFinanciera/server/movements.js'
+import { getAjoGeminiContext, processAjoMessage } from '../saludFinanciera/server/ajo-service.js'
+
+function invalid(message, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode })
+}
+
+function validDate(year, month, day) {
+  const date = new Date(year, month - 1, day)
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    : ''
+}
+
+export function extractReceiptFields(text) {
+  const source = String(text || '')
+  const total = /\b(?:total(?:\s+a\s+pagar)?|importe(?:\s+total)?)\s*[:$]?\s*(?:mxn\s*)?\$?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(source)
+  const dateMatch = /\b(0?[1-9]|[12]\d|3[01])[/.-](0?[1-9]|1[0-2])[/.-]((?:20)?\d{2})\b/.exec(source)
+  const date = dateMatch
+    ? validDate(Number(dateMatch[3].length === 2 ? `20${dateMatch[3]}` : dateMatch[3]), Number(dateMatch[2]), Number(dateMatch[1]))
+    : ''
+  const description = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).find((line) =>
+    !/\b(total|subtotal|iva|cambio|efectivo|tarjeta|fecha|hora|folio|rfc|ticket|caja)\b/i.test(line)
+    && !/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/.test(line)
+    && !/\$?\s*\d[\d,]*(?:\.\d{1,2})?/.test(line),
+  ) || ''
+  return {
+    amount: total ? total[1].replaceAll(',', '') : '',
+    date,
+    description: description.slice(0, 100),
+  }
+}
+
+function runLocalOcr(image) {
+  return new Promise((resolve, reject) => {
+    const command = process.env.TESSERACT_CMD || 'tesseract'
+    const child = spawn(command, ['stdin', 'stdout', '-l', 'spa+eng'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    let details = ''
+    let settled = false
+    const finish = (callback, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      callback(value)
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      finish(reject, Object.assign(new Error('El reconocimiento local del ticket tardó demasiado.'), { statusCode: 503 }))
+    }, 20000)
+    child.stdout.on('data', (chunk) => {
+      output += chunk.toString('utf8')
+      if (output.length > 1_000_000) {
+        child.kill('SIGKILL')
+        finish(reject, Object.assign(new Error('El texto reconocido excede el límite permitido.'), { statusCode: 413 }))
+      }
+    })
+    child.stderr.on('data', (chunk) => { details = `${details}${chunk}`.slice(-5000) })
+    child.once('error', (error) => {
+      if (error.code === 'ENOENT') {
+        finish(resolve, {
+          available: false,
+          message: 'Tesseract no está instalado en el servidor; instala Tesseract OCR con los datos de idioma español para extraer el ticket localmente.',
+        })
+      } else {
+        finish(reject, Object.assign(new Error('No se pudo iniciar el reconocimiento local del ticket.'), { statusCode: 503 }))
+      }
+    })
+    child.once('close', (code) => {
+      if (code === 0) {
+        finish(resolve, { available: true, fields: extractReceiptFields(output) })
+      } else if (/failed loading language|error opening data file/i.test(details)) {
+        finish(resolve, {
+          available: false,
+          message: 'Tesseract está instalado, pero no encuentra el idioma español; instala los datos spa para completar la extracción local.',
+        })
+      } else {
+        finish(resolve, {
+          available: true,
+          fields: extractReceiptFields(output),
+          message: 'No pude reconocer todos los datos del ticket; revisa y completa el borrador.',
+        })
+      }
+    })
+    child.stdin.once('error', (error) => {
+      if (!settled) finish(reject, Object.assign(new Error('No se pudo procesar la imagen del ticket localmente.'), { statusCode: 503, cause: error }))
+    })
+    child.stdin.end(image)
+  })
+}
+
+async function geminiGuidance(context) {
+  const key = process.env.GEMINI_API_KEY
+  if (!key) {
+    return { status: 'unconfigured', message: 'GEMINI_API_KEY no está configurada; Ajo respondió con el procesamiento local.' }
+  }
+  const prompt = `Da una orientación general, breve y amable para la intención "${context.intent}". Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { maxOutputTokens: 100, temperature: 0.3 },
+    }),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!response.ok) {
+    const error = new Error(`Gemini no respondió correctamente (HTTP ${response.status}); Ajo conservó la respuesta local.`)
+    error.statusCode = 502
+    throw error
+  }
+  const payload = await response.json()
+  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join(' ').trim()
+  if (!text) throw Object.assign(new Error('Gemini devolvió una respuesta vacía; Ajo conservó la respuesta local.'), { statusCode: 502 })
+  return { status: 'ready', message: text.slice(0, 500) }
+}
+
+export async function saveConfirmedMovement(userId, input) {
+  const requestId = String(input.requestId || '')
+  if (!/^[a-f0-9-]{36}$/i.test(requestId)) throw invalid('El identificador de confirmación no es válido.')
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    await connection.execute(
+      `INSERT INTO ajo_confirmacion (id_usuario, clave)
+       VALUES (?, ?) ON DUPLICATE KEY UPDATE clave = VALUES(clave)`,
+      [userId, requestId],
+    )
+    const [existing] = await connection.execute(
+      'SELECT id_movimiento AS movementId FROM ajo_confirmacion WHERE id_usuario = ? AND clave = ? FOR UPDATE',
+      [userId, requestId],
+    )
+    if (existing[0]?.movementId) {
+      await connection.commit()
+      return { ok: true, id: existing[0].movementId, duplicate: true }
+    }
+    const result = await saveMovementInTransaction(connection, userId, {
+      operation: 'expense',
+      amount: input.amount,
+      date: input.date,
+      originAccountId: input.originAccountId,
+      categoryId: input.categoryId || null,
+      description: input.description,
+    })
+    await connection.execute(
+      'UPDATE ajo_confirmacion SET id_movimiento = ? WHERE id_usuario = ? AND clave = ?',
+      [result.id, userId, requestId],
+    )
+    await connection.commit()
+    return { ...result, duplicate: false }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export async function handleAjoRoute(request, response, url, { getUserId, readJson, sendJson }) {
+  const route = `${request.method} ${url.pathname}`
+  if (route === 'POST /api/ajo') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const input = await readJson(request)
+    const result = await processAjoMessage(userId, input)
+    if (input.useGemini === true) {
+      try {
+        result.gemini = await geminiGuidance(getAjoGeminiContext(result))
+      } catch (error) {
+        result.gemini = { status: 'error', message: error.message }
+      }
+    }
+    sendJson(response, 200, result)
+    return true
+  }
+  if (route === 'POST /api/ajo/confirm-movement') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    sendJson(response, 201, await saveConfirmedMovement(userId, await readJson(request)))
+    return true
+  }
+  if (route === 'POST /api/ajo/receipt-ocr') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const image = await readImage(request)
+    sendJson(response, 200, await runLocalOcr(image))
+    return true
+  }
+  return false
+}

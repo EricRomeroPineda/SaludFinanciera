@@ -226,6 +226,10 @@ async function applyMovement(connection, userId, movement) {
 }
 
 function parseMovement(input) {
+  const description = String(input.description || '').trim()
+  if (description.length > 150 || /[\u0000-\u001f\u007f]/.test(description)) {
+    throw invalid('La descripción admite hasta 150 caracteres de texto.')
+  }
   return {
     operation: String(input.operation || ''),
     amount: normalizeAmount(input.amount),
@@ -238,11 +242,13 @@ function parseMovement(input) {
     loanId: normalizeId(input.loanId, 'El préstamo'),
     loanKind: input.loanId ? String(input.loanKind || 'abono') : input.loanKind || null,
     familyTransfer: input.familyTransfer === true,
+    description: description || null,
   }
 }
 
 export async function saveMovementInTransaction(connection, userId, input, movementId = null, allowDisbursement = false) {
   const movement = parseMovement(input || {})
+  const hasDescription = input?.description !== undefined
   let oldSubscriptionId = null
   let oldPlanId = null
 
@@ -283,36 +289,50 @@ export async function saveMovementInTransaction(connection, userId, input, movem
 
   let id
   if (movementId) {
-    await connection.execute(
-      `UPDATE movimiento
+    const updateSql = hasDescription
+      ? `UPDATE movimiento
+         SET id_plan_futuro = ?, id_suscripcion = ?, id_categoria = ?,
+             id_cuenta_origen = ?, id_cuenta_destino = ?, monto = ?,
+             fecha = COALESCE(?, CURRENT_TIMESTAMP), id_prestamo = ?, clase_prestamo = ?, id_usuario_destino = ?,
+             descripcion = ?
+         WHERE id = ? AND id_usuario = ?`
+      : `UPDATE movimiento
          SET id_plan_futuro = ?, id_suscripcion = ?, id_categoria = ?,
              id_cuenta_origen = ?, id_cuenta_destino = ?, monto = ?,
              fecha = COALESCE(?, CURRENT_TIMESTAMP), id_prestamo = ?, clase_prestamo = ?, id_usuario_destino = ?
-         WHERE id = ? AND id_usuario = ?`,
-      [
-        movement.planId,
-        movement.subscriptionId,
-        movement.categoryId,
-        movement.originId,
-        movement.destinationId,
-        movement.amount,
-        movement.date,
-        movement.loanId,
-        movement.loanKind,
-        movement.destinationOwnerId || null,
-        movementId,
-        userId,
-      ],
-    )
+         WHERE id = ? AND id_usuario = ?`
+    const updateValues = [
+      movement.planId,
+      movement.subscriptionId,
+      movement.categoryId,
+      movement.originId,
+      movement.destinationId,
+      movement.amount,
+      movement.date,
+      movement.loanId,
+      movement.loanKind,
+      movement.destinationOwnerId || null,
+      ...(hasDescription ? [movement.description] : []),
+      movementId,
+      userId,
+    ]
+    await connection.execute(updateSql, updateValues)
     id = movementId
   } else {
-    const [result] = await connection.execute(
-      `INSERT INTO movimiento
+    const insertSql = hasDescription
+      ? `INSERT INTO movimiento
+           (id_usuario, id_plan_futuro, id_suscripcion, id_categoria,
+            id_cuenta_origen, id_cuenta_destino, monto, fecha, id_prestamo, clase_prestamo, id_usuario_destino, descripcion)
+           VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?)`
+      : `INSERT INTO movimiento
            (id_usuario, id_plan_futuro, id_suscripcion, id_categoria,
             id_cuenta_origen, id_cuenta_destino, monto, fecha, id_prestamo, clase_prestamo, id_usuario_destino)
-         VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?)`,
-      [...values, movement.date, movement.loanId, movement.loanKind, movement.destinationOwnerId || null],
-    )
+         VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?)`
+    const insertValues = [
+      ...values, movement.date, movement.loanId, movement.loanKind, movement.destinationOwnerId || null,
+      ...(hasDescription ? [movement.description] : []),
+    ]
+    const [result] = await connection.execute(insertSql, insertValues)
     id = result.insertId
   }
 

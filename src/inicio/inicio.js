@@ -2,6 +2,7 @@ import { LitElement, html, unsafeCSS } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { apiRequest } from '../api.js'
 import '../../saludFinanciera/frontend/salud-financiera.js'
+import '../../saludFinanciera/frontend/ajo-chat.js'
 import appearanceStyles from './appearance.css?inline'
 import styles from './styles.css?inline'
 import responsiveStyles from './responsive.css?inline'
@@ -212,6 +213,7 @@ class Inicio extends LitElement {
     this.error = ''
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' })
+      if (this.user?.id) globalThis.sessionStorage?.removeItem(`ajo-conversation:${this.user.id}`)
       if (this.photoPreview) URL.revokeObjectURL(this.photoPreview)
       this.photoPreview = ''
       this.photoFile = null
@@ -340,21 +342,21 @@ class Inicio extends LitElement {
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
       <section-preview .section=${previewSection}></section-preview>
-    </main>`
+    </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     if (this.activeSection === 'user-management') {
       return html`${this.renderHeader()}<main class="dashboard">
         <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
         ${this.user.role === 'admin' ? html`<user-management @user-role-updated=${(event) => {
           if (Number(event.detail.id) === Number(this.user.id)) this.user = { ...this.user, role: event.detail.role }
         }} @account-removed=${this.handleAccountRemoved}></user-management>` : html`<p class="error-message" role="alert">Solo un administrador puede gestionar cuentas.</p>`}
-      </main>`
+      </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     }
     if (this.activeSection === 'card-catalog') {
       return html`${this.renderHeader()}<main class="dashboard">
         <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
         ${this.user.role === 'admin' ? html`<card-catalog-admin></card-catalog-admin>`
           : html`<p class="error-message" role="alert">Solo un administrador puede configurar este catálogo.</p>`}
-      </main>`
+      </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     }
     return this.activeSection === 'menu' ? this.renderMenu() : this.renderDashboard()
   }
@@ -489,6 +491,7 @@ class Inicio extends LitElement {
         </div>
         <p class="menu-version">Versión ${packageInfo.version}</p>
       </main>
+      <ajo-chat .sessionId=${Number(this.user?.id)}></ajo-chat>
     `
   }
 
@@ -594,6 +597,7 @@ class Inicio extends LitElement {
         ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : ''}
         <salud-financiera @back-to-menu=${() => { this.activeSection = 'menu' }}></salud-financiera>
       `}
+      <ajo-chat .sessionId=${Number(this.user?.id)}></ajo-chat>
     `
   }
 
@@ -629,6 +633,7 @@ class Inicio extends LitElement {
     if (this.photoPreview) URL.revokeObjectURL(this.photoPreview)
     this.photoPreview = ''
     this.photoFile = null
+    this.renderRoot.querySelector('ajo-chat')?.clearConversation()
     if (deleted) this.user = null
   }
 }

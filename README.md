@@ -1,5 +1,15 @@
 # Salud Financiera
 
+## Asistente Ajo
+
+Ajo aparece en las pantallas con sesión iniciada; su botón abre un chat que conserva el hilo en `sessionStorage` durante la pestaña y lo borra al cerrar sesión. Acepta texto libre u opciones rápidas. El backend usa siempre la sesión actual, solo permite operaciones de la cuenta del usuario y guarda gastos únicamente después de una confirmación. Las confirmaciones de gasto usan una clave persistida para no duplicar movimientos al pulsar dos veces; las evidencias se asocian mediante las rutas existentes, que vuelven a verificar permisos.
+
+Antes de desplegar Ajo, respalda la base MySQL y aplica una sola vez `server/migrations/020-ajo-assistant.sql` en la base indicada por `.env`; añade la descripción opcional de movimientos y la clave de idempotencia. No elimina ni cambia saldos existentes. Reinicia con `npm run serve` para compilar y arrancar frontend/backend. Para orientar con Gemini, configura `GEMINI_API_KEY` únicamente en el entorno privado de Node; es opcional. El chat explica antes de permitirlo que Gemini solo recibe la etiqueta genérica de intención y campos faltantes: el texto original, importes, cuentas, resultados, tickets y saldos nunca se envían al modelo. Si falta la clave, Ajo responde localmente y lo indica.
+
+Los importes, filtros, fechas, saldos y comparaciones se calculan con servicios Node y consultas parametrizadas; el modelo no genera ni ejecuta SQL. Prueba la interfaz desde el menú y dentro de Salud financiera, tanto en escritorio como en móvil: abrir Ajo → tocar una opción → escribir otro mensaje; y abrir Ajo → enviar “Gasté 200 en gasolina”. Los análisis de ejemplo usan fixtures ficticios en las pruebas `node --test saludFinanciera/ajo.test.js saludFinanciera/server/ajo-service.test.js server/ajo.test.js`.
+
+Para leer tickets, instala Tesseract OCR en el servidor con los idiomas `spa` y `eng` disponibles en PATH; opcionalmente configura `TESSERACT_CMD` con la ruta al ejecutable. La imagen se envía al backend de la app para OCR local y nunca a Gemini. Si Tesseract o los datos de idioma faltan, Ajo lo indica y deja completar fecha, comercio e importe manualmente. El ticket se adjunta como evidencia solo cuando confirmas el gasto. Esta instalación requiere aplicar la migración antes de usar Ajo.
+
 ## Ejecutar en Windows junto a MySQL
 
 1. Instala Node.js y asegúrate de que MySQL esté iniciado y que exista la base `salud_financiera` con el esquema actual.
