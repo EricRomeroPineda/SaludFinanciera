@@ -25,7 +25,10 @@ function mockFamilyData(t, linked = true) {
       assert.match(sql, /EXISTS\(SELECT 1 FROM movimiento_evidencia AS e WHERE e\.id_movimiento = m\.id\) AS hasEvidence/)
       return [[{ id: params[0], amount: '0.20', date: '2026-11-18', originAccount: 'Banco', originAccountId: params[0] * 10 }]]
     }
-    if (sql.includes('FROM categorias')) return [[]]
+    if (sql.includes('FROM categorias')) return [[
+      { id: 1, name: 'General', type: 'gasto', isPersonal: 0 },
+      { id: 2, name: `Privada ${params[1]}`, type: 'gasto', isPersonal: 1 },
+    ]]
     assert.fail(sql)
   })
   return calls
@@ -42,6 +45,7 @@ test('family dashboard combines only current members and tags financial owners',
   assert.deepEqual(data.activityByMonth, [{ month: '2026-11', income: 0.2, expenses: 0.4, investment: 0.6 }])
   assert.deepEqual(data.loans.map((loan) => loan.name), ['Deudor · Ana', 'Deudor · Luis'])
   assert.deepEqual(data.movements.map((item) => item.id), [8, 7])
+  assert.deepEqual(data.categories, [{ id: 1, name: 'General', type: 'gasto', isPersonal: 0 }])
   for (const call of calls.filter(({ sql }) => /FROM cuenta|SELECT m.id/.test(sql))) {
     assert.ok([7, 8].includes(call.params[0]))
     assert.match(call.sql, /id_usuario = \?/)

@@ -79,7 +79,7 @@ export async function handleFinanceRoute(request, response, url, { getUserId, re
   if (route === 'POST /api/categories') {
     const userId = await getUserId(request, response)
     if (!userId) return true
-    sendJson(response, 201, await createCategory(await readJson(request)))
+    sendJson(response, 201, await createCategory(userId, await readJson(request)))
     return true
   }
 

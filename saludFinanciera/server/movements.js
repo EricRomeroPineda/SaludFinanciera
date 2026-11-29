@@ -154,8 +154,8 @@ async function lockAndValidateReferences(connection, userId, movement) {
 
   if (categoryId) {
     const [categories] = await connection.execute(
-      'SELECT tipo FROM categorias WHERE id = ?',
-      [categoryId],
+      'SELECT tipo FROM categorias WHERE id = ? AND (id_usuario IS NULL OR id_usuario = ?)',
+      [categoryId, userId],
     )
     if (!categories.length) throw invalid('La categoría no existe.', 404)
     const expectedType = operation === 'income' ? 'ingreso' : 'gasto'

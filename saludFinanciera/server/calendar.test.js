@@ -4,6 +4,7 @@ import { pool } from '../../server/db.js'
 import { calendarEvents } from './calendar-events.js'
 import { getCalendarData } from './calendar.js'
 import { createCategory } from './categories.js'
+import { getCategoriesForUser } from './dashboard.js'
 import { handleFinanceRoute } from './routes.js'
 
 const fixtures = () => ({
@@ -124,28 +125,45 @@ test('calendar rejects malformed or unsupported months before querying and propa
   await assert.rejects(getCalendarData(7, '2026-12'), /database unavailable/)
 })
 
-test('categories validate fields, use the existing nullable savings relation and do not invent an owner column', async (t) => {
+test('categories validate fields and are saved as user-owned records', async (t) => {
   const calls = []
   t.mock.method(pool, 'execute', async (sql, params) => {
     calls.push({ sql, params })
     return sql.startsWith('SELECT') ? [[]] : [{ insertId: 22 }]
   })
-  assert.deepEqual(await createCategory({ name: '  Comida  ', type: 'gasto', id_ahorros: 99, id_usuario: 99 }), {
-    category: { id: 22, name: 'Comida', type: 'gasto' },
+  const { category } = await createCategory(7, { name: '  Comida  ', type: 'gasto', id_ahorros: 99, id_usuario: 99 })
+  assert.deepEqual({ ...category, createdAt: undefined }, {
+    id: 22, name: 'Comida', type: 'gasto', isPersonal: true, createdAt: undefined,
   })
-  assert.match(calls[1].sql, /INSERT INTO categorias \(id_ahorros, nombre, tipo\) VALUES \(NULL, \?, \?\)/)
-  assert.deepEqual(calls[1].params, ['Comida', 'gasto'])
-  assert.doesNotMatch(calls[1].sql, /id_usuario/)
+  assert.match(calls[0].sql, /id_usuario = \? OR id_usuario IS NULL/)
+  assert.deepEqual(calls[0].params, [7, 'Comida', 'gasto'])
+  assert.match(calls[1].sql, /INSERT INTO categorias \(id_ahorros, id_usuario, nombre, tipo\)/)
+  assert.deepEqual(calls[1].params, [7, 'Comida', 'gasto'])
+  assert.ok(category.createdAt)
   const count = calls.length
   for (const input of [{ name: '', type: 'gasto' }, { name: 'a'.repeat(101), type: 'gasto' }, { name: 'Test', type: 'transferencia' }]) {
-    await assert.rejects(createCategory(input), { statusCode: 400 })
+    await assert.rejects(createCategory(7, input), { statusCode: 400 })
   }
   assert.equal(calls.length, count)
 })
 
+test('category list includes shared and current-user categories newest first, never another user’s', async (t) => {
+  const rows = [
+    { id: 8, name: 'Nueva', type: 'gasto', isPersonal: 1, createdAt: '2026-11-28T10:00:00' },
+    { id: 5, name: 'Comida', type: 'gasto', isPersonal: 0, createdAt: '2026-01-01T00:00:00' },
+  ]
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    assert.match(sql, /WHERE id_usuario IS NULL OR id_usuario = \?/)
+    assert.match(sql, /ORDER BY isPersonal DESC, fecha_creacion DESC, id DESC/)
+    assert.deepEqual(params, [7, 7])
+    return [rows]
+  })
+  assert.deepEqual(await getCategoriesForUser(7), rows)
+})
+
 test('duplicate categories are rejected and writes require an authenticated route', async (t) => {
   t.mock.method(pool, 'execute', async () => [[{ id: 2 }]])
-  await assert.rejects(createCategory({ name: 'Comida', type: 'gasto' }), { statusCode: 409 })
+  await assert.rejects(createCategory(7, { name: 'Comida', type: 'gasto' }), { statusCode: 409 })
   let read = false
   assert.equal(await handleFinanceRoute({ method: 'POST' }, {}, new URL('http://localhost/api/categories'), {
     getUserId: async () => null,
@@ -153,4 +171,21 @@ test('duplicate categories are rejected and writes require an authenticated rout
     sendJson: () => assert.fail('Must not claim category creation without authentication'),
   }), true)
   assert.equal(read, false)
+})
+
+test('category creation uses the authenticated owner from the session', async (t) => {
+  const calls = []
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    calls.push({ sql, params })
+    return sql.startsWith('SELECT') ? [[]] : [{ insertId: 31 }]
+  })
+  let result
+  assert.equal(await handleFinanceRoute({ method: 'POST' }, {}, new URL('http://localhost/api/categories'), {
+    getUserId: async () => 11,
+    readJson: async () => ({ name: 'Cafetería', type: 'gasto', id_usuario: 3 }),
+    sendJson: (_response, status, payload) => { result = { status, payload } },
+  }), true)
+  assert.equal(result.status, 201)
+  assert.equal(result.payload.category.id, 31)
+  assert.deepEqual(calls[1].params, [11, 'Cafetería', 'gasto'])
 })

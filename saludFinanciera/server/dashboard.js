@@ -47,11 +47,7 @@ export async function getDashboardData(userId) {
 
   const plans = await getPlans(userId)
 
-  const [categories] = await pool.execute(
-    `SELECT id, nombre AS name, tipo AS type
-     FROM categorias
-     ORDER BY tipo, nombre, id`,
-  )
+  const categories = await getCategoriesForUser(userId)
 
   const [movements] = await pool.execute(
     `SELECT m.id, m.monto AS amount, ${movementSharingFields},
@@ -132,6 +128,19 @@ export async function getDashboardData(userId) {
       movementsCount: movements.length,
     },
   }
+}
+
+export async function getCategoriesForUser(userId) {
+  const [categories] = await pool.execute(
+    `SELECT id, nombre AS name, tipo AS type,
+            (id_usuario = ?) AS isPersonal,
+            DATE_FORMAT(fecha_creacion, '%Y-%m-%dT%H:%i:%s') AS createdAt
+     FROM categorias
+     WHERE id_usuario IS NULL OR id_usuario = ?
+     ORDER BY isPersonal DESC, fecha_creacion DESC, id DESC`,
+     [userId, userId],
+  )
+  return categories
 }
 
 export async function confirmAccountPayment(userId, id, input) {

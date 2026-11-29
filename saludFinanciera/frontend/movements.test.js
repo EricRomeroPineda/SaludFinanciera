@@ -362,12 +362,12 @@ for (const fails of [false, true]) {
   })
 }
 
-test('category creation updates the shared catalog and selects the new category in matching operations', async (t) => {
+test('category creation adds a private category first and selects it for matching operations', async (t) => {
   t.mock.method(globalThis, 'FormData', function () { return new Map([['name', 'Comida'], ['type', 'gasto']]) })
   t.mock.method(globalThis, 'fetch', async (path, options) => {
     assert.equal(path, '/api/categories')
     assert.deepEqual(JSON.parse(options.body), { name: 'Comida', type: 'gasto' })
-    return new Response(JSON.stringify({ category: { id: 22, name: 'Comida', type: 'gasto' } }))
+    return new Response(JSON.stringify({ category: { id: 22, name: 'Comida', type: 'gasto', isPersonal: true } }))
   })
   const ctx = financeState()
   let reset = false
@@ -376,7 +376,7 @@ test('category creation updates the shared catalog and selects the new category 
   assert.equal(ctx.createdCategory.id, 22)
   assert.equal(reset, true)
   assert.match(text(ctx.renderMovementForm()), /name="categoryId" .value=22/)
-  assert.match(text(ctx.renderCategoryForm()), /compartidas por la aplicación/)
+  assert.match(text(ctx.renderCategoryForm()), /privadas de tu cuenta/)
   ctx.movementOperation = 'income'
   assert.doesNotMatch(text(ctx.renderMovementForm()), /name="categoryId" .value=22/)
 })

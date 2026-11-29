@@ -71,12 +71,12 @@ test('clearing data preserves login and profile, dissolves/unlinks family and re
   assert.deepEqual(result, { ok: true, deleted: false, warning: '' })
   assert.ok(state.committed && state.released && !state.rolledBack)
   const sql = state.statements.map(([query]) => query).join('\n')
-  for (const table of ['movimiento', 'prestamo', 'plan_futuro', 'suscripciones', 'cuenta', 'usuario_enlace_correo']) {
+  for (const table of ['movimiento', 'categorias', 'prestamo', 'plan_futuro', 'suscripciones', 'cuenta', 'usuario_enlace_correo']) {
     assert.ok(sql.includes(`DELETE FROM ${table} WHERE id_usuario = ?`))
   }
   assert.ok(sql.includes('DELETE FROM familia WHERE id_creador = ?'))
   assert.ok(sql.includes('DELETE FROM familia_integrante WHERE id_usuario = ?'))
-  assert.doesNotMatch(sql, /DELETE FROM usuario WHERE|UPDATE cuenta|DELETE FROM categorias|catalogo_tarjeta/)
+  assert.doesNotMatch(sql, /DELETE FROM usuario WHERE|UPDATE cuenta|catalogo_tarjeta/)
   assert.ok(state.statements.filter(([query]) => query.startsWith('DELETE FROM')).every(([, params]) => params[0] === 6))
   assert.equal(state.statements.filter(([query]) => query.includes("VALUES ('perfil'")).length, 0)
 })

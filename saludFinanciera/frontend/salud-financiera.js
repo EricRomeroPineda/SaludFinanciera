@@ -1364,8 +1364,7 @@ class SaludFinanciera extends LitElement {
       })
       this.dashboard = {
         ...this.dashboard,
-        categories: [...this.dashboard.categories, category]
-          .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, 'es')),
+        categories: [category, ...this.dashboard.categories.filter((item) => Number(item.id) !== Number(category.id))],
       }
       this.createdCategory = category
       this.categoryNotice = `Categoría «${category.name}» registrada.`
@@ -1381,7 +1380,7 @@ class SaludFinanciera extends LitElement {
     return html`
       <section class="category-panel">
         <h3>Registrar categoría</h3>
-        <p class="form-hint">Las categorías de ingreso y gasto son compartidas por la aplicación; no son exclusivas de tu usuario.</p>
+        <p class="form-hint">Tus categorías son privadas de tu cuenta. Las más recientes aparecen primero; las categorías existentes siguen disponibles.</p>
         ${this.categoryError ? html`<p class="error-message" role="alert">${this.categoryError}</p>` : ''}
         ${this.categoryNotice ? html`<p class="success-message" role="status">${this.categoryNotice}</p>` : ''}
         <form class="module-form" @submit=${this.handleCreateCategory}>
