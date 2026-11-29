@@ -260,14 +260,14 @@ class FinancialCalendar extends LitElement {
                 ${(this.data?.movements || [])
                   .filter((movement) => movement.date === this.selectedDay)
                   .map((movement) => {
-                    const transfer = movement.loanId || (movement.originAccount && movement.destinationAccount)
+                    const transfer = movement.planId || movement.loanId || (movement.originAccount && movement.destinationAccount)
                     const income = !movement.archivedFamily && !movement.loanId && (movement.categoryType === 'ingreso' ||
                       (!movement.originAccount && Boolean(movement.destinationAccount)))
                     return html`
                       <article class="day-movement">
                         <span class="movement-sign ${income ? 'income' : transfer ? '' : 'expense'}">${income ? '+' : transfer ? '↔' : '−'}</span>
                         <span class="movement-text">
-                          <strong>${movement.loanId || movement.archivedFamily ? movementLabel(movement) : movement.category || movement.planName || movement.subscriptionName || 'Movimiento'}</strong>
+                          <strong>${movement.loanId || movement.archivedFamily ? movementLabel(movement) : movement.planName || movement.category || movement.subscriptionName || 'Movimiento'}</strong>
                           <small>${transfer
                             ? `${movementOrigin(movement)} → ${movementDestination(movement)}`
                             : movement.originAccount || movement.destinationAccount || movement.planName || 'Sin cuenta relacionada'}</small>

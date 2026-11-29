@@ -35,7 +35,7 @@ export async function getCalendarData(userId, month, scope = 'month') {
                 OR (m.id_cuenta_origen IS NULL AND m.id_cuenta_destino IS NOT NULL))
               THEN m.monto ELSE 0 END) AS income,
             SUM(CASE
-              WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL AND (cat.tipo = 'gasto'
+              WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL AND m.id_plan_futuro IS NULL AND (cat.tipo = 'gasto'
                 OR (m.id_cuenta_origen IS NOT NULL AND m.id_cuenta_destino IS NULL))
               THEN m.monto ELSE 0 END) AS expenses
      FROM movimiento AS m
@@ -52,9 +52,16 @@ export async function getCalendarData(userId, month, scope = 'month') {
      FROM movimiento AS m
      INNER JOIN categorias AS cat ON cat.id = m.id_categoria
      WHERE m.id_usuario = ? AND m.fecha >= ? AND m.fecha < ? AND m.id_prestamo IS NULL
+       AND m.id_plan_futuro IS NULL AND m.archivo_familiar IS NULL
      GROUP BY cat.id, cat.nombre, cat.tipo
-     ORDER BY total DESC, cat.nombre`,
-    [userId, start, end],
+     UNION ALL
+     SELECT 'Ahorro' AS name, 'ahorro' AS type, SUM(m.monto) AS total, COUNT(*) AS count
+     FROM movimiento AS m
+     WHERE m.id_usuario = ? AND m.fecha >= ? AND m.fecha < ? AND m.id_prestamo IS NULL
+       AND m.id_plan_futuro IS NOT NULL AND m.archivo_familiar IS NULL
+     HAVING COUNT(*) > 0
+     ORDER BY total DESC, name`,
+    [userId, start, end, userId, start, end],
   )
 
   const [movements] = await pool.execute(

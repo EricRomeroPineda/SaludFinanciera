@@ -2,6 +2,7 @@ export function movementLabel(item) {
   if (item.archivedFamily) return 'Transferencia familiar · Historial conservado'
   if (item.recipientUserId) return 'Transferencia familiar'
   if (item.loanId) return `${item.loanKind === 'desembolso' ? 'Préstamo inicial' : 'Abono a préstamo'} · ${item.loanName || 'Préstamo'}`
+  if (item.planId) return 'Ahorro'
   return item.originAccountId && item.destinationAccountId ? 'Transferencia' : item.originAccountId ? 'Gasto' : 'Ingreso'
 }
 
@@ -10,5 +11,6 @@ export function movementOrigin(item) {
 }
 
 export function movementDestination(item) {
-  return item.destinationAccount || (item.loanId && item.originAccountId ? `Préstamo · ${item.loanName}` : '—')
+  return item.destinationAccount || (item.planId ? `Plan · ${item.planName || 'Plan futuro'}`
+    : item.loanId && item.originAccountId ? `Préstamo · ${item.loanName}` : '—')
 }

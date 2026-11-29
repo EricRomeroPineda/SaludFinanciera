@@ -76,12 +76,17 @@ test('calendar API queries all monthly movements for the owner and returns edita
     calls.push({ sql, params })
     if (sql.includes('COUNT(*) AS count') && sql.includes('GROUP BY DATE')) {
       assert.match(sql, /WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL AND \(cat.tipo = 'ingreso'/)
-      assert.match(sql, /WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL AND \(cat.tipo = 'gasto'/)
+      assert.match(sql, /WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL AND m.id_plan_futuro IS NULL AND \(cat.tipo = 'gasto'/)
       assert.match(sql, /GROUP BY DATE_FORMAT\(m\.fecha, '%Y-%m-%d'\)/)
       assert.doesNotMatch(sql, /GROUP BY DATE\(m\.fecha\)/)
       return [[{ day: '2026-11-18', count: '301', income: '100.50', expenses: '50.25' }]]
     }
-    if (sql.includes('SELECT cat.nombre')) return [[{ name: 'Comida', type: 'gasto', total: '50.25', count: '2' }]]
+    if (sql.includes('SELECT cat.nombre')) {
+      assert.match(sql, /m.id_plan_futuro IS NULL/)
+      assert.match(sql, /UNION ALL\s+SELECT 'Ahorro' AS name, 'ahorro' AS type/)
+      assert.match(sql, /m.id_plan_futuro IS NOT NULL AND m.archivo_familiar IS NULL/)
+      return [[{ name: 'Comida', type: 'gasto', total: '50.25', count: '2' }]]
+    }
     if (sql.includes('SELECT m.id')) {
       assert.match(sql, /m\.id_plan_futuro AS planId/)
       assert.match(sql, /m\.id_suscripcion AS subscriptionId/)
@@ -101,6 +106,8 @@ test('calendar API queries all monthly movements for the owner and returns edita
   assert.equal(data.month, '2026-11')
   assert.equal(data.movements.length, 301)
   assert.equal(data.movements[0].amount, 1)
+  assert.equal(data.movements[0].category, 'Ahorro')
+  assert.equal(data.movements[0].categoryType, 'ahorro')
   assert.equal(data.days[0].count, 301)
   assert.equal(data.days[0].income, 100.5)
   assert.equal(data.categories[0].total, 50.25)
@@ -108,7 +115,7 @@ test('calendar API queries all monthly movements for the owner and returns edita
   for (const { sql, params } of calls.slice(0, 3)) {
     assert.match(sql, /m\.id_usuario(?:_destino)? = \?\)? AND m\.fecha >= \? AND m\.fecha < \?/)
     assert.deepEqual(params, sql.includes('id_usuario_destino')
-      ? [7, 7, '2026-11-01', '2026-12-01'] : [7, '2026-11-01', '2026-12-01'])
+      ? [7, 7, '2026-11-01', '2026-12-01'] : [7, '2026-11-01', '2026-12-01', 7, '2026-11-01', '2026-12-01'])
     assert.doesNotMatch(sql, /LIMIT/)
   }
   assert.deepEqual(calls[3].params, [7])

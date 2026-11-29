@@ -8,8 +8,8 @@ const input = {
   name: 'Vacaciones', goal: '300.00', unitPeriod: 'mes', contribution: '100.00', contributionDay: '18', startDate: '2026-11-18', visible: true,
 }
 
-test('related plan movements query the complete history for the authenticated user and selected plan', async (t) => {
-  const rows = [{ id: 5, amount: '100.00', date: '2026-11-18' }]
+test('related plan movements query complete history and automatically classify past contributions as savings', async (t) => {
+  const rows = [{ id: 5, amount: '100.00', date: '2026-11-18', planId: 8, planName: 'Vacaciones' }]
   t.mock.method(pool, 'execute', async (sql, params) => {
     assert.match(sql, /EXISTS\(SELECT 1 FROM movimiento_evidencia AS e WHERE e\.id_movimiento = m\.id\) AS hasEvidence/)
     assert.match(sql, /WHERE \(m\.id_usuario = \? OR m\.id_usuario_destino = \?\) AND m\.id_plan_futuro = \?/)
@@ -18,7 +18,9 @@ test('related plan movements query the complete history for the authenticated us
     assert.deepEqual(params, [7, 7, 8])
     return [rows]
   })
-  assert.deepEqual(await getRelatedMovements(7, 'plan', 8), { movements: rows })
+  assert.deepEqual(await getRelatedMovements(7, 'plan', 8), {
+    movements: rows.map((row) => ({ ...row, category: 'Ahorro', categoryType: 'ahorro' })),
+  })
 })
 
 test('related movements retain account/subscription filters and reject invalid relations or IDs', async (t) => {

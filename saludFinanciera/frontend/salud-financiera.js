@@ -677,6 +677,7 @@ class SaludFinanciera extends LitElement {
     const period = this.overviewPeriod || `${this.today.getFullYear()}-${String(this.today.getMonth() + 1).padStart(2, '0')}`
     const totals = calculateAccountSummary(accounts, period, this.overviewScope, this.today)
     const activity = calculatePeriodActivity(this.dashboard.activityByMonth || [], period, this.overviewScope)
+    const totalSavings = plans.reduce((total, plan) => total + Math.round(Number(plan.saved || 0) * 100), 0) / 100
     const periodLabel = this.overviewScope === 'year' ? period.slice(0, 4) : period
     const payments = accounts.filter((account) => isCreditAccount(account.type))
       .map((account) => ({ account, status: cardPaymentStatus(account, this.today) }))
@@ -690,7 +691,8 @@ class SaludFinanciera extends LitElement {
         `Pendiente del periodo ${periodLabel}`],
       ['Ingresos del periodo', this.formatMoney(activity.income), periodLabel, 'positive'],
       ['Gastos del periodo', this.formatMoney(activity.expenses), periodLabel, 'negative'],
-      ['Inversión del periodo', this.formatMoney(activity.investment), 'Aportaciones a planes · ' + periodLabel, 'positive'],
+      ['Ahorro del periodo', this.formatMoney(activity.investment), 'Aportaciones a planes · ' + periodLabel, 'positive'],
+      ['Ahorro total', this.formatMoney(totalSavings), 'Acumulado en todos tus planes · Incluye planes ocultos', 'positive'],
       ['Suscripciones activas', summary.activeSubscriptionsCount, `${this.formatMoney(summary.monthlySubscriptionTotal)} al mes`],
       ['Planes futuros', summary.plansCount, 'Metas registradas'],
       ['Movimientos recientes', summary.movementsCount, 'Hasta 250 registros'],
@@ -712,10 +714,10 @@ class SaludFinanciera extends LitElement {
             this.overviewPickerYear = undefined
           }}>Mes actual</button>
         </div>
-        <p class="form-hint">El periodo filtra ingresos, gastos, inversión en planes y pagos pendientes. Los vencimientos del día 1 al 14
+        <p class="form-hint">El periodo filtra ingresos, gastos, ahorro en planes y pagos pendientes. El ahorro total es acumulado y no cambia con el periodo. Los vencimientos del día 1 al 14
           corresponden al mes anterior; lo pendiente se arrastra al mes actual. Saldos y deuda son actuales.
           Los pagos se descuentan con transferencias a la tarjeta desde el día siguiente al vencimiento anterior
-          (un mes antes), incluso antes del corte, o con tu confirmación manual. Las aportaciones se muestran como inversión, no como gasto; transferencias y préstamos no cuentan como ingresos ni gastos.</p>
+          (un mes antes), incluso antes del corte, o con tu confirmación manual. Las aportaciones se clasifican automáticamente como Ahorro, no como gasto; transferencias y préstamos no cuentan como ingresos ni gastos.</p>
         ${totals.missingPayments ? html`<p class="form-hint">${totals.missingPayments} créditos sin fecha límite o importe de pago: no incluidos en el pago del periodo.</p>` : ''}
       </section>
       <section class="metric-grid" aria-label="Resumen">
@@ -1141,7 +1143,7 @@ class SaludFinanciera extends LitElement {
             <label class="card-deposit"><span class="deposit-content"><span class="deposit-label">Datos de depósito (opcional)</span><input name="depositDetails" maxlength="500"
               placeholder="Banco, titular, cuenta, CLABE o referencia" .value=${this.editingPlan?.depositDetails || ''} /></span><copy-deposit field></copy-deposit></label>
             <label class="checkbox-label"><input name="visible" type="checkbox" ?checked=${this.editingPlan ? Boolean(Number(this.editingPlan.visible)) : true} /> Mostrar en el panorama</label>
-            <p class="form-hint">Monetizado suma los movimientos vinculados al plan. Los periodos faltantes son el faltante dividido entre la aportación, redondeado hacia arriba. La fecha se estima con los próximos días de aportación y se recorre si quedan aportaciones pendientes; la meta no cambia. En meses cortos se usa su último día.</p>
+            <p class="form-hint">Ahorrado suma las aportaciones vinculadas al plan, clasificadas automáticamente como Ahorro. Los periodos faltantes son el faltante dividido entre la aportación, redondeado hacia arriba. La fecha se estima con los próximos días de aportación y se recorre si quedan aportaciones pendientes; la meta no cambia. En meses cortos se usa su último día.</p>
             <div class="form-actions"><button class="primary-button compact-button" ?disabled=${this.submitting}>${this.submitting ? 'Guardando…' : 'Guardar plan'}</button></div>
           </form>
         ` : ''}
@@ -1180,7 +1182,7 @@ class SaludFinanciera extends LitElement {
         ${renderCardImage(plan.catalogName || plan.name, 'plan')}
         ${this.renderPlanCountdown(projection)}
         <div class="card-balances">
-          <div class="card-main-balance"><span>Monetizado</span><strong>${this.formatMoney(plan.saved)}</strong></div>
+          <div class="card-main-balance"><span>Ahorrado</span><strong>${this.formatMoney(plan.saved)}</strong></div>
           <div><span>Meta fija</span><strong>${this.formatMoney(plan.goal)}</strong></div>
           <div><span>Faltante</span><strong>${this.formatMoney(plan.remaining)}</strong></div>
         </div>
@@ -1561,7 +1563,7 @@ class SaludFinanciera extends LitElement {
             ${this.newMovementDefaults.amount != null ? 'El monto sugerido es el pago para no generar intereses; puedes ajustarlo antes de guardar.' : ''}</p>`
           : ''}
         ${mode === 'investment' && this.newMovementDefaults?.planName
-          ? html`<p class="form-hint">Registra una aportación para ${this.newMovementDefaults.planName}; se descontará de la cuenta de origen y se sumará al monetizado del plan.</p>`
+          ? html`<p class="form-hint">Registra una aportación para ${this.newMovementDefaults.planName}; se descontará de la cuenta de origen y se sumará al ahorro del plan.</p>`
           : ''}
         ${mode === 'subscription' && this.newMovementDefaults?.subscriptionName
           ? html`<p class="form-hint">Registra un gasto para ${this.newMovementDefaults.subscriptionName}. El monto sugerido es su costo por cobro; puedes ajustarlo antes de guardar.</p>`
@@ -1574,7 +1576,7 @@ class SaludFinanciera extends LitElement {
             ['normal', 'Registro normal'],
             ['loan', 'Abono a préstamo (opcional)'],
             ['subscription', 'Suscripción relacionada (opcional)'],
-            ['investment', 'Aportación a plan (opcional) · Inversión'],
+            ['investment', 'Aportación a plan (opcional) · Ahorro'],
             ...(this.familyView || this.familyAvailable || movement.recipientUserId ? [['family', 'Movimiento familiar · Pago o transferencia']] : []),
           ].filter(([value]) => !this.familyView || value === 'family').map(([value, label]) => html`<label><input type="checkbox" name="movementMode"
             value=${value} .checked=${mode === value} @change=${this.selectMovementMode} />${label}</label>`)}
@@ -1590,7 +1592,9 @@ class SaludFinanciera extends LitElement {
             <option value="transfer" ?selected=${this.movementOperation === 'transfer'}>Transferencia</option>
           </select>
         </label>` : html`<p class="form-hint">Operación fija: ${mode === 'family' ? 'Transferencia familiar. Se descuenta de tu cuenta y se abona a la cuenta o tarjeta de tu familiar; no duplica gastos ni ingresos.'
+          : mode === 'investment' ? 'Ahorro (aportación al plan; no cuenta como gasto)'
           : mode === 'loan' && loan?.type === 'me_deben' ? 'Ingreso (cobro de préstamo)' : 'Gasto (salida de cuenta)'}.</p>`}
+        ${mode === 'investment' ? html`<p class="form-hint">Categoría predeterminada: <strong>Ahorro</strong>. Se asigna automáticamente al vincular el plan.</p>` : ''}
         ${mode === 'family' ? html`
           <p class="form-hint">Al seleccionar una tarjeta de destino, el monto se completa con el pago para no generar intereses.
             Si está en cero o sin configurar, se usa la deuda actual (saldo utilizado). Puedes ajustar el monto antes de guardar.</p>
@@ -1626,7 +1630,7 @@ class SaludFinanciera extends LitElement {
             ${this.dashboard.subscriptions.map((subscription) => html`<option value=${subscription.id} ?selected=${Number(subscriptionId) === Number(subscription.id)}>${subscription.name}</option>`)}
           </select>
         </label>` : ''}
-        ${mode === 'investment' ? html`<label>Aportación a plan · Inversión
+        ${mode === 'investment' ? html`<label>Aportación a plan · Ahorro
           <select name="planId" required .value=${String(planId || '')}>
             <option value="" ?selected=${!planId}>Selecciona un plan</option>
             ${this.dashboard.plans.map((plan) => html`<option value=${plan.id} ?selected=${Number(planId) === Number(plan.id)}>${plan.name}</option>`)}
@@ -1677,15 +1681,15 @@ class SaludFinanciera extends LitElement {
 
   renderMovementList(items, actions = false) {
     return html`<ul class="movement-list">${items.map((item) => {
-      const isTransfer = item.loanId || (item.originAccount && item.destinationAccount)
+      const isTransfer = item.planId || item.loanId || (item.originAccount && item.destinationAccount)
       const isIncome = !item.archivedFamily && !item.loanId && (item.categoryType === 'ingreso' ||
         (!item.originAccountId && Boolean(item.destinationAccountId)))
       return html`
         <li>
           <span class="movement-mark ${isIncome ? 'income' : isTransfer ? 'transfer' : 'expense'}">${isIncome ? '+' : isTransfer ? '↔' : '−'}</span>
           <span class="movement-description">
-            <strong>${item.loanId || item.archivedFamily ? movementLabel(item) : item.category || item.planName || item.subscriptionName || 'Movimiento'}</strong>
-            <small>${item.loanId ? `${movementOrigin(item)} → ${movementDestination(item)}` : item.originAccount && item.destinationAccount
+            <strong>${item.loanId || item.archivedFamily ? movementLabel(item) : item.planName || item.category || item.subscriptionName || 'Movimiento'}</strong>
+            <small>${item.planId || item.loanId ? `${movementOrigin(item)} → ${movementDestination(item)}` : item.originAccount && item.destinationAccount
               ? `${item.originAccount} → ${item.destinationAccount}`
               : item.originAccount || item.destinationAccount || item.planName || item.subscriptionName || 'Sin cuenta relacionada'}</small>
           </span>

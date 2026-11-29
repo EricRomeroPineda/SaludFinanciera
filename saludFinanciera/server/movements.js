@@ -33,7 +33,7 @@ export async function getRelatedMovements(userId, relation, value) {
     `SELECT m.id, m.monto AS amount, ${movementSharingFields},
             EXISTS(SELECT 1 FROM movimiento_evidencia AS e WHERE e.id_movimiento = m.id) AS hasEvidence,
             DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
-            cat.nombre AS category,
+            cat.nombre AS category, m.id_plan_futuro AS planId, plan.nombre AS planName,
             origin.nombre AS originAccount, destination.nombre AS destinationAccount,
             sub.nombre AS subscriptionName,
             m.id_prestamo AS loanId, m.clase_prestamo AS loanKind, loan.persona AS loanName,
@@ -41,6 +41,7 @@ export async function getRelatedMovements(userId, relation, value) {
             m.id_cuenta_destino AS destinationAccountId
      FROM movimiento AS m
      LEFT JOIN categorias AS cat ON cat.id = m.id_categoria
+     LEFT JOIN plan_futuro AS plan ON plan.id = m.id_plan_futuro AND plan.id_usuario = m.id_usuario
      LEFT JOIN cuenta AS origin
        ON origin.id = m.id_cuenta_origen AND origin.id_usuario = m.id_usuario
      LEFT JOIN cuenta AS destination

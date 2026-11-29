@@ -23,7 +23,7 @@ for (const scope of ['all', 'year', 'month']) {
       }
       if (sql.includes('GROUP BY DATE') || sql.includes('SELECT cat.nombre')) {
         assert.deepEqual(params, sql.includes('GROUP BY DATE')
-          ? [7, 7, '2026-11-01', '2026-12-01'] : [7, '2026-11-01', '2026-12-01'])
+          ? [7, 7, '2026-11-01', '2026-12-01'] : [7, '2026-11-01', '2026-12-01', 7, '2026-11-01', '2026-12-01'])
       }
       return [[]]
     })

@@ -89,7 +89,8 @@ test('overview shows complete period activity, remaining card sums, warnings and
   assert.match(markup, /10,000\.10/)
   assert.match(markup, /Gastos del periodo/)
   assert.match(markup, /3,000\.20/)
-  assert.match(markup, /Inversión del periodo/)
+  assert.match(markup, /Ahorro del periodo/)
+  assert.match(markup, /Ahorro total/)
   assert.match(markup, /Pago para no generar intereses[\s\S]*?\$70\.00/)
   assert.match(markup, /⚠ Pago vencido/)
   assert.match(markup, /revisa el nuevo pago para no generar intereses/)
@@ -105,6 +106,26 @@ test('overview shows complete period activity, remaining card sums, warnings and
   ctx.dashboard.accounts[0].confirmedPaymentDueDate = null
   ctx.dashboard.accounts[0].paymentTransfers = '90'
   assert.match(text(ctx.renderBankCard(ctx.dashboard.accounts[0])), /Pago cubierto con los abonos registrados/)
+})
+
+test('overview totals all saved contributions including hidden, completed and excess-funded plans independently of period', () => {
+  const ctx = state({
+    dashboard: {
+      plans: Array.from({ length: 6 }, (_, index) => ({
+        ...plan, id: index + 1, saved: index === 5 ? '400.01' : '100.10', visible: index < 4 ? 1 : 0,
+      })),
+      subscriptions: [], movements: [], accounts: [], summary: {},
+      activityByMonth: [{ month: '2026-11', income: '0', expenses: '0', investment: '12.30' }],
+    },
+  })
+  const metrics = () => text(ctx.renderOverview()).split('aria-label="Resumen"')[1].split('</section>')[0]
+  assert.match(metrics(), /Ahorro total<\/p>\s*<strong>\$900\.51/)
+  assert.match(metrics(), /Ahorro del periodo<\/p>\s*<strong>\$12\.30/)
+  ctx.overviewPeriod = '2025-01'
+  assert.match(metrics(), /Ahorro total<\/p>\s*<strong>\$900\.51/)
+  assert.match(metrics(), /Ahorro del periodo<\/p>\s*<strong>\$0\.00/)
+  ctx.dashboard.plans = []
+  assert.match(metrics(), /Ahorro total<\/p>\s*<strong>\$0\.00/)
 })
 
 test('manual card confirmation sends the shown cycle, refreshes the dashboard and reports refresh failures explicitly', async (t) => {
@@ -142,7 +163,7 @@ test('plan viewer renders cards, calculated progress and monthly dates rather th
   assert.doesNotMatch(markup, /<table/)
   assert.match(markup, /<progress max="100" .value=33\.333/)
   assert.match(markup, /Meta fija/)
-  assert.match(markup, /Monetizado/)
+  assert.match(markup, /Ahorrado/)
   assert.match(markup, /Meses faltantes/)
   assert.match(markup, /Finalización estimada/)
 })

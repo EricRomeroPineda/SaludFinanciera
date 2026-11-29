@@ -10,7 +10,8 @@ export function describeSharedMovement(movement, userId) {
     originAccount: movement.archivedFamily === 'recibida' ? 'Cuenta desvinculada' : movement.originAccount,
     destinationAccount: movement.archivedFamily === 'enviada' ? 'Cuenta desvinculada' : movement.destinationAccount,
   }
-  if (!movement.recipientUserId) return movement
+  if (!movement.recipientUserId) return movement.planId && !movement.loanId
+    ? { ...movement, category: 'Ahorro', categoryType: 'ahorro' } : movement
   return {
     ...movement,
     canEdit: Number(movement.movementOwnerId) === Number(userId),

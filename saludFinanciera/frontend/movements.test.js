@@ -32,6 +32,20 @@ const financeState = (changes = {}) => ({
   ...methods(finance), dashboard: dashboard(), error: '', submitting: false,
   activeTab: 'movements', movementOperation: 'expense', ...changes,
 })
+
+test('plan contributions have the fixed savings category without selecting a manual category', () => {
+  const ctx = financeState({ movementMode: 'investment', movementOperation: 'expense' })
+  const markup = text(ctx.renderMovementForm())
+  assert.match(markup, /Categoría predeterminada: <strong>Ahorro/)
+  assert.match(markup, /Ahorro \(aportación al plan; no cuenta como gasto\)/)
+  assert.doesNotMatch(markup, /name="categoryId"|Inversión|Gasto \(salida de cuenta\)/)
+  const table = text(calendar.renderMonthlyTable.call(calendarState({
+    data: { movements: [{ ...movement, category: 'Ahorro', categoryType: 'ahorro' }] },
+  }), 'noviembre'))
+  assert.match(table, /<td>Ahorro<\/td>/)
+  assert.match(table, /Plan · Viaje/)
+  assert.doesNotMatch(table, /<td>Gasto<\/td>/)
+})
 const calendarState = (changes = {}) => ({
   ...methods(calendar), month: '2026-11', selectedDay: '2026-11-18',
   data: { days: [{ day: '2026-11-18', count: 1, income: 0, expenses: 100 }], movements: [movement],
