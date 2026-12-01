@@ -114,6 +114,7 @@ class Inicio extends LitElement {
     this.ajoNavigationListener = (event) => this.navigateFromAjo(event.detail)
     this.financeChangedListener = async (event) => {
       const source = event.composedPath()[0]
+      this.renderRoot.querySelector('ajo-chat')?.scheduleAdvice()
       if (source?.localName === 'ajo-chat') {
         await this.renderRoot.querySelector('salud-financiera')?.loadDashboard()
       } else {

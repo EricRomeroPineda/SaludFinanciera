@@ -3,7 +3,7 @@ import { pool } from './db.js'
 import { readImage } from './evidence.js'
 import { saveMovementInTransaction, classifyExpense } from '../saludFinanciera/server/movements.js'
 import { getAjoGeminiContext, processAjoMessage } from '../saludFinanciera/server/ajo-service.js'
-import { getAjoSuggestion } from '../saludFinanciera/server/ajo-finance.js'
+import { getAjoSuggestion, answerAjoFinance, loadAjoSnapshot, compareAjoFortnights } from '../saludFinanciera/server/ajo-finance.js'
 
 function invalid(message, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode })
@@ -102,13 +102,15 @@ async function geminiGuidance(context) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
     throw invalid('GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. Ajo respondió localmente.', 502)
   }
-  const prompt = `Da un único consejo educativo de máximo dos frases para la intención "${context.intent}". No saludes, no te presentes ni preguntes qué tema explicar: la consulta ya está resuelta por el servidor. Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${['explain', 'review'].includes(context.intent) ? 'El servidor ya muestra las fechas y el resumen real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
+  const prompt = context.indicators
+    ? `Escribe exactamente tres consejos breves en español, uno por línea, sin numeración, máximo 90 caracteres cada uno, para un asistente financiero llamado Ajo. Basate exclusivamente en estas señales generales: ${JSON.stringify(context.indicators)}. Son registros incompletos, no la situación financiera completa. Usa tono amable y prudente; no afirmes "vas muy bien" sin evidencia ni inventes importes, categorías, fechas o datos personales. Si faltan ingresos, pide completarlos, no concluyas que la persona gasta demasiado. No saludes ni simules estar observando en tiempo real.`
+    : `Da un único consejo educativo de máximo dos frases para la intención "${context.intent}". No saludes, no te presentes ni preguntes qué tema explicar: la consulta ya está resuelta por el servidor. Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${['explain', 'review'].includes(context.intent) ? 'El servidor ya muestra las fechas y el resumen real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 100, temperature: 0.3 },
+      generationConfig: { maxOutputTokens: context.indicators ? 1024 : 100, temperature: 0.3 },
     }),
     signal: AbortSignal.timeout(8000),
   })
@@ -183,6 +185,38 @@ export async function saveConfirmedMovement(userId, input) {
 
 export async function handleAjoRoute(request, response, url, { getUserId, readJson, sendJson }) {
   const route = `${request.method} ${url.pathname}`
+  if (route === 'POST /api/ajo/advice') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const input = await readJson(request)
+    if (input.useGemini !== true) throw invalid('Activa Usar IA para generar consejos con indicadores generales.')
+    const now = new Date()
+    const snapshot = await loadAjoSnapshot(userId, 'individual', now)
+    const result = answerAjoFinance(snapshot, { message: 'Resumen de este mes' }, 'review', now)
+    const comparison = compareAjoFortnights(snapshot, now)
+    const indicators = {
+      records: result.count ? 'present' : 'missing',
+      income: result.review.income > 0 ? 'recorded' : 'missing-or-zero',
+      spending: result.review.expenses > result.review.income ? 'above-recorded-income'
+        : result.review.expenses === result.review.income ? 'equal-recorded-income' : 'below-recorded-income',
+      trend: comparison.previousState !== 'recorded' ? 'insufficient-history'
+        : comparison.currentTotal > comparison.previousTotal ? 'rising'
+          : comparison.currentTotal < comparison.previousTotal ? 'falling' : 'stable',
+      classification: result.review.unclassifiedCount ? 'pending' : 'complete',
+    }
+    let advice
+    try {
+      advice = await geminiGuidance({ indicators })
+    } catch (error) {
+      sendJson(response, 200, { status: 'error', messages: [], message: error.message })
+      return true
+    }
+    sendJson(response, 200, {
+      status: advice.status, message: advice.status !== 'ready' ? advice.message : undefined,
+      messages: advice.status === 'ready' ? advice.message.split(/\n+/).map((text) => text.trim()).filter(Boolean).slice(0, 3) : [],
+    })
+    return true
+  }
   if (route === 'GET /api/ajo/suggestion') {
     const userId = await getUserId(request, response)
     if (!userId) return true

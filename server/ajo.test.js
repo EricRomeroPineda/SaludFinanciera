@@ -8,6 +8,7 @@ import { installAjoFixtures } from '../saludFinanciera/server/ajo-fixtures.js'
 test('Ajo routes authenticate before reading a message or confirmation body', async () => {
   for (const [method, path] of [
     ['POST', '/api/ajo'],
+    ['POST', '/api/ajo/advice'],
     ['POST', '/api/ajo/confirm-movement'],
     ['POST', '/api/ajo/receipt-ocr'],
     ['GET', '/api/ajo/suggestion'],
@@ -29,6 +30,51 @@ test('Ajo routes authenticate before reading a message or confirmation body', as
     assert.equal(bodyRead, false)
   }
 })
+
+test('launcher advice shares only allowlisted indicators and requires explicit AI consent', async (t) => {
+      installAjoFixtures(t, pool)
+      t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 29, 12) })
+      const original = process.env.GEMINI_API_KEY
+      process.env.GEMINI_API_KEY = 'fictitious-test-key'
+      t.after(() => {
+        if (original === undefined) delete process.env.GEMINI_API_KEY
+        else process.env.GEMINI_API_KEY = original
+      })
+      let calls = 0
+      t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        calls++
+        assert.doesNotMatch(options.body, /BBVA|201\.99|8000|1600|CLABE|2026|Taxi|Comida|private|secret/)
+        assert.match(options.body, /above-recorded-income|below-recorded-income|equal-recorded-income/)
+        return new Response(JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Revisa tus gastos.\nCompleta tus registros.\nPlanea tu siguiente paso.' }] } }],
+        }), { headers: { 'Content-Type': 'application/json' } })
+      })
+      const helpers = {
+        getUserId: async () => 7,
+        readJson: async () => ({ useGemini: true, userId: 8, indicators: { secret: 'private' } }),
+        sendJson: (_response, status, result) => {
+          assert.equal(status, 200)
+          assert.equal(result.status, 'ready')
+          assert.equal(result.messages.length, 3)
+        },
+      }
+      const url = new URL('http://localhost/api/ajo/advice')
+      await assert.rejects(handleAjoRoute({ method: 'POST' }, {}, url, {
+        ...helpers, readJson: async () => ({ useGemini: false }),
+      }), { statusCode: 400 })
+      assert.equal(calls, 0)
+      await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
+      assert.equal(calls, 1)
+      t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 503 }))
+      await handleAjoRoute({ method: 'POST' }, {}, url, {
+        ...helpers, sendJson: (_response, status, result) => {
+          assert.equal(status, 200)
+          assert.equal(result.status, 'error')
+          assert.deepEqual(result.messages, [])
+          assert.match(result.message, /503/)
+        },
+      })
+    })
 
 test('Ajo data stays available when Gemini is unconfigured, out of quota, or offline; no financial fields leave Node', async (t) => {
   installAjoFixtures(t, pool)

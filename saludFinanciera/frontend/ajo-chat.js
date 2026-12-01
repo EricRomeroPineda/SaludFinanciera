@@ -35,6 +35,10 @@ export class AjoChat extends LitElement {
     busy: { state: true },
     showOptions: { state: true },
     useGemini: { state: true },
+    launcherAdvice: { state: true },
+    adviceIndex: { state: true },
+    adviceLoading: { state: true },
+    adviceError: { state: true },
     receiptFile: { state: true },
     context: { state: true },
     suggestion: { state: true },
@@ -69,6 +73,8 @@ export class AjoChat extends LitElement {
     .launcher:hover { border-color: var(--ajo-accent); transform: translateY(-2px); }
     .launcher img { width: 49px; height: 49px; border-radius: 50%; object-fit: cover; }
     .launcher:focus-visible { outline-offset: 4px; }
+    .launcher span { max-width: min(250px, calc(100vw - 110px)); white-space: normal; text-align: left; }
+    .launcher small { display: block; font-size: 10px; font-weight: 400; }
     .panel {
       position: fixed; z-index: 30; right: max(20px, env(safe-area-inset-right));
       bottom: calc(max(20px, env(safe-area-inset-bottom)) + 78px); display: grid;
@@ -184,6 +190,10 @@ export class AjoChat extends LitElement {
     this.context = {}
     this.suggestion = null
     this.suggestionError = ''
+    this.launcherAdvice = []
+    this.adviceIndex = 0
+    this.adviceLoading = false
+    this.adviceError = ''
     this.onKeydown = (event) => {
       if (event.key === 'Escape' && this.opened) {
         event.stopPropagation()
@@ -193,7 +203,18 @@ export class AjoChat extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has('sessionId') && this.sessionId) this.restoreConversation()
+    if (changed.has('sessionId') && this.sessionId) {
+      this.stopAdvice()
+      this.launcherAdvice = []
+      this.useGemini = false
+      this.restoreConversation()
+      try {
+        this.useGemini = sessionStorage.getItem(`ajo-ai-consent:${this.sessionId}`) === 'true'
+      } catch (error) {
+        console.error('[Ajo] No se pudo recuperar el permiso de IA:', error.message)
+      }
+      this.scheduleAdvice()
+    }
     if (changed.has('messages')) {
       this.persistConversation()
       const log = this.renderRoot.querySelector('.conversation')
@@ -211,10 +232,64 @@ export class AjoChat extends LitElement {
     super.disconnectedCallback()
     this.conversationVersion = (this.conversationVersion || 0) + 1
     this.suggestionVersion = (this.suggestionVersion || 0) + 1
+    this.stopAdvice()
     window.removeEventListener('keydown', this.onKeydown)
   }
 
   storageKey() { return `ajo-conversation:${this.sessionId}` }
+
+  stopAdvice() {
+    this.adviceVersion = (this.adviceVersion || 0) + 1
+    clearTimeout(this.adviceDebounce)
+    clearInterval(this.adviceTimer)
+    this.adviceLoading = false
+  }
+
+  setAiMode(event) {
+    this.useGemini = event.currentTarget.checked
+    try {
+      sessionStorage.setItem(`ajo-ai-consent:${this.sessionId}`, String(this.useGemini))
+    } catch (error) {
+      console.error('[Ajo] No se pudo conservar el permiso de IA:', error.message)
+    }
+    this.stopAdvice()
+    this.launcherAdvice = []
+    this.adviceError = ''
+    this.scheduleAdvice()
+  }
+
+  scheduleAdvice() {
+    if (!this.sessionId || !this.useGemini) return
+    this.stopAdvice()
+    this.launcherAdvice = []
+    this.adviceDebounce = setTimeout(() => this.refreshLauncherAdvice(), 600)
+  }
+
+  async refreshLauncherAdvice() {
+    if (!this.sessionId || !this.useGemini) return
+    const version = this.adviceVersion = (this.adviceVersion || 0) + 1
+    this.adviceLoading = true
+    this.adviceError = ''
+    try {
+      const result = await apiRequest('/api/ajo/advice', {
+        method: 'POST', body: JSON.stringify({ useGemini: true }),
+      })
+      if (version !== this.adviceVersion) return
+      if (result.status !== 'ready' || !result.messages?.length) {
+        throw new Error(result.message || 'No se pudieron generar consejos de IA.')
+      }
+      this.launcherAdvice = result.messages
+      this.adviceIndex = 0
+      clearInterval(this.adviceTimer)
+      this.adviceTimer = setInterval(() => {
+        this.adviceIndex = (this.adviceIndex + 1) % this.launcherAdvice.length
+      }, 20000)
+    } catch (error) {
+      if (version === this.adviceVersion) this.adviceError = error.message
+    } finally {
+      if (version === this.adviceVersion) this.adviceLoading = false
+    }
+  }
 
   restoreConversation() {
     this.conversationVersion = (this.conversationVersion || 0) + 1
@@ -261,6 +336,9 @@ export class AjoChat extends LitElement {
   }
 
   clearConversation() {
+    this.stopAdvice()
+    this.launcherAdvice = []
+    this.adviceError = ''
     this.conversationVersion = (this.conversationVersion || 0) + 1
     this.busy = false
     if (this.sessionId) globalThis.sessionStorage?.removeItem(this.storageKey())
@@ -839,7 +917,11 @@ export class AjoChat extends LitElement {
   render() {
     return html`
       <button class="launcher" type="button" aria-label="Abrir chat con Ajo" @click=${() => this.open()}>
-        <img src=${mascot} alt="" /><span>¿Hacemos cuentas?</span>
+        <img src=${mascot} alt="" /><span>${this.adviceLoading ? 'Ajo está preparando tus consejos…'
+          : this.launcherAdvice?.[this.adviceIndex || 0] || '¿Hacemos cuentas?'}
+          ${this.launcherAdvice?.length ? html`<small>Consejo de IA · cambia cada 20 s</small>` : ''}
+          ${this.adviceError ? html`<small>Consejos de IA no disponibles · abre el chat</small>` : ''}
+        </span>
       </button>
       ${this.opened ? html`<section class="panel" role="dialog" aria-modal="false" aria-labelledby="ajo-title">
         <header class="heading">
@@ -847,9 +929,9 @@ export class AjoChat extends LitElement {
           <span class="title"><strong id="ajo-title">Ajo · Tu asistente financiero</strong><small>Tu información se consulta en tu sesión.</small></span>
           <div class="ai-control">
             <label class="ai-toggle"><input type="checkbox" aria-label="Usar IA" .checked=${this.useGemini} ?disabled=${this.busy}
-              @change=${(event) => { this.useGemini = event.currentTarget.checked }} />Usar IA</label>
+              @change=${this.setAiMode} />Usar IA</label>
             <span class="ai-info"><button type="button" aria-label="Información sobre el uso de IA" aria-describedby="ajo-ai-info">i</button>
-              <span id="ajo-ai-info" class="ai-tooltip" role="tooltip">Con IA: las opciones agregan orientación general de Gemini. Sin IA: consultas, cálculos, comentarios y acciones locales. Gemini solo recibe la intención y campos pendientes; nunca tus mensajes, importes, fechas financieras, cuentas o tickets.</span>
+              <span id="ajo-ai-info" class="ai-tooltip" role="tooltip">Con IA: Gemini genera consejos al cargar la página y cambiar tus registros. Solo recibe indicadores generales de gasto frente a ingresos, tendencia y clasificación pendiente; nunca importes, identificadores, categorías, fechas, mensajes o tickets. Rotan cada 20 s sin nuevas consultas. Sin IA: procesamiento local.</span>
             </span>
           </div>
           <button class="icon-button" type="button" aria-label="Borrar conversación" title="Borrar conversación"
@@ -861,6 +943,8 @@ export class AjoChat extends LitElement {
           </button>
         </header>
         <aside class="suggestion" aria-label="Sugerencia de Ajo">
+          ${this.adviceError ? html`<p class="privacy" role="alert">${this.adviceError}
+            <button type="button" class="secondary" @click=${this.scheduleAdvice}>Reintentar consejos</button></p>` : ''}
           <label>Consultar
             <select aria-label="Vista de consulta de Ajo" .value=${this.context.view || 'individual'} ?disabled=${this.busy}
               @change=${(event) => this.sendMessage('Mis cuentas', 'balance', '', {

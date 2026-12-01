@@ -72,6 +72,54 @@ test('chat journey: typed account question, real-name choice, esa cuenta, then l
   assert.equal(chat.showOptions, false)
 })
 
+test('launcher generates once and rotates at 20 seconds without further Gemini calls', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls++
+    assert.equal(path, '/api/ajo/advice')
+    assert.deepEqual(JSON.parse(options.body), { useGemini: true })
+    return new Response(JSON.stringify({ status: 'ready', messages: ['Consejo uno', 'Consejo dos', 'Consejo tres'] }))
+  })
+  const chat = state({ useGemini: true })
+  await chat.refreshLauncherAdvice()
+  assert.equal(calls, 1)
+  assert.match(flatten(chat.render()), /Consejo uno/)
+  t.mock.timers.tick(20000)
+  assert.match(flatten(chat.render()), /Consejo dos/)
+  t.mock.timers.tick(20000)
+  assert.match(flatten(chat.render()), /Consejo tres/)
+  assert.equal(calls, 1)
+  chat.stopAdvice()
+  t.mock.timers.tick(20000)
+  assert.equal(chat.adviceIndex, 2)
+  let refreshed = 0
+  chat.refreshLauncherAdvice = () => { refreshed++ }
+  chat.scheduleAdvice()
+  t.mock.timers.tick(300)
+  chat.scheduleAdvice()
+  t.mock.timers.tick(599)
+  assert.equal(refreshed, 0)
+  t.mock.timers.tick(1)
+  assert.equal(refreshed, 1)
+  chat.useGemini = false
+  chat.scheduleAdvice()
+  t.mock.timers.tick(20000)
+  assert.equal(refreshed, 1)
+  assert.equal(calls, 1)
+})
+
+test('obsolete launcher advice cannot return after logout or clearing the session', async (t) => {
+  let resolve
+  t.mock.method(globalThis, 'fetch', () => new Promise((done) => { resolve = done }))
+  const chat = state({ useGemini: true })
+  const pending = chat.refreshLauncherAdvice()
+  chat.clearConversation()
+  resolve(new Response(JSON.stringify({ status: 'ready', messages: ['Datos anteriores'] })))
+  await pending
+  assert.deepEqual(chat.launcherAdvice, [])
+  assert.equal(chat.adviceLoading, false)
+})
 test('AI control remains in the header and options describe both modes with dated local commentary', async (t) => {
   api(t)
   const chat = state()
