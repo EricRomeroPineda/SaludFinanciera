@@ -121,6 +121,12 @@ class FinancialCalendar extends LitElement {
     this.dispatchEvent(new CustomEvent(action, { detail: movement, bubbles: true, composed: true }))
   }
 
+  movementRowType(item) {
+    if (item.archivedFamily || item.recipientUserId || item.loanId || item.planId
+      || (item.originAccountId && item.destinationAccountId)) return 'transfer'
+    return item.originAccountId ? 'expense' : 'income'
+  }
+
   renderMonthlyTable(monthTitle) {
     const filter = this.assistantFilter
     const items = (this.data?.movements || []).filter((row) => (!filter?.accountId
@@ -131,6 +137,11 @@ class FinancialCalendar extends LitElement {
     return html`
       <section class="calendar-card monthly-register">
         <h2>Registro general · ${period}</h2>
+        <div class="register-legend" aria-label="Colores del registro">
+          <span class="register-income">Ingreso · Verde</span>
+          <span class="register-expense">Gasto · Rojo</span>
+          <span class="register-transfer">Transferencia / pago a tarjeta · Azul</span>
+        </div>
         ${filter ? html`<p class="day-total">Filtro de Ajo en este registro:
           ${filter.accountName || 'Todas las cuentas'}${filter.period ? ` · ${filter.period.start}–${filter.period.end}` : ''}.
           <button class="calendar-action" type="button" @click=${() => { this.assistantFilter = null }}>Quitar filtro</button>
@@ -151,7 +162,7 @@ class FinancialCalendar extends LitElement {
                 <table>
                   <thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Plan</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th><th>Acciones</th></tr></thead>
                   <tbody>${items.map((item) => html`
-                    <tr>
+                    <tr class=${`register-${this.movementRowType(item)}`}>
                       <td><button class="calendar-action" type="button" aria-label=${`Ver movimientos del ${item.date}`}
                         @click=${() => this.showMovementDate(item.date)}>${item.date}</button></td>
                       <td>${movementLabel(item)}</td>

@@ -278,6 +278,29 @@ test('calendar shows a colored legend, real daily counts, scheduled items and a 
   assert.match(markup, /<th>Plan<\/th>/)
 })
 
+test('general register colors income green, expenses red and card payments blue without relabeling savings or loans', () => {
+  const rows = [
+    { id: 1, originAccountId: null, destinationAccountId: 2 },
+    { id: 2, originAccountId: 3, destinationAccountId: null, categoryType: 'gasto' },
+    { id: 3, originAccountId: 2, destinationAccountId: 3 },
+    { id: 4, originAccountId: 2, destinationAccountId: 3, recipientUserId: 8 },
+    { id: 5, originAccountId: 2, planId: 8 },
+    { id: 6, destinationAccountId: 2, loanId: 12, loanName: 'Ana' },
+    { id: 7, destinationAccountId: 2, archivedFamily: 'recibida' },
+  ]
+  const ctx = calendarState({ data: { movements: rows } })
+  assert.deepEqual(rows.map((row) => ctx.movementRowType(row)),
+    ['income', 'expense', 'transfer', 'transfer', 'transfer', 'transfer', 'transfer'])
+  const markup = text(ctx.renderMonthlyTable('noviembre'))
+  assert.match(markup, /<tr class=register-income>[\s\S]*?<td>Ingreso<\/td>/)
+  assert.match(markup, /<tr class=register-expense>[\s\S]*?<td>Gasto<\/td>/)
+  assert.match(markup, /<tr class=register-transfer>[\s\S]*?<td>Transferencia<\/td>/)
+  assert.match(markup, /Ingreso · Verde/)
+  assert.match(markup, /Gasto · Rojo/)
+  assert.match(markup, /Transferencia \/ pago a tarjeta · Azul/)
+  assert.match(markup, /<td>Ahorro<\/td>/)
+  assert.match(markup, /Abono a préstamo · Ana/)
+})
 test('monthly table retains more than 250 movements and empty/error/loading states are distinct', () => {
   const ctx = calendarState()
   ctx.data.movements = Array.from({ length: 301 }, (_, index) => ({ ...movement, id: index + 1 }))
