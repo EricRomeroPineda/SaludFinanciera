@@ -217,6 +217,8 @@ En Salud financiera, **Vista → Individual / Familiar** alterna entre los datos
 
 ### Movimientos: notas, gastos y transferencias
 
+Las tarjetas de crédito muestran días hasta la **fecha de corte registrada**, sin adelantarla automáticamente al siguiente mes. Al llegar o pasar esa fecha aparece un recordatorio para revisar el estado de cuenta. **Actualizar pago para no generar intereses** abre un modal que modifica únicamente ese importe (admite 0), sin cambiar saldo, fechas ni movimientos; también puede editarse antes del corte. La vista familiar es de solo consulta. El importe principal del pago muestra lo pendiente tras abonos o confirmación manual (0 si está cubierto), conservando el importe original como referencia. No requiere migraciones adicionales.
+
 Todos los tipos de movimiento permiten una **Descripción o nota (opcional)** de hasta 150 caracteres, independiente de la categoría, al registrar o editar. Se muestra en el registro general, el detalle diario y los historiales relacionados. Utiliza la columna `movimiento.descripcion` de la migración `server/migrations/020-ajo-assistant.sql`; si ya aplicaste esa migración, no hay SQL adicional que ejecutar.
 
 Junto al selector **Categoría**, el botón con icono `+` muestra **Registrar nuevas categorías** al pasar el mouse o enfocarlo con el teclado. Abre un modal sobre el movimiento sin borrar el borrador; al guardar una categoría del mismo tipo, se selecciona automáticamente y se cierra el modal superior. Cerrar o pulsar Escape vuelve al movimiento sin guardarla.

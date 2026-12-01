@@ -5,6 +5,7 @@ import {
   deleteAccount,
   getDashboardData,
   updateAccount,
+  updateAccountPaymentAmount,
 } from './dashboard.js'
 import { deleteMovement, getRelatedMovements, saveMovement } from './movements.js'
 import {
@@ -100,6 +101,18 @@ export async function handleFinanceRoute(request, response, url, { getUserId, re
       throw Object.assign(new Error('La cuenta no es válida.'), { statusCode: 400 })
     }
     sendJson(response, 200, await confirmAccountPayment(userId, id, await readJson(request)))
+    return true
+  }
+
+  const paymentAmountRoute = /^\/api\/accounts\/(\d+)\/payment-amount$/.exec(url.pathname)
+  if (paymentAmountRoute && request.method === 'PUT') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const id = Number(paymentAmountRoute[1])
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw Object.assign(new Error('La cuenta no es válida.'), { statusCode: 400 })
+    }
+    sendJson(response, 200, await updateAccountPaymentAmount(userId, id, await readJson(request)))
     return true
   }
 

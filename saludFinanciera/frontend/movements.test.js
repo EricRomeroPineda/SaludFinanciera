@@ -33,6 +33,61 @@ const financeState = (changes = {}) => ({
   activeTab: 'movements', movementOperation: 'expense', ...changes,
 })
 
+test('credit cards show cutoff countdowns, a payment editor and zero remaining after payment', () => {
+  const ctx = financeState({ today: new Date(2026, 10, 30) })
+  const card = { ...ctx.dashboard.accounts[1], statementDate: '2026-11-30',
+    paymentDueDate: '2026-12-20', paymentToAvoidInterest: '100', paymentTransfers: '100' }
+  const markup = text(ctx.renderBankCard(card))
+  assert.match(markup, /Hoy es tu fecha de corte/)
+  assert.match(markup, /Actualizar pago para no generar intereses/)
+  assert.match(markup, /Pago cubierto con los abonos registrados/)
+  assert.ok(markup.includes(`<dd>${ctx.formatMoney(0)}</dd>`))
+  assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-12-01' })), /Falta 1 día para el corte/)
+  assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-12-02' })), /Faltan 2 días para el corte/)
+  assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-11-29' })), /El corte registrado fue hace 1 día/)
+  ctx.openPaymentAmountDialog(card)
+  assert.equal(ctx.paymentAmountCard.id, card.id)
+  const modal = text(ctx.renderPaymentAmountDialog())
+  assert.match(modal, /name="paymentToAvoidInterest"/)
+  assert.doesNotMatch(modal, /name="(?:available|total|statementDate|paymentDueDate)"/)
+  const dialog = { open: false, showModal() { this.open = true }, close() { this.open = false } }
+  ctx.renderRoot = { querySelector: () => dialog }
+  ctx.updated(new Map([['paymentAmountCard', null]]))
+  assert.equal(dialog.open, true)
+  ctx.closePaymentAmountDialog()
+  ctx.updated(new Map([['paymentAmountCard', card]]))
+  assert.equal(dialog.open, false)
+  ctx.familyView = true
+  assert.doesNotMatch(text(ctx.renderCardStatementCountdown(card)), /<button/)
+  ctx.openPaymentAmountDialog(card)
+  assert.equal(ctx.paymentAmountCard, null)
+})
+
+for (const fails of [false, true]) {
+  test(`payment amount modal ${fails ? 'retains the input on API failure' : 'saves only the amount and refreshes the dashboard'}`, async (t) => {
+    const card = { id: 3, type: 'Tarjeta de crédito', statementDate: '2026-11-30',
+      paymentDueDate: '2026-12-20', paymentToAvoidInterest: '100' }
+    let refreshed = false
+    t.mock.method(globalThis, 'FormData', function () { return new Map([['paymentToAvoidInterest', '250.50']]) })
+    t.mock.method(globalThis, 'fetch', async (path, options) => {
+      assert.equal(path, '/api/accounts/3/payment-amount')
+      assert.equal(options.method, 'PUT')
+      assert.deepEqual(JSON.parse(options.body), {
+        paymentToAvoidInterest: '250.50', previousAmount: '100',
+        statementDate: '2026-11-30', paymentDueDate: '2026-12-20',
+      })
+      return new Response(JSON.stringify(fails ? { error: 'La tarjeta cambió' } : { ok: true, id: 3 }),
+        { status: fails ? 409 : 200 })
+    })
+    const ctx = financeState({ paymentAmountCard: card, refreshDashboard: async () => { refreshed = true } })
+    await ctx.savePaymentAmount({ preventDefault() {}, currentTarget: {} })
+    assert.equal(refreshed, !fails)
+    assert.equal(ctx.submitting, false)
+    assert.equal(ctx.paymentAmountCard, fails ? card : null)
+    assert.equal(ctx.paymentAmountError, fails ? 'La tarjeta cambió' : '')
+  })
+}
+
 test('plan contributions have the fixed savings category without selecting a manual category', () => {
   const ctx = financeState({ movementMode: 'investment', movementOperation: 'expense' })
   const markup = text(ctx.renderMovementForm())

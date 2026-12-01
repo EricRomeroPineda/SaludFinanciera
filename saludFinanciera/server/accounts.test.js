@@ -1,8 +1,57 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pool } from '../../server/db.js'
-import { confirmAccountPayment, createAccount, deleteAccount, getDashboardData, updateAccount } from './dashboard.js'
+import { confirmAccountPayment, createAccount, deleteAccount, getDashboardData, updateAccount, updateAccountPaymentAmount } from './dashboard.js'
 import { handleFinanceRoute } from './routes.js'
+
+test('payment-only update changes no balances or dates and guards ownership and stale data', async (t) => {
+  const input = { paymentToAvoidInterest: '125.30', previousAmount: '100',
+    statementDate: '2026-11-30', paymentDueDate: '2026-12-20' }
+  const calls = []
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    calls.push({ sql, params })
+    assert.match(sql, /SET pago_para_no_generar_intereses = \?\s+WHERE id = \? AND id_usuario = \?/)
+    assert.match(sql, /tipo IN/)
+    assert.match(sql, /pago_para_no_generar_intereses <=> \?/)
+    assert.doesNotMatch(sql, /SET disponible|INSERT|SET fecha/)
+    return [{ affectedRows: 1 }]
+  })
+  await updateAccountPaymentAmount(7, 2, input)
+  assert.deepEqual(calls[0].params, ['125.30', 2, 7, '100', '2026-11-30', '2026-12-20'])
+  await updateAccountPaymentAmount(7, 2, { ...input, paymentToAvoidInterest: '0' })
+  assert.equal(calls[1].params[0], '0')
+  for (const change of [{ paymentToAvoidInterest: '' }, { paymentToAvoidInterest: '-1' },
+    { paymentToAvoidInterest: '1.001' }, { statementDate: '2026-02-30' }]) {
+    await assert.rejects(updateAccountPaymentAmount(7, 2, { ...input, ...change }), { statusCode: 400 })
+  }
+  assert.equal(calls.length, 2)
+  t.mock.method(pool, 'execute', async () => [{ affectedRows: 0 }])
+  await assert.rejects(updateAccountPaymentAmount(7, 99, input), { statusCode: 409 })
+})
+
+test('payment-only route authenticates before reading and forbids family writes', async (t) => {
+  const url = new URL('http://localhost/api/accounts/2/payment-amount')
+  await handleFinanceRoute({ method: 'PUT' }, {}, url, {
+    getUserId: async () => null, readJson: () => assert.fail('Not authenticated'),
+    sendJson: () => assert.fail('Not authenticated'),
+  })
+  url.search = '?view=family'
+  await assert.rejects(handleFinanceRoute({ method: 'PUT' }, {}, url, {
+    getUserId: async () => 7, readJson: () => assert.fail('Read-only'),
+  }), { statusCode: 403 })
+  url.search = ''
+  t.mock.method(pool, 'execute', async (_sql, params) => {
+    assert.equal(params[2], 7)
+    return [{ affectedRows: 1 }]
+  })
+  await handleFinanceRoute({ method: 'PUT' }, {}, url, {
+    getUserId: async () => 7, readJson: async () => ({ paymentToAvoidInterest: '0' }),
+    sendJson: (_response, status, result) => {
+      assert.equal(status, 200)
+      assert.deepEqual(result, { ok: true, id: 2 })
+    },
+  })
+})
 
 test('cash creation and editing persist only name, type and available balance', async (t) => {
   const calls = []

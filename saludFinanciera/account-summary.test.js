@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus } from './account-summary.js'
+import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus, cardStatementStatus } from './account-summary.js'
+
+test('statement countdown uses the registered date and distinguishes upcoming, today and past cuts', () => {
+  for (const [statementDate, days] of [['2026-12-01', 1], ['2026-11-30', 0], ['2026-11-29', -1], ['2027-01-01', 32]]) {
+    assert.deepEqual(cardStatementStatus({ statementDate }, new Date(2026, 10, 30, 23, 59)),
+      { days, reached: days <= 0 })
+  }
+  for (const statementDate of [null, '', '2026-02-30', '2026-13-01']) {
+    assert.equal(cardStatementStatus({ statementDate }), null)
+  }
+})
 
 const today = new Date(2026, 10, 1)
 const summary = (accounts, period, scope = 'month') => calculateAccountSummary(accounts, period, scope, today)

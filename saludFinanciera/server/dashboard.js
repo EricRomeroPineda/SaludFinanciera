@@ -168,6 +168,28 @@ export async function confirmAccountPayment(userId, id, input) {
   return { ok: true, id }
 }
 
+export async function updateAccountPaymentAmount(userId, id, input) {
+  const amount = decimalValue(input.paymentToAvoidInterest, 'El pago para evitar intereses')
+  const previous = decimalValue(input.previousAmount, 'El importe anterior')
+  if (amount == null) throw invalid('Captura el pago para no generar intereses; puede ser 0.')
+  for (const value of [input.statementDate, input.paymentDueDate]) {
+    if (value == null || value === '') continue
+    const date = new Date(`${value}T00:00:00Z`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+      throw invalid('La fecha de la tarjeta no es válida.')
+    }
+  }
+  const [result] = await pool.execute(
+    `UPDATE cuenta SET pago_para_no_generar_intereses = ?
+     WHERE id = ? AND id_usuario = ? AND tipo IN ('Tarjeta de crédito', 'Crédito')
+       AND pago_para_no_generar_intereses <=> ?
+       AND fecha_corte <=> ? AND fecha_limite_pago <=> ?`,
+    [amount, id, userId, previous, input.statementDate || null, input.paymentDueDate || null],
+  )
+  if (!result.affectedRows) throw invalid('La tarjeta no está disponible o cambió. Actualiza la información antes de guardar.', 409)
+  return { ok: true, id }
+}
+
 function accountFields(input) {
   const name = String(input.name || '').trim()
   const type = String(input.type || '').trim()

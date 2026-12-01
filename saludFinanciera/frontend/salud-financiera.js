@@ -2,7 +2,7 @@ import { LitElement, html, svg, unsafeCSS } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { apiRequest } from '../../src/api.js'
 import { isCreditAccount, isDebitAccount, isCashAccount, isMoneyAccount } from '../account-types.js'
-import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus } from '../account-summary.js'
+import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus, cardStatementStatus } from '../account-summary.js'
 import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
 import { calculatePlanProjection } from '../plan-calculations.js'
 import { isSalaryCategory, calculateSalaryBudget } from '../salary-budget.js'
@@ -70,6 +70,8 @@ class SaludFinanciera extends LitElement {
     selectedPlan: { state: true },
     pendingDeletePlan: { state: true },
     movementOperation: { state: true },
+    paymentAmountCard: { state: true },
+    paymentAmountError: { state: true },
     movementOriginAccountId: { state: true },
     movementDestinationAccountId: { state: true },
     movementCategoryId: { state: true },
@@ -149,6 +151,11 @@ class SaludFinanciera extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('paymentAmountCard')) {
+      const dialog = this.renderRoot.querySelector('#payment-amount-dialog')
+      if (this.paymentAmountCard && dialog && !dialog.open) dialog.showModal()
+      else if (!this.paymentAmountCard && dialog?.open) dialog.close()
+    }
     if (this.showPlanForm && (changed.has('editingPlan') || changed.has('showPlanForm'))) {
       const form = this.renderRoot.querySelector('#plan-form')
       form?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -199,6 +206,7 @@ class SaludFinanciera extends LitElement {
     this.familyTransferRequest = (this.familyTransferRequest || 0) + 1
     this.dashboard = null
     this.selectedCard = null
+    this.paymentAmountCard = null
     this.selectedPlan = null
     this.editingAccount = null
     this.editingPlan = null
@@ -285,6 +293,7 @@ class SaludFinanciera extends LitElement {
         ${this.renderPlanDeleteDialog()}
         ${this.dashboard ? this.renderMovementDialog() : ''}
         ${this.dashboard ? this.renderCategoryDialog() : ''}
+        ${this.dashboard ? this.renderPaymentAmountDialog() : ''}
       </main>
     `
   }
@@ -1128,6 +1137,89 @@ class SaludFinanciera extends LitElement {
     `
   }
 
+  openPaymentAmountDialog(card) {
+    if (this.familyView || this.submitting || !isCreditAccount(card.type)) return
+    this.paymentAmountError = ''
+    this.paymentAmountCard = card
+  }
+
+  closePaymentAmountDialog() {
+    if (!this.submitting) this.paymentAmountCard = null
+  }
+
+  async savePaymentAmount(event) {
+    event.preventDefault()
+    if (this.submitting || !this.paymentAmountCard || this.familyView) return
+    const card = this.paymentAmountCard
+    const data = new FormData(event.currentTarget)
+    this.submitting = true
+    this.paymentAmountError = ''
+    try {
+      await apiRequest(`/api/accounts/${card.id}/payment-amount`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          paymentToAvoidInterest: data.get('paymentToAvoidInterest'),
+          previousAmount: card.paymentToAvoidInterest ?? null,
+          statementDate: card.statementDate ?? null, paymentDueDate: card.paymentDueDate ?? null,
+        }),
+      })
+    } catch (error) {
+      this.paymentAmountError = error.message
+      this.submitting = false
+      return
+    }
+    this.paymentAmountCard = null
+    try {
+      await this.refreshDashboard()
+    } catch (error) {
+      this.error = `El importe se guardó, pero no se pudo actualizar la información: ${error.message}`
+    } finally {
+      this.submitting = false
+    }
+  }
+
+  renderPaymentAmountDialog() {
+    const card = this.paymentAmountCard
+    return html`
+      <dialog id="payment-amount-dialog" class="movement-dialog category-dialog" aria-labelledby="payment-amount-title"
+        @cancel=${(event) => { event.preventDefault(); this.closePaymentAmountDialog() }}>
+        <div class="section-heading">
+          <h2 id="payment-amount-title">Pago para no generar intereses</h2>
+          <button class="quiet-button compact-button" type="button" ?disabled=${this.submitting}
+            @click=${this.closePaymentAmountDialog}>Cerrar</button>
+        </div>
+        ${card ? html`
+          <p>${card.name} · Corte: ${this.formatDate(card.statementDate)}</p>
+          <p class="form-hint">Captura el importe de tu estado de cuenta. Solo se modifica este dato, no el saldo, las fechas ni los movimientos.</p>
+          ${this.paymentAmountError ? html`<p class="error-message" role="alert">${this.paymentAmountError}</p>` : ''}
+          <form class="module-form" @submit=${this.savePaymentAmount}>
+            <label>Pago para no generar intereses
+              <input name="paymentToAvoidInterest" type="number" min="0" step="0.01"
+                .value=${card.paymentToAvoidInterest ?? ''} required />
+            </label>
+            <div class="form-actions"><button class="primary-button compact-button"
+              ?disabled=${this.submitting}>${this.submitting ? 'Guardando…' : 'Guardar importe'}</button></div>
+          </form>
+        ` : ''}
+      </dialog>
+    `
+  }
+
+  renderCardStatementCountdown(card) {
+    const status = cardStatementStatus(card, this.today)
+    if (!status) return html`<p class="card-payment-countdown">Configura la fecha de corte.</p>`
+    return html`
+      <div class="card-payment-countdown ${status.days === 0 ? 'urgent' : ''}">
+        <strong>${status.days < 0 ? `El corte registrado fue hace ${Math.abs(status.days)} ${status.days === -1 ? 'día' : 'días'}`
+          : status.days === 0 ? 'Hoy es tu fecha de corte'
+            : `Falta${status.days === 1 ? '' : 'n'} ${status.days} ${status.days === 1 ? 'día' : 'días'} para el corte`}</strong>
+        ${status.reached ? html`<p>Revisa en tu estado de cuenta el pago para no generar intereses de este corte.</p>` : ''}
+        ${!this.familyView ? html`<button class="text-button" type="button" ?disabled=${this.submitting}
+          @click=${() => this.openPaymentAmountDialog(card)}>${status.reached ? 'Actualizar pago para no generar intereses' : 'Editar importe del pago'}</button>` : ''}
+      </div>
+    `
+  }
+
   renderBankCard(card) {
     return html`
                 <article class=${`credit-card ${this.selectedCard?.id === card.id ? 'selected' : ''}`}
@@ -1156,6 +1248,7 @@ class SaludFinanciera extends LitElement {
                   </div>
                   ${isCreditAccount(card.type) ? html`
                     ${this.renderCreditProgress(card)}
+                    ${this.renderCardStatementCountdown(card)}
                     ${this.renderCardPaymentCountdown(card)}
                   ` : ''}
                   ${isCreditAccount(card.type) ? html`<dl class="card-dates">
@@ -1165,7 +1258,8 @@ class SaludFinanciera extends LitElement {
                       <dt>Pago para no generar intereses de este mes</dt>
                       <dd>${card.paymentToAvoidInterest == null
                         ? '—'
-                        : this.formatMoney(card.paymentToAvoidInterest)}</dd>
+                        : this.formatMoney(cardPaymentStatus(card, this.today)?.remaining ?? card.paymentToAvoidInterest)}</dd>
+                      ${card.paymentToAvoidInterest != null ? html`<dd><small>Importe del estado de cuenta: ${this.formatMoney(card.paymentToAvoidInterest)}</small></dd>` : ''}
                     </div>
                   </dl>` : ''}
                   ${card.depositDetails ? renderDeposit(card.depositDetails) : ''}
