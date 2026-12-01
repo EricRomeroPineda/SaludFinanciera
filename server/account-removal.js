@@ -70,6 +70,7 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
        WHERE id_usuario_destino = ?`, [targetId],
     )
     await connection.execute('DELETE FROM movimiento WHERE id_usuario = ?', [targetId])
+    await connection.execute('DELETE FROM ajo_evaluacion_mensual WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM categorias WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM prestamo WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM plan_futuro WHERE id_usuario = ?', [targetId])

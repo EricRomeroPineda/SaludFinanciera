@@ -116,7 +116,7 @@ a { color: inherit; text-decoration: none; }
   margin: 0 auto;
   border-bottom: 1px solid var(--line);
 }
-.user-actions { display: flex; align-items: center; gap: 18px; }
+.user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
 .app-header.finance-header { width: calc(100% - 150px); }
 .add-icon { display: inline-block; flex-shrink: 0; vertical-align: middle; margin-right: 5px; }
 @media (max-width: 650px) {

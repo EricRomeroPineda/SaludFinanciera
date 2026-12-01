@@ -2,6 +2,14 @@
 
 ## Asistente Ajo
 
+### Calificación mensual
+
+Aplica una sola vez **`server/migrations/021-ajo-monthly-rating.sql`**, con respaldo previo. Crea `ajo_evaluacion_mensual`, con clave única usuario/mes, puntuación opcional, ingresos, gastos y fecha de evaluación. En Salud Financiera, junto a Noche, se consulta la evaluación del mes el último día, o del mes anterior en una visita posterior. Si ya existe, no se consultan movimientos ni se recalcula. Se guarda incluso «Datos insuficientes» si no hay ingresos positivos; completar registros después no cambia esa evaluación.
+
+La regla acordada es `max(0, min(100, redondear(100 × (ingresos − gastos) / ingresos)))`. Verde desde 20, naranja desde 10 y rojo por debajo. Excluye transferencias, pagos de tarjetas, aportaciones y préstamos; incluye compras con crédito. Solo usa datos propios, no familiares ni Gemini. La fecha y los días hasta el siguiente fin de mes se calculan con el calendario del servidor. Es una instantánea de registros, no un diagnóstico integral; si se genera el último día, los movimientos posteriores de ese día no la cambian. Borrar la información financiera elimina también estas evaluaciones.
+
+El análisis automático solo se activa dentro de **Salud Financiera**, no en el menú, perfil ni otros módulos. Pulsar la mascota desde el menú abre Salud Financiera antes de consultar. Los consejos usan los registros del mes actual; solo si no existe ninguno se consulta el mes anterior y cada consejo lo aclara explícitamente. No tener ingresos registrados no equivale a no tener movimientos ni a tener ingresos pendientes de cobro.
+
 Con **Usar IA** activado, Ajo genera consejos junto a la mascota al cargar la página y al actualizar los datos financieros (incluido guardar un movimiento). El permiso se conserva por usuario en la sesión de la pestaña; inicialmente está desactivado. Solo envía señales generales de registros disponibles, gasto frente a ingresos, tendencia quincenal y clasificación pendiente, nunca importes ni identificadores. Los consejos se identifican como IA y rotan cada **20 segundos** sin nuevas llamadas al proveedor. Cambios seguidos se agrupan brevemente para evitar llamadas duplicadas; las respuestas anteriores se descartan al cerrar sesión o cambiar datos. Si Gemini falla, el botón sigue abriendo el chat y muestra el error con reintento dentro del panel. La rotación no implica análisis continuo ni garantiza salud financiera.
 
 Preguntas como **«cómo ves mis registros de este mes»** abren un resumen local del periodo con ingresos, gastos, diferencia registrada, gasto mayor y pendientes de clasificar. Las transferencias y los pagos a tarjetas no duplican el gasto. Funciona sin Gemini; la orientación opcional no recibe cifras personales. Si la intención es ambigua o faltan datos, Ajo pide aclaración sin llamar a Gemini para evitar respuestas genéricas desconectadas de la consulta.

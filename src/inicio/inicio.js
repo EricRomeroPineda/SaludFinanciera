@@ -3,6 +3,7 @@ import { keyed } from 'lit/directives/keyed.js'
 import { apiRequest } from '../api.js'
 import '../../saludFinanciera/frontend/salud-financiera.js'
 import '../../saludFinanciera/frontend/ajo-chat.js'
+import '../../saludFinanciera/frontend/ajo-rating.js'
 import appearanceStyles from './appearance.css?inline'
 import styles from './styles.css?inline'
 import responsiveStyles from './responsive.css?inline'
@@ -112,6 +113,8 @@ class Inicio extends LitElement {
   connectedCallback() {
     super.connectedCallback()
     this.ajoNavigationListener = (event) => this.navigateFromAjo(event.detail)
+    this.ajoOpenFinanceListener = () => this.openFinancialSection()
+    this.addEventListener('ajo-open-finance', this.ajoOpenFinanceListener)
     this.financeChangedListener = async (event) => {
       const source = event.composedPath()[0]
       this.renderRoot.querySelector('ajo-chat')?.scheduleAdvice()
@@ -133,6 +136,7 @@ class Inicio extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback()
     this.removeEventListener('ajo-navigate', this.ajoNavigationListener)
+    this.removeEventListener('ajo-open-finance', this.ajoOpenFinanceListener)
     this.removeEventListener('finance-data-changed', this.financeChangedListener)
     window.removeEventListener('hashchange', this.emailLinkListener)
     if (this.photoPreview) URL.revokeObjectURL(this.photoPreview)
@@ -399,6 +403,7 @@ class Inicio extends LitElement {
           ${this.activeSection === 'menu' ? html`lifekit<span>.work</span>` : html`Salud <span>Financiera</span>`}
         </a>
         <div class="user-actions">
+          ${this.activeSection === 'finance' && this.activeTab !== 'profile' ? html`<ajo-rating></ajo-rating>` : ''}
           ${this.renderAppearanceToggle()}
           ${this.renderThemeToggle()}
           <button class="user-profile-button" type="button" aria-label=${`Abrir perfil de ${this.user.name}`}
@@ -513,7 +518,7 @@ class Inicio extends LitElement {
         </div>
         <p class="menu-version">Versión ${packageInfo.version}</p>
       </main>
-      <ajo-chat .sessionId=${Number(this.user?.id)}></ajo-chat>
+      <ajo-chat .sessionId=${Number(this.user?.id)} .analysisEnabled=${this.activeSection === 'finance' && this.activeTab !== 'profile'}></ajo-chat>
     `
   }
 
@@ -619,7 +624,7 @@ class Inicio extends LitElement {
         ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : ''}
         <salud-financiera @back-to-menu=${() => { this.activeSection = 'menu' }}></salud-financiera>
       `}
-      <ajo-chat .sessionId=${Number(this.user?.id)}></ajo-chat>
+      <ajo-chat .sessionId=${Number(this.user?.id)} .analysisEnabled=${this.activeSection === 'finance' && this.activeTab !== 'profile'}></ajo-chat>
     `
   }
 

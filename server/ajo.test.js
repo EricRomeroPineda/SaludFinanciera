@@ -9,6 +9,7 @@ test('Ajo routes authenticate before reading a message or confirmation body', as
   for (const [method, path] of [
     ['POST', '/api/ajo'],
     ['POST', '/api/ajo/advice'],
+    ['POST', '/api/ajo/monthly-rating'],
     ['POST', '/api/ajo/confirm-movement'],
     ['POST', '/api/ajo/receipt-ocr'],
     ['GET', '/api/ajo/suggestion'],
@@ -65,6 +66,14 @@ test('launcher advice shares only allowlisted indicators and requires explicit A
       assert.equal(calls, 0)
       await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
       assert.equal(calls, 1)
+      t.mock.timers.setTime(new Date(2026, 11, 1, 12).getTime())
+      await handleAjoRoute({ method: 'POST' }, {}, url, {
+        ...helpers, sendJson: (_response, status, result) => {
+          assert.equal(status, 200)
+          assert.equal(result.status, 'ready')
+          assert.ok(result.messages.every((message) => message.startsWith('Aún no hay registros este mes. Sobre el mes pasado:')))
+        },
+      })
       t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 503 }))
       await handleAjoRoute({ method: 'POST' }, {}, url, {
         ...helpers, sendJson: (_response, status, result) => {

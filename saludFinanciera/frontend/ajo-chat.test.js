@@ -15,6 +15,7 @@ const components = new Map()
 globalThis.customElements = { define: (name, component) => components.set(name, component) }
 const { AjoChat } = await import('./ajo-chat.js')
 await import('./salud-financiera.js')
+const { AjoRating } = await import('./ajo-rating.js')
 const methods = (prototype) => Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(prototype))
   .filter(([name, descriptor]) => name !== 'constructor' && typeof descriptor.value === 'function')
   .map(([name, descriptor]) => [name, descriptor.value]))
@@ -24,11 +25,27 @@ const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
 
 function state(changes = {}) {
   return {
-    ...methods(AjoChat.prototype), messages: [], context: {}, sessionId: 7, showOptions: true, opened: true,
+    ...methods(AjoChat.prototype), messages: [], context: {}, sessionId: 7, analysisEnabled: true, showOptions: true, opened: true,
     busy: false, useGemini: false, receiptFile: null, requestUpdate() {}, dispatchEvent() {},
     renderRoot: { querySelector: () => null }, ...changes,
   }
 }
+
+test('monthly rating displays the evaluated month, score color, saved date and next evaluation', () => {
+  const rating = { month: '2026-11', score: 20, evaluatedAt: '2026-11-30 12:00:00',
+    nextEvaluation: '2026-12-31', days: 31 }
+  for (const [score, color] of [[20, 'green'], [10, 'orange'], [0, 'red']]) {
+    const markup = flatten(AjoRating.prototype.render.call({ rating: { ...rating, score } }))
+    assert.ok(markup.includes(`class=${color}`))
+    assert.match(markup, /noviembre de 2026/)
+    assert.match(markup, /2026-11-30 12:00:00/)
+    assert.match(markup, /2026-12-31 \(31 días\)/)
+    assert.ok(markup.includes(`value=${score}`))
+  }
+  const missing = flatten(AjoRating.prototype.render.call({ rating: { ...rating, score: null } }))
+  assert.match(missing, /Datos insuficientes/)
+  assert.doesNotMatch(missing, /<progress/)
+})
 
 function api(t) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 29, 12) })
@@ -119,6 +136,17 @@ test('obsolete launcher advice cannot return after logout or clearing the sessio
   await pending
   assert.deepEqual(chat.launcherAdvice, [])
   assert.equal(chat.adviceLoading, false)
+})
+
+test('menu does not query advice or chat data; clicking Ajo requests the finance section', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('No financial queries in menu'))
+  const events = []
+  const chat = state({ analysisEnabled: false, useGemini: true,
+    dispatchEvent: (event) => events.push(event.type) })
+  chat.scheduleAdvice()
+  await chat.refreshLauncherAdvice()
+  chat.open()
+  assert.deepEqual(events, ['ajo-open-finance'])
 })
 test('AI control remains in the header and options describe both modes with dated local commentary', async (t) => {
   api(t)

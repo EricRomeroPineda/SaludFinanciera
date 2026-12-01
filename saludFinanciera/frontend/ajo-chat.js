@@ -30,6 +30,7 @@ function formattedDate(value) {
 export class AjoChat extends LitElement {
   static properties = {
     sessionId: { type: Number },
+    analysisEnabled: { type: Boolean },
     opened: { state: true },
     messages: { state: true },
     busy: { state: true },
@@ -181,6 +182,7 @@ export class AjoChat extends LitElement {
   constructor() {
     super()
     this.sessionId = null
+    this.analysisEnabled = false
     this.opened = false
     this.messages = []
     this.busy = false
@@ -203,6 +205,11 @@ export class AjoChat extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('analysisEnabled') && !this.analysisEnabled) {
+      this.stopAdvice()
+      this.launcherAdvice = []
+      this.opened = false
+    } else if (changed.has('analysisEnabled') && !changed.has('sessionId')) this.scheduleAdvice()
     if (changed.has('sessionId') && this.sessionId) {
       this.stopAdvice()
       this.launcherAdvice = []
@@ -259,14 +266,14 @@ export class AjoChat extends LitElement {
   }
 
   scheduleAdvice() {
-    if (!this.sessionId || !this.useGemini) return
+    if (!this.analysisEnabled || !this.sessionId || !this.useGemini) return
     this.stopAdvice()
     this.launcherAdvice = []
     this.adviceDebounce = setTimeout(() => this.refreshLauncherAdvice(), 600)
   }
 
   async refreshLauncherAdvice() {
-    if (!this.sessionId || !this.useGemini) return
+    if (!this.analysisEnabled || !this.sessionId || !this.useGemini) return
     const version = this.adviceVersion = (this.adviceVersion || 0) + 1
     this.adviceLoading = true
     this.adviceError = ''
@@ -366,6 +373,10 @@ export class AjoChat extends LitElement {
   }
 
   open() {
+    if (!this.analysisEnabled) {
+      this.dispatchEvent(new CustomEvent('ajo-open-finance', { bubbles: true, composed: true }))
+      return
+    }
     this.opened = true
     if (!this.messages.length) this.restoreConversation()
     this.refreshSuggestion()
