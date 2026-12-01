@@ -17,13 +17,14 @@ function database(t) {
   const tasks = new Map([[1, { id: 1, userId: 7, title: 'Documento', completed: 0 }],
     [2, { id: 2, userId: 8, title: 'Privada de otra cuenta', completed: 0 }]])
   const locks = new Map()
+  const documents = new Map()
   let now = 1000000
   let nextId = 3
   let releases = 0
   let rollbacks = 0
   let failNextSave = false
   t.mock.method(pool, 'getConnection', async () => {
-    let userId, unlock, previousState, previousTasks
+    let userId, unlock, previousState, previousTasks, previousDocument
     const releaseLock = () => { unlock?.(); unlock = null }
     return {
       async beginTransaction() {},
@@ -35,6 +36,8 @@ function database(t) {
           else states.delete(userId)
           for (const [id, task] of tasks) if (task.userId === userId) tasks.delete(id)
           for (const [id, task] of previousTasks) tasks.set(id, task)
+          if (previousDocument) documents.set(userId, previousDocument)
+          else documents.delete(userId)
         }
         releaseLock()
       },
@@ -48,6 +51,7 @@ function database(t) {
           await previousLock
           previousState = states.has(userId) ? structuredClone(states.get(userId)) : null
           previousTasks = structuredClone([...tasks].filter(([, task]) => task.userId === userId))
+          previousDocument = structuredClone(documents.get(userId))
           if (!states.has(userId)) states.set(userId, initialState())
           return [{ affectedRows: 1 }]
         }
@@ -57,6 +61,16 @@ function database(t) {
           return [[structuredClone(states.get(userId))]]
         }
         if (query.startsWith('SELECT FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))')) return [[{ nowMs: now }]]
+        if (query.startsWith('SELECT documento FROM momentum_habitos')) {
+          assert.match(query, /WHERE id_usuario = \? FOR UPDATE$/)
+          assert.deepEqual(params, [userId])
+          return [documents.has(userId) ? [{ documento: structuredClone(documents.get(userId)) }] : []]
+        }
+        if (query.startsWith('INSERT INTO momentum_habitos')) {
+          assert.equal(params[0], userId)
+          documents.set(userId, JSON.parse(params[1]))
+          return [{ affectedRows: 1 }]
+        }
         if (query.startsWith('UPDATE momentum_estado')) {
           if (failNextSave) { failNextSave = false; throw new Error('Synthetic write failure') }
           assert.equal(params[9], userId)
@@ -103,7 +117,7 @@ function database(t) {
     }
   })
   return {
-    states, tasks, advance: (ms) => { now += ms }, failSave: () => { failNextSave = true },
+    states, tasks, documents, advance: (ms) => { now += ms }, failSave: () => { failNextSave = true },
     get releases() { return releases }, get rollbacks() { return rollbacks },
   }
 }
@@ -123,7 +137,7 @@ const rejects = (operation, statusCode) => assert.rejects(operation, (error) => 
 
 test('namespace ignores unrelated routes and authenticates before reading a body or touching SQL', async (t) => {
   t.mock.method(pool, 'getConnection', () => assert.fail('No SQL before authentication'))
-  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST']]) {
+  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST'], ['/habits', 'GET'], ['/habits', 'POST']]) {
     assert.equal(await handleMomentumRoute({ method }, {}, new URL(`/api/momentum${path}`, 'http://localhost'), {
       getUserId: async () => null,
       readJson: () => assert.fail('No body before authentication'),
@@ -145,7 +159,7 @@ test('real HTTP orchestrator protects every Momentum endpoint with the existing 
   })
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const base = `http://127.0.0.1:${server.address().port}/api/momentum`
-  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST']]) {
+  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST'], ['/habits', 'GET'], ['/habits', 'POST']]) {
     const response = await fetch(`${base}${path}`, { method })
     assert.equal(response.status, 401)
     assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -330,4 +344,42 @@ test('invalid timer inputs and impossible transitions fail deterministically', (
   assert.equal(expireTimer(row, 2000), false)
   assert.equal(expireTimer(row, 121000), true)
   assert.equal(expireTimer(row, 999999), false)
+})
+
+test('habit routes isolate owners, persist reloads, serialize duplicate commands and roll back invalid writes', async (t) => {
+  const db = database(t)
+  const path = '/habits?timezone=America%2FMexico_City'
+  const send = (body, user = 7) => route(path, 'POST', { timezone: 'America/Mexico_City', ...body }, user)
+  assert.equal((await route(path)).timezone, 'America/Mexico_City')
+  const create = { command: 'createGroup', title: 'Mañana', goalDays: 30, commandId: uuid(101), version: 0 }
+  const attempts = await Promise.all([send(create), send(create)])
+  assert.deepEqual(attempts[0], attempts[1])
+  assert.equal(attempts[0].groups.length, 1)
+  assert.equal((await route(path, 'GET', undefined, 8)).groups.length, 0)
+  const groupId = attempts[0].groups[0].id
+  await rejects(() => send({ command: 'editGroup', groupId, title: 'Intrusión', goalDays: 1, commandId: uuid(102), version: 0 }, 8), 404)
+  const added = await send({ command: 'addActivity', groupId, title: 'Leer', durationSeconds: 120, commandId: uuid(103), version: 1 })
+  const activityId = added.groups[0].activities[0].id
+  const starts = await Promise.allSettled([104, 105].map((n) => send({
+    command: 'start', groupId, activityId, commandId: uuid(n), version: 2,
+  })))
+  assert.equal(starts.filter((item) => item.status === 'fulfilled').length, 1)
+  assert.equal(starts.find((item) => item.status === 'rejected').reason.statusCode, 409)
+  db.advance(10000)
+  const reloaded = await route(path)
+  assert.equal(reloaded.session.elapsedMs, 10000)
+  assert.equal(db.documents.get(7).sessions.length, 1)
+  const completion = { command: 'complete', groupId, activityId, commandId: uuid(106), version: 3 }
+  const completed = await send(completion)
+  assert.equal(completed.report[0].elapsedMs, 10000)
+  assert.equal(completed.groups[0].achievedDays.length, 1)
+  await send(completion)
+  assert.equal(db.documents.get(7).completions.length, 1)
+  assert.equal(db.documents.get(7).days.length, 1)
+  await rejects(() => send({ ...completion, activityId: 200 }), 409)
+  await rejects(() => route('/habits?timezone=Invalid'), 400)
+  await rejects(() => route(`${path}&date=2026-02-30`), 400)
+  assert.equal((await route(`${path}&date=1970-01-01`)).report.length, 0)
+  assert.equal(db.documents.get(7).groups[0].title, 'Mañana')
+  assert.equal(db.documents.has(8), false)
 })

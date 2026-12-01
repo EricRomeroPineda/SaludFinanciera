@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { pool } from '../../server/db.js'
 import { expireTimer, invalid, positiveId, text, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
+import { applyHabitCommand, expireHabitSession, habitsSnapshot, initialHabits, reportDate, timezone } from './habits.js'
 
 const stateSql = `SELECT id_tarea AS taskId, estado AS status, microaccion AS action,
   duracion_segundos AS durationSeconds, transcurrido_ms AS elapsedMs, inicio_ms AS startedAtMs,
@@ -43,6 +44,23 @@ export async function handleMomentumRoute(request, response, url, { getUserId, r
   if (!userId) return true
   const method = request.method
   const path = url.pathname
+  if (path === '/api/momentum/habits' && ['GET', 'POST'].includes(method)) {
+    const body = method === 'POST' ? await readJson(request) : null
+    const zone = timezone(body?.timezone ?? url.searchParams.get('timezone'))
+    const date = url.searchParams.get('date')
+    if (date) reportDate(date)
+    const data = await withState(userId, async (connection, _row, now) => {
+      const [[record]] = await connection.execute('SELECT documento FROM momentum_habitos WHERE id_usuario = ? FOR UPDATE', [userId])
+      const state = record ? (typeof record.documento === 'string' ? JSON.parse(record.documento) : record.documento) : initialHabits()
+      const expired = expireHabitSession(state, now)
+      if (body) applyHabitCommand(state, body, now)
+      if (body || expired) await connection.execute(`INSERT INTO momentum_habitos (id_usuario, documento) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE documento = VALUES(documento)`, [userId, JSON.stringify(state)])
+      return { ...habitsSnapshot(state, now, zone, date), storageKey: `momentum-habits:${userId}` }
+    })
+    sendJson(response, 200, data)
+    return true
+  }
   if (path === '/api/momentum' && method === 'GET') {
     const data = await withState(userId, async (connection, row, now) => {
       const [tasks] = await connection.execute(`SELECT id, titulo AS title, completada AS completed,

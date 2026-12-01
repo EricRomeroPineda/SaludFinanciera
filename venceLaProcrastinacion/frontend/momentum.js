@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-helpers.js'
+import './habits.js'
 
 export class AjoMomentum extends LitElement {
   static properties = {
@@ -239,7 +240,7 @@ export class AjoMomentum extends LitElement {
           <p><button ?disabled=${this.disabled} @click=${this.load}>Actualizar desde el servidor</button></p>
         </section>
         <section aria-labelledby="tasks-heading">
-          <h2 id="tasks-heading">Mis tareas</h2>
+          <h2 id="tasks-heading">Mis tareas libres</h2>
           <p class="muted">${this.tasks.filter((task) => !task.completed).length} pendientes · ${this.tasks.filter((task) => task.completed).length} completadas</p>
           <form @submit=${this.saveTask}>
             <label>${this.editingId ? 'Editar tarea' : 'Nueva tarea'}
@@ -269,7 +270,8 @@ export class AjoMomentum extends LitElement {
             </li>`
           })}</ul>
         </section>
-      </div>`
+      </div>
+      <ajo-habits></ajo-habits>`
   }
 }
 customElements.define('ajo-momentum', AjoMomentum)

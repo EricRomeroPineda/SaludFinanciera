@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { applyHabitCommand, dailySpans, expireHabitSession, habitsSnapshot, initialHabits, localDate,
+  reportDate, sessionElapsed, timezone } from './habits.js'
+
+function fixture(zone = 'America/Mexico_City', start = '2026-12-01T16:00:00Z') {
+  let state = initialHabits(), now = Date.parse(start), count = 0
+  const body = (command, fields = {}) => ({ command, timezone: zone, version: state.version,
+    commandId: `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`, ...fields })
+  const send = (command, fields = {}) => {
+    // Match transaction semantics: errors never persist partial mutations.
+    const next = structuredClone(state)
+    applyHabitCommand(next, body(command, fields), now)
+    state = next
+  }
+  const read = (date) => { expireHabitSession(state, now); return habitsSnapshot(state, now, zone, date) }
+  send('createGroup', { title: 'Mi mañana', goalDays: 21 })
+  send('addActivity', { groupId: 1, title: 'Leer', durationSeconds: 120 })
+  send('addActivity', { groupId: 1, title: 'Caminar', durationSeconds: 300 })
+  return { send, read, body, get state() { return state }, get now() { return now },
+    advance: (ms) => { now += ms }, at: (date) => { now = Date.parse(date) } }
+}
+const activity = (activityId = 2) => ({ groupId: 1, activityId })
+
+test('goals/durations/names/order/timezone and calendar dates are validated', () => {
+  const f = fixture()
+  for (const goalDays of [0, 3651, 1.5, '21']) {
+    assert.throws(() => f.send('editGroup', { groupId: 1, title: 'Nombre', goalDays }), { statusCode: 400 })
+  }
+  for (const durationSeconds of [0, 59, 14401, 60.1, '120']) {
+    assert.throws(() => f.send('addActivity', { groupId: 1, title: 'Leer', durationSeconds }), { statusCode: 400 })
+  }
+  assert.throws(() => f.send('editActivity', { ...activity(), title: '', durationSeconds: 60, position: 1 }), { statusCode: 400 })
+  assert.throws(() => f.send('editActivity', { ...activity(), title: 'Válida', durationSeconds: 60, position: 0 }), { statusCode: 400 })
+  for (const zone of ['', 'Mars/Base', '+06:00', 123, null]) assert.throws(() => timezone(zone), { statusCode: 400 })
+  for (const date of ['2026-02-30', '2026-13-01', '2026-1-01', 'x', null]) assert.throws(() => reportDate(date), { statusCode: 400 })
+  assert.equal(reportDate('2024-02-29'), '2024-02-29')
+  assert.equal(timezone('UTC'), 'UTC')
+  assert.throws(() => f.send('complete', { ...activity(), timezone: 'UTC' }), { statusCode: 409 })
+})
+
+test('pause/resume excludes paused time, finish records real time but never completion; multiple sessions total once', () => {
+  const f = fixture()
+  f.send('start', activity())
+  f.advance(10000)
+  f.send('pause', { sessionId: 4 })
+  f.advance(900000)
+  assert.equal(f.read().session.elapsedMs, 10000)
+  f.send('resume', { sessionId: 4 })
+  f.advance(5000)
+  f.send('finish', { sessionId: 4 })
+  assert.equal(f.read().session, null)
+  assert.equal(f.read().report[0].elapsedMs, 15000)
+  assert.equal(f.read().report[0].completed, false)
+  f.send('start', activity())
+  f.advance(8000)
+  f.send('complete', activity())
+  assert.equal(f.read().report[0].elapsedMs, 23000)
+  assert.equal(f.read().report[0].sessions.length, 2)
+  assert.equal(f.read().report[0].completed, true)
+  assert.equal(f.read().groups[0].achievedDays.length, 0)
+  assert.equal(f.state.completions.length, 1)
+  assert.equal(sessionElapsed({ durationSeconds: 60, elapsedMs: 0, status: 'running', startedAtMs: f.now }, f.now - 1000), 0)
+})
+
+test('expiry is bounded, attributed to actual end, never auto-completes or starts the next activity', () => {
+  const f = fixture('America/Mexico_City', '2026-12-02T05:55:00Z')
+  f.send('start', activity())
+  f.advance(5 * 86400000)
+  const view = f.read('2026-12-01')
+  assert.equal(view.session, null)
+  assert.equal(view.report[0].elapsedMs, 120000)
+  assert.equal(view.report[0].completed, false)
+  assert.equal(view.report[0].sessions[0].status, 'expired')
+  assert.equal(f.state.completions.length, 0)
+  assert.equal(f.state.days.length, 0)
+  assert.equal(f.state.sessions.length, 1)
+  assert.equal(f.state.sessions[0].date, '2026-12-01')
+  assert.equal(expireHabitSession(f.state, f.now), false)
+})
+
+test('all activities required, no invented time, idempotent completions and nonconsecutive accumulated days', () => {
+  const f = fixture()
+  f.send('complete', activity())
+  f.send('complete', activity())
+  assert.equal(f.state.completions.length, 1)
+  assert.equal(f.read().groups[0].achievedDays.length, 0)
+  f.send('complete', activity(3))
+  assert.equal(f.read().groups[0].achievedDays.length, 1)
+  assert.ok(f.read().report.every((row) => row.elapsedMs === 0 && row.sessions.length === 0))
+  f.advance(4 * 86400000)
+  assert.equal(f.read().groups[0].achievedDays.length, 1)
+  f.send('complete', activity())
+  assert.equal(f.read().groups[0].achievedDays.length, 1)
+  f.send('complete', activity(3))
+  assert.deepEqual(f.read().groups[0].achievedDays, ['2026-12-01', '2026-12-05'])
+  assert.equal(f.read().report.length, 2)
+})
+
+test('editing/adding/archiving never rewrites achieved snapshots, titles or old session times', () => {
+  const f = fixture()
+  f.send('start', activity())
+  f.advance(6000)
+  f.send('complete', activity())
+  f.send('complete', activity(3))
+  const snapshot = structuredClone(f.state.days[0])
+  f.send('editGroup', { groupId: 1, title: 'Nuevo nombre', goalDays: 60 })
+  f.send('editActivity', { ...activity(), title: 'Leer otra cosa', durationSeconds: 600, position: 4 })
+  f.send('addActivity', { groupId: 1, title: 'Nueva', durationSeconds: 60 })
+  assert.equal(f.read().groups[0].achievedDays.length, 1)
+  assert.equal(f.read().groups[0].activities[0].id, 3)
+  assert.deepEqual(f.state.days[0], snapshot)
+  assert.equal(f.read().report[0].title, 'Leer')
+  assert.equal(f.read().report[0].groupTitle, 'Mi mañana')
+  f.send('archiveActivity', activity())
+  f.send('archiveGroup', { groupId: 1 })
+  assert.equal(f.read().groups.length, 0)
+  assert.equal(f.read().report[0].elapsedMs, 6000)
+  assert.deepEqual(f.state.days[0], snapshot)
+  assert.equal(f.read().achieved[0].title, 'Mi mañana')
+})
+
+test('active/paused sessions prevent archive and activity edits; another activity cannot steal the running timer', () => {
+  const f = fixture()
+  f.send('start', activity())
+  for (const status of ['running', 'paused']) {
+    if (status === 'paused') f.send('pause', { sessionId: 4 })
+    for (const [command, fields] of [['archiveGroup', { groupId: 1 }], ['archiveActivity', activity()],
+      ['editActivity', { ...activity(), title: 'Otro', durationSeconds: 60, position: 1 }],
+      ['start', activity(3)], ['complete', activity(3)]]) {
+      assert.throws(() => f.send(command, fields), { statusCode: 409 })
+    }
+  }
+  f.send('finish', { sessionId: 4 })
+  f.send('archiveActivity', activity())
+  assert.equal(f.state.sessions[0].status, 'finished')
+  assert.equal(f.read().groups[0].activities.length, 1)
+})
+
+test('replays remain idempotent after other writes and reload, payload reuse/stale versions rejected', () => {
+  const f = fixture()
+  const start = f.body('start', activity())
+  applyHabitCommand(f.state, start, f.now)
+  f.advance(9000)
+  f.send('pause', { sessionId: 4 })
+  const reloaded = JSON.parse(JSON.stringify(f.state))
+  applyHabitCommand(reloaded, start, f.now)
+  assert.equal(reloaded.sessions.length, 1)
+  assert.equal(reloaded.sessions[0].status, 'paused')
+  assert.equal(reloaded.sessions[0].elapsedMs, 9000)
+  assert.throws(() => applyHabitCommand(reloaded, { ...start, activityId: 3 }, f.now), { statusCode: 409 })
+  assert.throws(() => f.send('complete', { ...activity(), version: 0 }), { statusCode: 409 })
+})
+
+test('local dates, cross-midnight measured time and DST do not use UTC calendar day', () => {
+  const f = fixture('America/Mexico_City', '2026-12-02T05:59:30Z')
+  assert.equal(f.read().today, '2026-12-01')
+  f.send('start', activity())
+  f.advance(60000)
+  f.send('complete', activity())
+  assert.equal(f.read().today, '2026-12-02')
+  assert.equal(f.read('2026-12-01').report[0].elapsedMs, 30000)
+  assert.equal(f.read('2026-12-01').report[0].completed, false)
+  assert.equal(f.read('2026-12-02').report[0].elapsedMs, 30000)
+  assert.equal(f.read('2026-12-02').report[0].completed, true)
+  assert.equal(localDate(Date.parse('2026-12-01T12:00:00Z'), 'Pacific/Kiritimati'), '2026-12-02')
+  const split = dailySpans(Date.parse('2026-03-08T05:00:00Z'), Date.parse('2026-03-10T04:00:00Z'), 'America/New_York')
+  assert.deepEqual(split, [{ date: '2026-03-08', elapsedMs: 23 * 3600000 }, { date: '2026-03-09', elapsedMs: 24 * 3600000 }])
+})
+
+test('removing uncompleted activities does not retrospectively create a habit day and empty groups never count', () => {
+  const f = fixture()
+  f.send('complete', activity())
+  f.send('archiveActivity', activity(3))
+  assert.equal(f.read().groups[0].achievedDays.length, 0)
+  f.advance(86400000)
+  f.send('complete', activity())
+  assert.deepEqual(f.read().groups[0].achievedDays, ['2026-12-02'])
+  assert.equal(f.state.days[0].activities.length, 1)
+  f.send('createGroup', { title: 'Vacío', goalDays: 1 })
+  assert.equal(f.read().groups[1].achievedDays.length, 0)
+})
