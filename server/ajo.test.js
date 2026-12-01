@@ -125,10 +125,24 @@ test('classification route requires confirmation and rejects foreign resources u
     readJson: async () => input,
     sendJson: () => {},
   })
+
   const url = new URL('http://localhost/api/ajo/classify')
   await assert.rejects(handleAjoRoute({ method: 'POST' }, {}, url, helpers({ movementId: 701, categoryId: 21 })), { statusCode: 400 })
   await assert.rejects(handleAjoRoute({ method: 'POST' }, {}, url, helpers({ movementId: 801, categoryId: 22, confirm: true, userId: 8 })), { statusCode: 404 })
   assert.equal(data.updates, 0)
+})
+
+test('unclear questions do not call Gemini to produce an unrelated generic reply', async (t) => {
+  installAjoFixtures(t, pool)
+  t.mock.method(globalThis, 'fetch', () => assert.fail('No provider call for an unclear question'))
+  await handleAjoRoute({ method: 'POST' }, {}, new URL('http://localhost/api/ajo'), {
+    getUserId: async () => 7, readJson: async () => ({ message: 'Hola', useGemini: true }),
+    sendJson: (_, status, result) => {
+      assert.equal(status, 200)
+      assert.equal(result.intent, null)
+      assert.equal(result.gemini, undefined)
+    },
+  })
 })
 
 test('local receipt OCR extracts a Mexican date, merchant and total without external services', () => {

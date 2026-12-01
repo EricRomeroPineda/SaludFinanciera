@@ -31,4 +31,7 @@ test('typed questions and quick actions map to the same assistant intents', () =
   assert.equal(detectAjoIntent('Gastos de gasolina'), 'search')
   assert.equal(detectAjoIntent('', 'expense'), 'expense')
   assert.equal(detectAjoIntent('Hola'), null)
+  assert.equal(detectAjoIntent('como ves mis registro de este mes'), 'review')
+  assert.equal(detectAjoIntent('¿Cómo van mis movimientos del mes pasado?'), 'review')
+  assert.equal(detectAjoIntent('Resumen de mis finanzas este mes'), 'review')
 })

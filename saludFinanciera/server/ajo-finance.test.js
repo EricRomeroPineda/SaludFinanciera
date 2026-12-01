@@ -8,6 +8,22 @@ import { classifyExpense } from './movements.js'
 
 const now = new Date(2026, 10, 29, 12)
 
+test('natural monthly review summarizes only the signed-in user and separates transfers from expenses', async (t) => {
+  const data = installAjoFixtures(t, pool)
+  const result = await processAjoMessage(7, { message: 'como ves mis registro de este mes' }, now)
+  assert.equal(result.intent, 'review')
+  assert.deepEqual(result.period, { start: '2026-11-01', end: '2026-11-29' })
+  const ownRows = data.movements[7].filter((row) => row.date >= result.period.start && row.date <= result.period.end)
+  assert.deepEqual(result.movements.map((row) => row.id), ownRows.map((row) => row.id))
+  assert.ok(result.review.commentary.includes('gastos'))
+  assert.equal(result.review.net, result.review.income - result.review.expenses)
+  const other = await processAjoMessage(8, { message: 'Revisa mis movimientos de este mes' }, now)
+  assert.ok(other.movements.every((row) => !result.movements.some((own) => own.id === row.id)))
+  data.movements[7] = []
+  const empty = await processAjoMessage(7, { message: 'Resumen de este mes' }, now)
+  assert.match(empty.review.commentary, /No hay movimientos registrados/)
+})
+
 test('balances reuse account rules, separate credit/debt/savings and preserve missing balances', async (t) => {
   const data = installAjoFixtures(t, pool)
   const balance = await processAjoMessage(7, { message: '¿Cuánto dinero tengo?' }, now)

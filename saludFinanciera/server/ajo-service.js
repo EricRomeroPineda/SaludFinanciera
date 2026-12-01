@@ -175,7 +175,7 @@ export async function processAjoMessage(userId, input, now = new Date()) {
     throw invalid('La vista familiar es de solo consulta. Cambia a Individual para registrar o editar.', 403)
   }
   if (intent === 'expense') return expenseDrafts(userId, input.message, now)
-  if (['balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'explain', 'search', 'afford', 'payment'].includes(intent)) {
+  if (['balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'explain', 'search', 'afford', 'payment', 'review'].includes(intent)) {
     return queryAjoFinance(userId, input, intent, now)
   }
   if (intent === 'classify') {

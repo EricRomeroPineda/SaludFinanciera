@@ -760,8 +760,10 @@ export class AjoChat extends LitElement {
         <span>${item.description || item.category} · ${formattedDate(item.date)}</span><strong>${money(item.amount)}</strong>
       </li>`)}</ul>` : ''}
     </section>`
-    if (['search', 'spending', 'largest'].includes(data.intent)) return html`<section class="data-card">
+    if (['search', 'spending', 'largest', 'review'].includes(data.intent)) return html`<section class="data-card">
       <h3>Resultados · ${data.movements.length}</h3>
+      ${data.review ? html`<h3>Resumen de tus registros</h3><p>${data.review.commentary}</p>
+        <p>Ingresos: ${money(data.review.income)} · Gastos: ${money(data.review.expenses)} · Diferencia registrada: ${money(data.review.net)}.</p>` : ''}
       ${data.period ? html`<p>${formattedDate(data.period.start)}–${formattedDate(data.period.end)}</p>` : ''}
       ${data.intent === 'spending' ? html`<p>Total gastado: ${money(data.total)}</p>` : ''}
       ${data.accountOptions?.length ? html`<p>Hay varias cuentas BBVA:</p>

@@ -57,11 +57,13 @@ function validDate(year, month, day) {
 }
 
 const actionIntents = new Set(['expense', 'explain', 'search', 'afford', 'receipt', 'goal', 'subscriptions',
-  'balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'classify', 'payment'])
+  'balance', 'spending', 'largest', 'payments', 'debts', 'goals', 'classify', 'payment', 'review'])
 
 export function detectAjoIntent(text, action = '') {
   if (actionIntents.has(action)) return action
   const input = normalizeAjoText(text)
+  if (/\b(como ves|como van|como estan|revisa|revisar|analiza|analizar|resumen|balance del mes)\b/.test(input)
+    && /\b(registros?|movimientos?|finanzas|mes|gastos?)\b/.test(input)) return 'review'
   if (/\b(clasificar|clasifica|categorizar|categoria para)\b/.test(input)) return 'classify'
   if (/\b(registrar pago|pagar tarjeta|abonar a)\b/.test(input)) return 'payment'
   if (/\b(gasto mas grande|mayor gasto|gaste mas|gasto mayor)\b/.test(input)) return 'largest'

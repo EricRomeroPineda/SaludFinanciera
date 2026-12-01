@@ -102,7 +102,7 @@ async function geminiGuidance(context) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
     throw invalid('GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. Ajo respondió localmente.', 502)
   }
-  const prompt = `Da una orientación general, breve y amable para la intención "${context.intent}". Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${context.intent === 'explain' ? 'El servidor ya muestra las fechas de las quincenas y la comparación real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
+  const prompt = `Da un único consejo educativo de máximo dos frases para la intención "${context.intent}". No saludes, no te presentes ni preguntes qué tema explicar: la consulta ya está resuelta por el servidor. Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${['explain', 'review'].includes(context.intent) ? 'El servidor ya muestra las fechas y el resumen real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -202,7 +202,7 @@ export async function handleAjoRoute(request, response, url, { getUserId, readJs
     if (!userId) return true
     const input = await readJson(request)
     const result = await processAjoMessage(userId, input)
-    if (input.useGemini === true) {
+    if (input.useGemini === true && result.intent && !result.missingFields?.length && result.intent !== 'account-choice') {
       try {
         result.gemini = await geminiGuidance(getAjoGeminiContext(result))
       } catch (error) {

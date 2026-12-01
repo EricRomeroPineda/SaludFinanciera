@@ -249,20 +249,22 @@ export function answerAjoFinance(snapshot, input, intent, now = new Date()) {
           ? ' La quincena anterior tiene registros por $0; no calculé un porcentaje.' : ''}`,
     })
   }
-  if (['search', 'spending', 'largest'].includes(intent)) {
+  if (['search', 'spending', 'largest', 'review'].includes(intent)) {
     const rawThreshold = /(?:mas de|mayor(?:es)? a|arriba de)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)/.exec(text)
     const refining = /^solo\b|esa cuenta|el gasto mas grande|el mayor gasto/.test(text)
     const threshold = rawThreshold ? Number(rawThreshold[1].replaceAll(',', '')) : refining ? amount(old.amountGreaterThan) : null
     const transfer = intent === 'search' && (/transferencias?/.test(text) || (refining && old.transfer === true))
     Object.assign(context, { amountGreaterThan: threshold, transfer })
-    const activePeriod = period || (intent !== 'search' ? periodFromText('quincena', now) : null)
+    const activePeriod = period || (intent === 'review' ? periodFromText('este mes', now)
+      : intent !== 'search' ? periodFromText('quincena', now) : null)
     context.period = activePeriod
     let rows = snapshot.movements.filter((row) => (!account
       || Number(row.originAccountId) === Number(account.id) || Number(row.destinationAccountId) === Number(account.id))
       && (!activePeriod || (row.date >= activePeriod.start && row.date <= activePeriod.end))
       && (threshold == null || Number(row.amount) > threshold)
       && (!transfer || (row.originAccountId && row.destinationAccountId)))
-    if (intent !== 'search') rows = rows.filter(isExpense)
+    const reviewRows = intent === 'review' ? rows : []
+    if (intent !== 'search' && intent !== 'review') rows = rows.filter(isExpense)
     const query = !account && !activePeriod && threshold == null && !transfer && intent === 'search'
       ? text.replace(/\b(busca|buscar|movimientos?|muestra|muestrame)\b/g, '').trim() : ''
     if (query) rows = rows.filter((row) => normalizeAjoText(`${row.description || ''} ${row.category || ''} ${row.originAccount || ''} ${row.destinationAccount || ''}`).includes(query))
@@ -271,8 +273,28 @@ export function answerAjoFinance(snapshot, input, intent, now = new Date()) {
     const count = rows.length
     rows = intent === 'largest' ? rows.sort((a, b) => b.amount - a.amount).slice(0, 1) : rows
     if (intent === 'largest' && rows.length) context.movementId = rows[0].id
+    let review
+    if (intent === 'review') {
+      const expenses = reviewRows.filter(isExpense)
+      const income = reviewRows.filter((row) => !row.archivedFamily && !row.recipientUserId && !row.loanId && !row.planId
+        && !row.originAccountId && row.destinationAccountId)
+      const spending = sum(expenses, 'amount')
+      const earnings = sum(income, 'amount')
+      const unclassified = expenses.filter((row) => !row.categoryId && !row.category)
+      const largest = [...expenses].sort((a, b) => Number(b.amount) - Number(a.amount))[0]
+      review = {
+        income: earnings, expenses: spending, net: (cents(earnings) - cents(spending)) / 100,
+        unclassifiedCount: unclassified.length,
+        commentary: !reviewRows.length ? 'No hay movimientos registrados en este periodo; no significa que tus ingresos o gastos reales sean cero.'
+          : `Registraste ${displayMoney(earnings)} en ingresos y ${displayMoney(spending)} en gastos. `
+            + (spending > earnings ? 'Los gastos registrados superan los ingresos registrados. ' : 'Los gastos registrados no superan los ingresos registrados. ')
+            + (largest ? `El gasto más grande fue de ${displayMoney(largest.amount)} (${largest.category || 'Sin categoría'}). ` : '')
+            + (unclassified.length ? `Hay ${unclassified.length} gasto(s) sin categoría; clasificarlos hará más preciso tu resumen. ` : '')
+            + 'Las transferencias, pagos a tarjetas, ahorro y préstamos no se cuentan como ingresos o gastos ordinarios. Este resumen no equivale a tu saldo disponible.',
+      }
+    }
     return finish({
-      intent, movements: rows, total: overallTotal, count, period: activePeriod, accountName: account?.name,
+      intent, movements: rows, total: overallTotal, count, period: activePeriod, accountName: account?.name, ...(review ? { review } : {}),
       actions: [navigation('Ver movimientos', 'movements', { accountId: account?.id, view: snapshot.view, period: activePeriod })],
       message: intent === 'largest' ? (rows.length ? 'Este es el gasto más grande del periodo consultado.' : 'No hay gastos registrados en ese periodo.')
         : `${count} movimiento(s)${account ? ` en ${account.name}` : ''}${activePeriod ? ` del ${activePeriod.start} al ${activePeriod.end}` : ''}.`,
