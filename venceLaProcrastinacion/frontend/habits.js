@@ -36,6 +36,9 @@ export class AjoHabits extends LitElement {
     .primary { background: var(--green); color: var(--on-accent, #fff); font-weight: 700; }
     :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .group-heading h3 { margin: 0; min-width: 0; }
+    .group-heading .actions { flex-shrink: 0; margin-left: auto; }
     li { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
     ol, ul { padding-left: 22px; }
     .time { font-size: clamp(36px, 6vw, 60px); font-variant-numeric: tabular-nums; }
@@ -441,7 +444,17 @@ export class AjoHabits extends LitElement {
     const next = group.activities.find((item) => !item.completedToday)
     const locked = this.data.session?.groupId === group.id
     return html`<article>
-      <h3>${group.title}</h3>
+      <div class="group-heading">
+        <h3>${group.title}</h3>
+        ${manage ? html`<div class="actions">
+          <button data-action-help aria-label=${`Agregar actividad a: ${group.title}`} title="Abre un formulario para agregar una actividad a este grupo." ?disabled=${this.disabled} @click=${() => {
+            this.activityDraft = { groupId: group.id, title: '', minutes: 5, position: group.activities.length + 1 }
+          }}>${actionButtonContent('plus', 'Agregar actividad')}</button>
+          <button class="action-edit" data-action-help title="Abre el nombre y la meta de días de este grupo para editarlos." ?disabled=${this.disabled} aria-label=${`Editar grupo: ${group.title}`}
+            @click=${() => { this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays } }}>${actionButtonContent('edit', 'Editar grupo')}</button>
+          <button class="action-delete" data-action-help title="Solicita confirmación para archivar este grupo conservando registros y logros." ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionButtonContent('trash', 'Eliminar grupo')}</button>
+        </div>` : ''}
+      </div>
       ${!manage ? html`
         ${renderGroupProgress(group)}
         <div class="actions">
@@ -506,15 +519,7 @@ export class AjoHabits extends LitElement {
       ${manage && this.drag?.groupId === group.id && this.drag.active ? html`<p role="status">${this.drag.valid
         ? `Posición de destino: ${this.drag.position} de ${activities.length}. Suelta para guardar.`
         : 'Fuera del grupo: suelta para cancelar o vuelve al grupo.'}</p>` : ''}
-      ${manage ? html`<div class="actions">
-        <button data-action-help aria-label=${`Agregar actividad a: ${group.title}`} title="Abre un formulario para agregar una actividad a este grupo." ?disabled=${this.disabled} @click=${() => {
-          this.activityDraft = { groupId: group.id, title: '', minutes: 5, position: group.activities.length + 1 }
-        }}>${actionButtonContent('plus', 'Agregar actividad')}</button>
-        <button class="action-edit" data-action-help title="Abre el nombre y la meta de días de este grupo para editarlos." ?disabled=${this.disabled} aria-label=${`Editar grupo: ${group.title}`}
-          @click=${() => { this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays } }}>${actionButtonContent('edit', 'Editar grupo')}</button>
-        <button class="action-delete" data-action-help title="Solicita confirmación para archivar este grupo conservando registros y logros." ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionButtonContent('trash', 'Eliminar grupo')}</button>
-      </div>
-      ${this.renderActivityForm(group)}` : ''}
+      ${manage ? this.renderActivityForm(group) : ''}
     </article>`
   }
 
