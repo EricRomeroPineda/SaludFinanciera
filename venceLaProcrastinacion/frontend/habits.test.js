@@ -64,6 +64,49 @@ function bindings(value) {
   return found
 }
 
+test('group actions keep accessible names and use semantic icons without replacing the flag, grip or tabs', () => {
+  const instance = component()
+  instance.data = data()
+  instance.date = instance.data.date
+  const group = instance.data.groups[0]
+  const markup = flatten(instance.renderGroup(group, true))
+  const buttons = markup.match(/<button\b[\s\S]*?<\/button>/g)
+  const button = (label) => buttons.find((item) => item.includes(`aria-label=${label}`))
+  for (const [label, icon, color] of [
+    ['Editar actividad: Leer', 'edit', 'action-edit'],
+    ['Eliminar actividad: Leer', 'trash', 'action-delete'],
+    ['Editar grupo: Mi mañana', 'edit', 'action-edit'],
+    ['Eliminar grupo: Mi mañana', 'trash', 'action-delete'],
+  ]) {
+    assert.ok(button(label).includes(`class="${color}"`))
+    assert.ok(button(label).includes(`data-icon=${icon}`))
+    assert.match(button(label), icon === 'edit' ? /Editar(?: grupo)?<\/button>/ : /Eliminar(?: grupo)?<\/button>/)
+  }
+  assert.match(button('Subir: Leer'), /data-icon=up[\s\S]*Subir<\/button>/)
+  assert.match(button('Bajar: Leer'), /data-icon=down[\s\S]*Bajar<\/button>/)
+  assert.match(button('Mover actividad: Leer'), /class="icon grip"[\s\S]*<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"/)
+  const start = flatten(instance.renderGroup(group))
+  assert.match(start, /aria-label="Completar grupo" title=[\s\S]*<svg viewBox="0 0 24 24"/)
+  assert.match(start, /data-icon=play[\s\S]*Iniciar siguiente actividad<\/button>/)
+  assert.match(start, /aria-label=Iniciar: Leer[\s\S]*data-icon=play[\s\S]*Iniciar actividad<\/button>/)
+  instance.data.session = { id: 8, groupId: 1, activityId: 2, status: 'running', elapsedMs: 0, durationSeconds: 120 }
+  const session = flatten(instance.renderSession())
+  assert.match(session, /data-icon=pause[\s\S]*Pausar<\/button>/)
+  assert.match(session, /data-icon=stop[\s\S]*Finalizar solo temporizador<\/button>/)
+  assert.match(session, /data-icon=check[\s\S]*Terminada · Guardar y confirmar<\/button>/)
+  instance.data.session.status = 'paused'
+  assert.match(flatten(instance.renderSession()), /data-icon=play[\s\S]*Reanudar<\/button>/)
+  const rendered = flatten(instance.render())
+  assert.match(rendered, /aria-label="Mes anterior"[\s\S]*data-icon=left[\s\S]*Mes anterior<\/button>/)
+  assert.match(rendered, /aria-label="Mes siguiente"[\s\S]*data-icon=right[\s\S]*Mes siguiente<\/button>/)
+  assert.match(rendered, /data-icon=calendar[\s\S]*Hoy<\/button>/)
+  assert.match(rendered, /data-icon=retry[\s\S]*Actualizar grupos y registro<\/button>/)
+  const tabs = rendered.match(/<button role="tab"[\s\S]*?<\/button>/g)
+  assert.equal(tabs.length, 3)
+  tabs.forEach((tab) => assert.doesNotMatch(tab, /<svg/))
+  assert.match(AjoHabits.styles.cssText, /button\.action-delete/)
+})
+
 test('group UI exposes configurable forms, progress semantics and date-selected local reports', async (t) => {
   const paths = []
   t.mock.method(globalThis, 'fetch', async (path, options) => {

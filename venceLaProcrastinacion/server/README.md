@@ -3,6 +3,13 @@
 Acceso: menú principal → **Ajo Momentum**. Usa la sesión y la base MySQL existentes.
 El resto de las tarjetas conserva su vista previa.
 
+Los botones conservan su texto: lápiz amarillo para **Editar** (oscuro en claro, luminoso en noche),
+bote rojo para **Eliminar/archivar**, play para **Iniciar/Reanudar**, pause para **Pausar** y stop
+para **Finalizar** solo el temporizador, sin completar. Check distingue **Completar/Terminada**;
+guardar, cancelar, agregar, actualizar y navegar usan sus iconos correspondientes.
+La bandera de completar grupo y los cuadritos de ordenar conservan su ayuda y nombres accesibles.
+Son SVG locales compartidos, sin dependencias nuevas ni cambios en confirmaciones o datos.
+
 ## Preparar y probar
 
 1. Con las migraciones anteriores aplicadas, ejecutar **una vez**, en la misma base que contiene `usuario`,
@@ -44,7 +51,7 @@ El resto de las tarjetas conserva su vista previa.
 Pruebas sintéticas (sin conexión a MySQL ni llamadas a servicios externos):
 
 ```sh
-node --test venceLaProcrastinacion/server/{routes,habits,overview}.test.js venceLaProcrastinacion/frontend/{momentum,habits}.test.js
+node --test venceLaProcrastinacion/server/{routes,habits,overview}.test.js venceLaProcrastinacion/frontend/*.test.js
 npm run build
 git diff --check
 ```

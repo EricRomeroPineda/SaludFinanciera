@@ -1,5 +1,6 @@
 import { html, svg } from 'lit'
 import { renderGroupProgress } from './group-progress.js'
+import { actionIcon } from './action-icons.js'
 
 export function shiftMonth(month, offset) {
   const date = new Date(`${month}-01T12:00:00Z`)
@@ -23,11 +24,11 @@ export function renderOverview(host) {
     <p>Zona horaria del registro: <strong>${host.data.timezone}</strong> · Hoy: ${host.data.today}</p>
     <div class="actions" aria-label="Navegar por mes">
       <button ?disabled=${host.busy || host.syncing} aria-label="Mes anterior"
-        @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>← Mes anterior</button>
+        @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>${actionIcon('left')}Mes anterior</button>
       <strong>${overview.month}</strong>
       <button ?disabled=${host.busy || host.syncing} aria-label="Mes siguiente"
-        @click=${() => host.selectMonth(shiftMonth(overview.month, 1))}>Mes siguiente →</button>
-      <button ?disabled=${host.busy || host.syncing} @click=${() => host.selectDay(host.data.today)}>Hoy</button>
+        @click=${() => host.selectMonth(shiftMonth(overview.month, 1))}>${actionIcon('right')}Mes siguiente</button>
+      <button ?disabled=${host.busy || host.syncing} @click=${() => host.selectDay(host.data.today)}>${actionIcon('calendar')}Hoy</button>
     </div>
     <h3>Datos del mes (hasta hoy)</h3>
     <dl class="metrics">

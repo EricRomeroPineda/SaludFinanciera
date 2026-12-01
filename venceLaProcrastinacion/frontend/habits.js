@@ -3,6 +3,7 @@ import { apiRequest } from '../../src/api.js'
 import { clockLabel, newCommandId } from './momentum-helpers.js'
 import { renderOverview } from './overview-view.js'
 import { renderGroupProgress } from './group-progress.js'
+import { actionIcon, actionIconStyles } from './action-icons.js'
 
 export class AjoHabits extends LitElement {
   static properties = {
@@ -76,6 +77,7 @@ export class AjoHabits extends LitElement {
       .runner { transition: none; }
       .runner img { animation: none; }
     }
+    ${actionIconStyles}
   `
 
   constructor() {
@@ -351,9 +353,9 @@ export class AjoHabits extends LitElement {
       <label>Meta de días acumulados<input type="number" min="1" max="3650" step="1" required
         .value=${String(draft.goalDays)} ?disabled=${this.disabled}
         @input=${(event) => { this.groupDraft = { ...draft, goalDays: event.target.value } }} /></label>
-      <div class="actions"><button type="submit" ?disabled=${this.disabled}>${draft.id ? 'Guardar grupo' : 'Crear grupo'}</button>
+      <div class="actions"><button type="submit" ?disabled=${this.disabled}>${actionIcon(draft.id ? 'save' : 'plus')}${draft.id ? 'Guardar grupo' : 'Crear grupo'}</button>
         ${draft.id ? html`<button type="button" ?disabled=${this.disabled}
-          @click=${() => { this.groupDraft = { title: '', goalDays: 21 } }}>Cancelar edición</button>` : ''}</div>
+          @click=${() => { this.groupDraft = { title: '', goalDays: 21 } }}>${actionIcon('x')}Cancelar edición</button>` : ''}</div>
     </form>`
   }
 
@@ -374,8 +376,8 @@ export class AjoHabits extends LitElement {
       ${draft.id ? html`<label>Posición en el grupo (desplaza las demás)<input type="number" min="1" max=${group.activities.length} step="1" required
         .value=${String(draft.position)} ?disabled=${this.disabled}
         @input=${(event) => { this.activityDraft = { ...draft, position: event.target.value } }} /></label>` : ''}
-      <div class="actions"><button type="submit" ?disabled=${this.disabled}>Guardar actividad</button>
-        <button type="button" ?disabled=${this.disabled} @click=${() => { this.activityDraft = null }}>Cancelar</button></div>
+      <div class="actions"><button type="submit" ?disabled=${this.disabled}>${actionIcon('save')}Guardar actividad</button>
+        <button type="button" ?disabled=${this.disabled} @click=${() => { this.activityDraft = null }}>${actionIcon('x')}Cancelar</button></div>
     </form>`
   }
 
@@ -390,9 +392,10 @@ export class AjoHabits extends LitElement {
       <p role="status">${session.status === 'paused' ? 'En pausa; no suma tiempo' : 'En actividad'}</p>
       <div class="actions">
         <button ?disabled=${this.disabled} @click=${() => this.send(session.status === 'paused' ? 'resume' : 'pause', { sessionId: session.id })}>
+          ${actionIcon(session.status === 'paused' ? 'play' : 'pause')}
           ${session.status === 'paused' ? 'Reanudar' : 'Pausar'}</button>
-        <button ?disabled=${this.disabled} @click=${() => this.send('finish', { sessionId: session.id })}>Finalizar solo temporizador</button>
-        <button class="primary" ?disabled=${this.disabled || !activity} @click=${() => this.complete(group, activity)}>Terminada · Guardar y confirmar</button>
+        <button ?disabled=${this.disabled} @click=${() => this.send('finish', { sessionId: session.id })}>${actionIcon('stop')}Finalizar solo temporizador</button>
+        <button class="primary" ?disabled=${this.disabled || !activity} @click=${() => this.complete(group, activity)}>${actionIcon('check')}Terminada · Guardar y confirmar</button>
       </div>
     </article>`
   }
@@ -422,7 +425,7 @@ export class AjoHabits extends LitElement {
         </div>` : ''}
       ${!manage ? html`${next ? html`<p><strong>Siguiente: ${next.title}</strong> · ${next.durationSeconds / 60} min</p>
         <button class="primary" ?disabled=${this.disabled || !!this.data.session}
-          @click=${() => this.send('start', { groupId: group.id, activityId: next.id })}>Iniciar siguiente actividad</button>`
+          @click=${() => this.send('start', { groupId: group.id, activityId: next.id })}>${actionIcon('play')}Iniciar siguiente actividad</button>`
         : html`<p>${group.activities.length ? 'Todas las actividades de hoy están terminadas.' : 'Agrega actividades en Agregar y editar: un grupo vacío no suma días.'}</p>`}` : ''}
       ${manage ? html`<p id=${`reorder-help-${group.id}`}>Mantén presionado y arrastra los cuadritos arriba o abajo dentro del grupo.
         También puedes pulsarlos con clic o Enter/Espacio y usar Subir/Bajar. Escape cancela el arrastre.</p>` : ''}
@@ -441,7 +444,7 @@ export class AjoHabits extends LitElement {
                 this.complete(group, activity)
               }} />Terminada hoy</label>
             <button ?disabled=${this.disabled || !!this.data.session || activity.completedToday}
-              aria-label=${`Iniciar: ${activity.title}`} @click=${() => this.send('start', { groupId: group.id, activityId: activity.id })}>Iniciar actividad</button>` : html`
+              aria-label=${`Iniciar: ${activity.title}`} @click=${() => this.send('start', { groupId: group.id, activityId: activity.id })}>${actionIcon('play')}Iniciar actividad</button>` : html`
             <button class="icon grip" ?disabled=${this.disabled || group.archived} aria-label=${`Mover actividad: ${activity.title}. Mantén presionado y arrastra; o pulsa para usar Subir/Bajar`}
               title="Mantén presionado y arrastra para mover dentro del grupo" aria-expanded=${moving ? 'true' : 'false'}
               aria-describedby=${`reorder-help-${group.id}`}
@@ -450,20 +453,20 @@ export class AjoHabits extends LitElement {
               @pointerdown=${(event) => this.startDrag(event, group, activity)}>
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h5v5H5zm9 0h5v5h-5zM5 10h5v5H5zm9 0h5v5h-5zM5 17h5v5H5zm9 0h5v5h-5z" /></svg>
             </button>
-            <button ?disabled=${this.disabled || activityLocked} aria-label=${`Editar actividad: ${activity.title}`}
+            <button class="action-edit" ?disabled=${this.disabled || activityLocked} aria-label=${`Editar actividad: ${activity.title}`}
               @click=${() => { this.activityDraft = { groupId: group.id, id: activity.id, title: activity.title,
-                minutes: activity.durationSeconds / 60, position: index + 1 } }}>Editar</button>
-            <button ?disabled=${this.disabled || activityLocked} aria-label=${`Eliminar actividad: ${activity.title}`}
-              @click=${() => this.archive(group, activity)}>Eliminar</button>`}
+                minutes: activity.durationSeconds / 60, position: index + 1 } }}>${actionIcon('edit')}Editar</button>
+            <button class="action-delete" ?disabled=${this.disabled || activityLocked} aria-label=${`Eliminar actividad: ${activity.title}`}
+              @click=${() => this.archive(group, activity)}>${actionIcon('trash')}Eliminar</button>`}
           </div>
           ${manage ? html`<div class="reorder" id=${`reorder-${group.id}-${activity.id}`} ?hidden=${!moving}>
             <p>Mover «${activity.title}» dentro de «${group.title}» · Posición ${index + 1} de ${activities.length}</p>
             <div class="actions">
               <button ?disabled=${this.disabled || index === 0} aria-label=${`Subir: ${activity.title}`}
-                @click=${() => this.moveActivity(group, activity, index)}>Subir</button>
+                @click=${() => this.moveActivity(group, activity, index)}>${actionIcon('up')}Subir</button>
               <button ?disabled=${this.disabled || index === activities.length - 1} aria-label=${`Bajar: ${activity.title}`}
-                @click=${() => this.moveActivity(group, activity, index + 2)}>Bajar</button>
-              <button @click=${() => { this.moving = null }}>Cerrar controles de orden</button>
+                @click=${() => this.moveActivity(group, activity, index + 2)}>${actionIcon('down')}Bajar</button>
+              <button @click=${() => { this.moving = null }}>${actionIcon('x')}Cerrar controles de orden</button>
             </div>
           </div>` : ''}</li>`
       })}</ol>
@@ -473,10 +476,10 @@ export class AjoHabits extends LitElement {
       ${manage ? html`<div class="actions">
         <button ?disabled=${this.disabled} @click=${() => {
           this.activityDraft = { groupId: group.id, title: '', minutes: 5, position: group.activities.length + 1 }
-        }}>Agregar actividad</button>
-        <button ?disabled=${this.disabled} aria-label=${`Editar grupo: ${group.title}`}
-          @click=${() => { this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays } }}>Editar grupo</button>
-        <button ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>Eliminar grupo</button>
+        }}>${actionIcon('plus')}Agregar actividad</button>
+        <button class="action-edit" ?disabled=${this.disabled} aria-label=${`Editar grupo: ${group.title}`}
+          @click=${() => { this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays } }}>${actionIcon('edit')}Editar grupo</button>
+        <button class="action-delete" ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionIcon('trash')}Eliminar grupo</button>
       </div>
       ${this.renderActivityForm(group)}` : ''}
     </article>`
@@ -493,7 +496,7 @@ export class AjoHabits extends LitElement {
       ${this.error ? html`<p role="alert" class="error">${this.error}</p>` : ''}
       ${this.notice ? html`<p role="status" class="notice">${this.notice}</p>` : ''}
       ${this.pending ? html`<p class="notice">Hay un comando sin respuesta confirmada. Reintenta el mismo comando, incluso después de recargar.
-        <button ?disabled=${this.busy || this.syncing} @click=${() => this.send(null, {}, true)}>Reintentar comando de grupo</button></p>` : ''}
+        <button ?disabled=${this.busy || this.syncing} @click=${() => this.send(null, {}, true)}>${actionIcon('retry')}Reintentar comando de grupo</button></p>` : ''}
       ${!this.data ? html`<p role="status">Cargando grupos…</p>` : ''}
       <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" ?hidden=${this.tab !== 'overview'}>
         ${renderOverview(this)}
@@ -514,7 +517,7 @@ export class AjoHabits extends LitElement {
         ${this.data ? html`${this.renderGroupForm()}${this.data.groups.map((group) => this.renderGroup(group, true))}` : ''}
         <slot name="task-manage"></slot>
       </section>
-      <button ?disabled=${this.busy || this.syncing} @click=${this.load}>Actualizar grupos y registro</button>
+      <button ?disabled=${this.busy || this.syncing} @click=${this.load}>${actionIcon('retry')}Actualizar grupos y registro</button>
     `
   }
 

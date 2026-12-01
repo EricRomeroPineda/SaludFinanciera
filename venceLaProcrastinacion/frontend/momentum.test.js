@@ -19,6 +19,31 @@ function component() {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
 
+test('free-task actions preserve visible/accessibility labels and distinguish editing, deletion, completion and timer controls', () => {
+  const instance = component()
+  instance.tasks = tasks()
+  instance.timer = idle()
+  instance.editingId = 1
+  const markup = flatten(instance.render())
+  const buttons = markup.match(/<button\b[\s\S]*?<\/button>/g)
+  const button = (label) => buttons.find((item) => item.includes(`aria-label=${label}`))
+  assert.match(button('Editar: Preparar informe'), /class="action-edit"[\s\S]*data-icon=edit[\s\S]*Editar<\/button>/)
+  assert.match(button('Eliminar: Preparar informe'), /class="action-delete"[\s\S]*data-icon=trash[\s\S]*Eliminar<\/button>/)
+  assert.match(button('Completar: Preparar informe'), /data-icon=check[\s\S]*Completar<\/button>/)
+  assert.match(button('Reabrir: Leer notas'), /data-icon=retry[\s\S]*Reabrir<\/button>/)
+  assert.match(markup, /data-icon=save[\s\S]*Guardar tarea<\/button>/)
+  assert.match(markup, /data-icon=x[\s\S]*Cancelar edición<\/button>/)
+  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Iniciar enfoque<\/button>/)
+  instance.timer = { ...idle(), status: 'running', taskId: 1 }
+  const running = flatten(instance.renderTimer())
+  assert.match(running, /data-icon=pause[\s\S]*Pausar<\/button>/)
+  assert.match(running, /data-icon=stop[\s\S]*Finalizar enfoque<\/button>/)
+  assert.match(running, /Finalizar no completa la tarea automáticamente/)
+  instance.timer = { ...instance.timer, status: 'paused' }
+  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Reanudar<\/button>/)
+  assert.match(AjoMomentum.styles.cssText, /button\.action-edit/)
+})
+
 test('local SOS is deterministic, editable and skippable; clock never goes negative', () => {
   assert.deepEqual(microactions('  Informe  '), microactions('Informe'))
   assert.equal(microactions('Informe').length, 3)
