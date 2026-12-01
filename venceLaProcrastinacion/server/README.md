@@ -12,22 +12,23 @@ El resto de las tarjetas conserva su vista previa.
    Es aditiva: crea únicamente `momentum_habitos`; no altera ni elimina tareas o estados de 023.
    Ninguna migración se ejecuta automáticamente al arrancar.
 2. Desde la raíz: `npm run server` y `npm run dev`, o `npm run build` y reiniciar el backend existente.
-3. Iniciar sesión, entrar desde la tarjeta y crear una tarea. SOS es opcional: propone tres textos
+3. Iniciar sesión, entrar desde la tarjeta y crear una tarea en **Agregar y editar**. En **Iniciar**,
+   SOS es opcional: propone tres textos
    deterministas editables; también puedes iniciar directamente con el título. Elegir duración e iniciar.
 4. Recargar: el temporizador continúa. Pausar, recargar, reanudar y finalizar.
    Finalizar no completa la tarea: se marca desde la lista. Puedes editar, reabrir o eliminar con confirmación.
 5. Abrir dos pestañas e intentar iniciar/pausar simultáneamente: un comando gana y el otro recibe conflicto
    con actualización de estado. Otra cuenta no puede ver ni modificar esas tareas.
-6. En **Ajo · Mis grupos de actividades**, crear un grupo con nombre y meta, agregar actividades
-   con minutos asignados e iniciar la siguiente. Pausar/reanudar, recargar y confirmar **Terminada**.
+6. En **Agregar y editar**, crear un grupo con nombre y meta, agregar actividades
+   con minutos asignados. En **Iniciar**, iniciar la siguiente. Pausar/reanudar, recargar y confirmar **Terminada**.
    Probar también finalizar solo el temporizador y marcar una actividad sin temporizador.
-7. Completar todas las actividades del grupo: se logra un día. Seleccionar una fecha en el registro,
+7. Completar todas las actividades del grupo: se logra un día. Seleccionar una fecha del calendario en **Panorama**,
    editar nombres/orden/duración, eliminar con confirmación y comprobar que el histórico permanece.
 
 Pruebas sintéticas (sin conexión a MySQL ni llamadas a servicios externos):
 
 ```sh
-node --test venceLaProcrastinacion/server/{routes,habits}.test.js venceLaProcrastinacion/frontend/{momentum,habits}.test.js
+node --test venceLaProcrastinacion/server/{routes,habits,overview}.test.js venceLaProcrastinacion/frontend/{momentum,habits}.test.js
 npm run build
 git diff --check
 ```
@@ -63,10 +64,14 @@ Todas las rutas requieren la cookie de sesión habitual, mediante `getUserId`:
 
 ## Grupos privados y API de hábitos
 
-- `GET /api/momentum/habits?timezone=America%2FMexico_City&date=2026-12-01`.
+- `GET /api/momentum/habits?timezone=America%2FMexico_City&date=2026-12-01&month=2026-12`.
   `timezone` es obligatoria y validada con `Intl`; `date` es opcional, fecha real `AAAA-MM-DD`.
+  `month` es opcional, mes real `AAAA-MM` (años 0001–9999); por defecto, el mes local actual.
   Devuelve grupos/actividades activas, días logrados acumulados, temporizador, registro por actividad,
-  sesiones medidas y snapshots de logros de la fecha elegida. No devuelve el historial de claves.
+  sesiones medidas y snapshots de logros de la fecha elegida, más `overview`: todos los días del mes,
+  sus grupos/actividades pertinentes, totales y comparación cuando hay evidencia suficiente.
+  Una sola lectura privada del documento calcula el mes completo, sin consultas por día.
+  No devuelve el historial de claves.
 - `POST /api/momentum/habits`: cada comando necesita `command`, `commandId` (UUID nuevo),
   `version` (última devuelta) y `timezone`. El usuario siempre sale de la sesión existente.
   Comandos y campos adicionales:
@@ -110,7 +115,8 @@ Orden: entero 1–100000; los empates se ordenan por identificador de creación.
   nuevos. Varias sesiones legítimas de una misma actividad se suman, pero solo una completitud cuenta.
   No se añaden puntos/recompensas ni se duplican logros.
 - Todos los timestamps vienen del reloj MySQL. Pausar congela el acumulado; reanudar inicia otro tramo.
-  El reporte muestra sesiones ya cerradas, con tiempo efectivo (no la duración asignada), sin pausas.
+  El campo diario `report` conserva sesiones ya cerradas, con tiempo efectivo (no la duración asignada), sin pausas.
+  `overview`, usado por Panorama, agrega también los tramos efectivos de sesiones en curso o en pausa.
   Si cruzan medianoche, sus tramos se reparten entre fechas locales, también con cambios de horario.
   La completitud y logro pertenecen a la fecha local de la confirmación, no necesariamente a la del inicio.
   Al recargar días después, el vencimiento se fecha en el instante real de fin de la cuenta regresiva.
@@ -135,6 +141,49 @@ separado por usuario, para reintentarlo con idéntico UUID/versión incluso tras
 Errores de red/5xx conservan esa identidad; los errores 4xx permiten corregir tras sincronizar.
 Si el navegador bloquea ese almacenamiento, el reintento funciona en la instancia abierta, pero
 no puede recuperarse el comando incierto después de recargar.
+
+## Pestañas, panorama y calendario
+
+- Orden fijo: **Panorama** (inicial), **Iniciar**, **Agregar y editar**. Flechas izquierda/derecha,
+  Inicio y Fin cambian y enfocan las pestañas; Tab accede al panel y sus controles.
+  Los paneles se ocultan sin desmontar los componentes: ambos temporizadores, borradores,
+  reintentos, recuperación y sincronización permanecen activos al cambiar de pestaña.
+  **Iniciar** contiene selección, SOS opcional y temporizadores; el CRUD de grupos, actividades y
+  tareas libres está exclusivamente al final. No hay formularios de alta en Panorama.
+- Totales del mes seleccionado hasta hoy: milisegundos efectivos de sesiones de actividades
+  (incluye tramos parciales de sesiones en curso/en pausa al sincronizar), completitudes únicas
+  por actividad/fecha y días logrados por grupo. Dos grupos logrados el mismo día cuentan dos.
+  Las pausas no suman; el límite es el tiempo asignado a cada sesión. Varias sesiones se suman;
+  una actividad completada sin temporizador aporta cero tiempo. Tramos entre medianoches se
+  dividen en la zona fija del registro, no en la zona actual del dispositivo.
+  La gráfica diaria tiene alternativa tabular con valores exactos; un cero significa ausencia
+  de tiempo registrado, no incumplimiento. El panorama se actualiza con la sincronización
+  existente, no con otro temporizador ni otra ronda de peticiones.
+- La comparación usa desde el primer día del mes hasta ayer (o el mes completo si es pasado)
+  frente al bloque inmediatamente anterior de igual número de días. Solo aparece si la primera
+  evidencia histórica alcanza el comienzo del bloque anterior y hay evidencia en ambos bloques.
+  Excluye el día actual incompleto de ambos totales comparados, sin quitarlo de los totales del mes.
+  Compara días locales completos, no extrapola meses parciales ni inventa porcentajes desde cero.
+  Días sin evidencia aportan cero
+  registros, sin afirmar que el usuario utilizó la aplicación. La evidencia son sesiones,
+  completitudes o logros; no hay fecha histórica de adopción ni registro de visitas.
+- Las metas muestran días logrados acumulados de cada grupo activo, respecto a su meta actual,
+  independientemente del mes seleccionado. Las tareas libres muestran sus cantidades actuales,
+  separadas: 023 solo conserva el último temporizador y no tiene histórico de completitudes;
+  no se inventan sus minutos históricos ni se mezclan con los de grupos.
+- Mes anterior/siguiente y **Hoy** consultan un mes agregado; seleccionar otro día del mismo mes
+  no hace peticiones. El día enumera grupos activos actuales y cualquier grupo archivado con
+  evidencia en esa fecha. Muestra estado completo/parcial/sin actividad, actividades evaluadas,
+  faltantes, tiempos asignados y reales, sesiones y confirmaciones.
+  **Completo** exige el snapshot de logro persistido; editar o quitar actividades nunca concede
+  un logro retrospectivo. El snapshot conserva títulos, conjunto y duraciones originales;
+  registros adicionales posteriores aparecen aparte sin alterar ese conjunto.
+- Si no hay snapshot, la evaluación usa las actividades actuales y lo advierte explícitamente:
+  no hay historial completo de altas/ediciones para reconstruir obligaciones antiguas.
+  Sesiones/completitudes archivadas se conservan como evidencia adicional; las sesiones muestran
+  su nombre y duración históricos. Un grupo vacío no suma días. Fechas futuras muestran solo
+  configuración y ausencia de registros, no obligaciones nuevas.
+- Este cambio reutiliza el JSON de 024: **no necesita SQL ni nueva migración**.
 
 ## Límites deliberados
 

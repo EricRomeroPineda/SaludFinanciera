@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { habitsOverview } from '../server/overview.js'
+import { initialHabits } from '../server/habits.js'
+import { calendarOffset, shiftMonth } from './overview-view.js'
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
@@ -7,14 +10,19 @@ const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
   : value?.strings ? value.strings.reduce((output, part, index) => output + part + flatten(value.values[index]), '')
     : value == null || typeof value === 'function' ? '' : String(value)
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
-const data = () => ({
+const data = (month = '2026-12') => {
+  const saved = {
   version: 3, timezone: 'America/Mexico_City', today: '2026-12-01', date: '2026-12-01',
   serverNow: 1000000, storageKey: 'momentum-habits:7', session: null, report: [], achieved: [],
   groups: [{ id: 1, title: 'Mi mañana', goalDays: 30, achievedDays: ['2026-11-28'], activities: [
     { id: 2, title: 'Leer', durationSeconds: 120, position: 1, completedToday: false },
     { id: 3, title: 'Caminar', durationSeconds: 300, position: 2, completedToday: false },
   ] }],
-})
+  }
+  const state = { ...initialHabits(), groups: saved.groups }
+  saved.overview = habitsOverview(state, Date.parse('2026-12-01T16:00:00Z'), saved.timezone, month)
+  return saved
+}
 function component() {
   const instance = new AjoHabits()
   Object.defineProperty(instance, 'isConnected', { value: true, configurable: true })
@@ -47,21 +55,22 @@ test('group UI exposes configurable forms, progress semantics and date-selected 
   t.mock.method(globalThis, 'fetch', async (path, options) => {
     paths.push(path)
     assert.equal(options.credentials, 'same-origin')
-    return json(data())
+    return json(data(new URL(path, 'http://localhost').searchParams.get('month') || undefined))
   })
   const instance = component()
   instance.zone = 'America/Mexico_City'
   await instance.load()
-  instance.date = '2026-11-28'
-  await instance.load()
+  await instance.selectDay('2026-11-28')
   assert.equal(new URL(paths[0], 'http://localhost').searchParams.get('timezone'), instance.zone)
-  assert.equal(new URL(paths[1], 'http://localhost').searchParams.get('date'), '2026-11-28')
+  assert.equal(new URL(paths[1], 'http://localhost').searchParams.get('month'), '2026-11')
+  assert.equal(instance.date, '2026-11-28')
   const markup = flatten(instance.render())
   assert.match(markup, /Faltan 29 días para tu meta de hábito/)
   assert.match(markup, /no consecutivos/)
   assert.match(markup, /no garantiza formar un hábito/)
   assert.match(markup, /Siguiente: Leer/)
-  assert.match(markup, /type="date"/)
+  assert.match(markup, /Calendario mensual/)
+  assert.match(markup, /Registro del 2026-11-28/)
   assert.match(markup, /Meta de días acumulados/)
   assert.match(markup, /America\/Mexico_City/)
   assert.match(markup, /Sin temporizador: 0 s/)
@@ -184,6 +193,10 @@ test('archive requires confirmation, reports display archived snapshots and real
   const posts = [], saved = data()
   saved.report = [{ groupTitle: 'Nombre histórico', title: 'Leer antes', elapsedMs: 12500,
     completed: true, sessions: [{ id: 4, title: 'Leer antes', groupTitle: 'Nombre histórico', elapsedMs: 12500, status: 'finished' }] }]
+  saved.overview.days[0].groups[0] = {
+    title: 'Nombre histórico', snapshot: false, status: 'partial', elapsedMs: 12500,
+    activities: saved.report.map((entry) => ({ ...entry, required: false, durationSeconds: 120 })),
+  }
   t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
     if (options.method === 'POST') posts.push(JSON.parse(options.body))
     return json(saved)
@@ -216,4 +229,93 @@ test('late fetch cannot change disconnected instance or overwrite form drafts on
   await connected.load()
   assert.equal(connected.groupDraft.title, 'Borrador')
   assert.equal(connected.activityDraft.minutes, 25)
+})
+
+test('three accessible tabs default to Panorama; switching and keyboard navigation preserve running timer and drafts', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Switching tabs must not fetch or restart timers'))
+  const instance = component()
+  instance.data = data()
+  instance.data.session = { id: 4, activityId: 2, groupId: 1, durationSeconds: 120,
+    elapsedMs: 12500, status: 'running' }
+  instance.now = instance.data.serverNow + 5000
+  instance.groupDraft = { title: 'Sin guardar', goalDays: 42 }
+  const session = instance.data.session
+  const focus = []
+  Object.defineProperty(instance, 'updateComplete', { value: Promise.resolve() })
+  Object.defineProperty(instance, 'renderRoot', { value: {
+    querySelector: (selector) => ({ focus: () => focus.push(selector) }),
+  } })
+  assert.equal(instance.tab, 'overview')
+  const markup = flatten(instance.render())
+  assert.equal((markup.match(/role="tab"/g) || []).length, 3)
+  assert.equal((markup.match(/role="tabpanel"/g) || []).length, 3)
+  assert.ok(markup.indexOf('>Panorama</button>') < markup.indexOf('>Iniciar</button>'))
+  assert.ok(markup.indexOf('>Iniciar</button>') < markup.indexOf('>Agregar y editar</button>'))
+  for (const id of ['overview', 'start', 'manage']) {
+    assert.match(markup, new RegExp(`aria-controls=panel-${id}`))
+    assert.match(markup, new RegExp(`id="panel-${id}" aria-labelledby="tab-${id}"`))
+  }
+  let prevented = 0
+  for (const [key, expected] of [['ArrowRight', 'start'], ['ArrowRight', 'manage'],
+    ['ArrowRight', 'overview'], ['ArrowLeft', 'manage'], ['Home', 'overview'], ['End', 'manage']]) {
+    instance.tabKeydown({ key, preventDefault: () => prevented++ })
+    await Promise.resolve()
+    assert.equal(instance.tab, expected)
+    assert.equal(focus.at(-1), `#tab-${expected}`)
+    assert.equal(instance.data.session, session)
+    assert.equal(instance.remaining, 102500)
+    assert.equal((flatten(instance.render()).match(/role="tabpanel"/g) || []).length, 3)
+  }
+  instance.tabKeydown({ key: 'Tab', preventDefault: () => assert.fail('Native Tab navigation must remain available') })
+  instance.selectTab('overview')
+  assert.equal(prevented, 6)
+  assert.equal(instance.groupDraft.title, 'Sin guardar')
+})
+
+test('calendar selection reuses monthly data, preserves timer and shows exact daily missing activities', async (t) => {
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    paths.push(path)
+    return json(data(new URL(path, 'http://localhost').searchParams.get('month') || undefined))
+  })
+  const instance = component()
+  await instance.load()
+  const original = instance.data
+  await instance.selectDay('2026-12-03')
+  assert.equal(paths.length, 1)
+  assert.equal(instance.data, original)
+  const markup = flatten(instance.render())
+  assert.match(markup, /Registro del 2026-12-03/)
+  assert.match(markup, /Pendiente en configuración actual \(sin obligación futura\)/)
+  assert.match(markup, /Sin snapshot del día/)
+  assert.match(markup, /Tiempo asignado/)
+  assert.match(markup, /role="img"/)
+  assert.match(markup, /Tabla de datos de la gráfica/)
+  assert.match(markup, /2026-12-03: 0 grupos logrados/)
+  await instance.selectMonth('2027-01')
+  assert.equal(paths.length, 2)
+  assert.equal(instance.date, '2027-01-01')
+  await instance.selectDay(instance.data.today)
+  assert.equal(paths.length, 3)
+  assert.equal(instance.date, '2026-12-01')
+  assert.equal(shiftMonth('2026-12', 1), '2027-01')
+  assert.equal(shiftMonth('2027-01', -1), '2026-12')
+  assert.equal(calendarOffset('2026-12'), 1)
+  assert.equal(calendarOffset('2026-11'), 6)
+})
+
+test('failed month navigation retains the previous monthly context and selected day', async (t) => {
+  let fail = false
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (fail) throw new TypeError('Sin conexión')
+    return json(data())
+  })
+  const instance = component()
+  await instance.load()
+  await instance.selectDay('2026-12-04')
+  fail = true
+  await instance.selectMonth('2027-01')
+  assert.equal(instance.month, '2026-12')
+  assert.equal(instance.date, '2026-12-04')
+  assert.match(instance.error, /Sin conexión/)
 })

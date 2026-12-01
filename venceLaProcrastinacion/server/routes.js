@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { pool } from '../../server/db.js'
 import { expireTimer, invalid, positiveId, text, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
 import { applyHabitCommand, expireHabitSession, habitsSnapshot, initialHabits, reportDate, timezone } from './habits.js'
+import { habitsOverview, reportMonth } from './overview.js'
 
 const stateSql = `SELECT id_tarea AS taskId, estado AS status, microaccion AS action,
   duracion_segundos AS durationSeconds, transcurrido_ms AS elapsedMs, inicio_ms AS startedAtMs,
@@ -49,6 +50,8 @@ export async function handleMomentumRoute(request, response, url, { getUserId, r
     const zone = timezone(body?.timezone ?? url.searchParams.get('timezone'))
     const date = url.searchParams.get('date')
     if (date) reportDate(date)
+    const month = url.searchParams.get('month')
+    if (month !== null) reportMonth(month)
     const data = await withState(userId, async (connection, _row, now) => {
       const [[record]] = await connection.execute('SELECT documento FROM momentum_habitos WHERE id_usuario = ? FOR UPDATE', [userId])
       const state = record ? (typeof record.documento === 'string' ? JSON.parse(record.documento) : record.documento) : initialHabits()
@@ -56,7 +59,8 @@ export async function handleMomentumRoute(request, response, url, { getUserId, r
       if (body) applyHabitCommand(state, body, now)
       if (body || expired) await connection.execute(`INSERT INTO momentum_habitos (id_usuario, documento) VALUES (?, ?)
         ON DUPLICATE KEY UPDATE documento = VALUES(documento)`, [userId, JSON.stringify(state)])
-      return { ...habitsSnapshot(state, now, zone, date), storageKey: `momentum-habits:${userId}` }
+      return { ...habitsSnapshot(state, now, zone, date), storageKey: `momentum-habits:${userId}`,
+        overview: habitsOverview(state, now, zone, month) }
     })
     sendJson(response, 200, data)
     return true

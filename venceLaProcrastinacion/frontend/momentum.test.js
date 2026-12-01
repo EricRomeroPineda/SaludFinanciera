@@ -193,3 +193,17 @@ test('orchestrator enters Momentum before preview, without mounting financial la
   assert.equal(metadata.available, true)
   assert.equal(metadata.id, 'procrastination')
 })
+
+test('free-task focus and CRUD have separate persistent slots in one habits coordinator', () => {
+  const instance = component()
+  instance.tasks = tasks()
+  instance.timer = { ...idle(), status: 'running', taskId: 1, elapsedMs: 23000 }
+  instance.now = instance.timer.serverNow + 2000
+  const timer = instance.timer
+  const markup = flatten(instance.render())
+  assert.equal((markup.match(/<ajo-habits/g) || []).length, 1)
+  assert.match(markup, /slot="task-focus"/)
+  assert.match(markup, /slot="task-manage"/)
+  assert.equal(instance.timer, timer)
+  assert.equal(remainingMs(instance.timer, instance.now), 275000)
+})

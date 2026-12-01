@@ -385,6 +385,17 @@ test('habit routes isolate owners, persist reloads, serialize duplicate commands
   assert.equal((await route(`${path}&date=1970-01-01`)).report.length, 0)
   assert.equal(db.documents.get(7).groups[0].title, 'Mañana')
   assert.equal(db.documents.has(8), false)
+  const month = completed.today.slice(0, 7)
+  const overview = await route(`${path}&month=${month}`)
+  assert.equal(overview.overview.month, month)
+  assert.deepEqual(overview.overview.totals, { elapsedMs: 10000, completed: 1, achieved: 1 })
+  const other = await route(`${path}&month=${month}`, 'GET', undefined, 8)
+  assert.deepEqual(other.overview.totals, { elapsedMs: 0, completed: 0, achieved: 0 })
+  assert.ok(other.overview.days.every((day) => !day.groups.length))
+  assert.equal((await route(`${path}&month=2026-11`)).overview.days.length, 30)
+  for (const month of ['2026-13', '2026-1', '2026-00', '']) {
+    await rejects(() => route(`${path}&month=${month}`), 400)
+  }
 })
 
 test('habit write failure rolls back history/idempotency and active archive races cannot orphan a timer', async (t) => {

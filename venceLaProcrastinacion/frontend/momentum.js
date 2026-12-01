@@ -21,7 +21,6 @@ export class AjoMomentum extends LitElement {
     h2 { font-size: 19px; margin-top: 0; }
     p { line-height: 1.6; }
     .muted, small { color: var(--muted); }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
     section, form, label { min-width: 0; }
     label { display: grid; gap: 7px; margin: 14px 0; font-weight: 600; }
     input, select, textarea, button { font: inherit; }
@@ -42,7 +41,7 @@ export class AjoMomentum extends LitElement {
     .error { padding: 12px; border: 1px solid var(--negative-line, var(--line)); background: var(--negative-bg, var(--soft)); color: var(--negative, var(--ink)); border-radius: 8px; }
     .notice { padding: 12px; background: var(--soft); border-radius: 8px; }
     .active-action { overflow-wrap: anywhere; }
-    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } header { align-items: flex-start; } img { width: 60px; height: 60px; } }
+    @media (max-width: 760px) { header { align-items: flex-start; } img { width: 60px; height: 60px; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `
 
@@ -233,13 +232,13 @@ export class AjoMomentum extends LitElement {
       ${this.pendingCommand ? html`<p class="notice">No se confirmó la respuesta del servidor.
         <button ?disabled=${this.disabled} @click=${() => this.sendTimer()}>Reintentar comando pendiente</button></p>` : ''}
       ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
-      <div class="layout" aria-busy=${this.disabled ? 'true' : 'false'}>
-        <section aria-labelledby="focus-heading">
+      <ajo-habits .tasks=${this.tasks} aria-busy=${this.disabled ? 'true' : 'false'}>
+        <section slot="task-focus" aria-labelledby="focus-heading">
           <h2 id="focus-heading">Enfoque de tareas libres</h2>
           ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
           <p><button ?disabled=${this.disabled} @click=${this.load}>Actualizar desde el servidor</button></p>
         </section>
-        <section aria-labelledby="tasks-heading">
+        <section slot="task-manage" aria-labelledby="tasks-heading">
           <h2 id="tasks-heading">Mis tareas libres</h2>
           <p class="muted">${this.tasks.filter((task) => !task.completed).length} pendientes · ${this.tasks.filter((task) => task.completed).length} completadas</p>
           <form @submit=${this.saveTask}>
@@ -270,8 +269,7 @@ export class AjoMomentum extends LitElement {
             </li>`
           })}</ul>
         </section>
-      </div>
-      <ajo-habits></ajo-habits>`
+      </ajo-habits>`
   }
 }
 customElements.define('ajo-momentum', AjoMomentum)
