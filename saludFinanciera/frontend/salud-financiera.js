@@ -1212,7 +1212,7 @@ class SaludFinanciera extends LitElement {
       <div class="card-payment-countdown ${status.days === 0 ? 'urgent' : ''}">
         <strong>${status.days < 0 ? `El corte registrado fue hace ${Math.abs(status.days)} ${status.days === -1 ? 'día' : 'días'}`
           : status.days === 0 ? 'Hoy es tu fecha de corte'
-            : `Falta${status.days === 1 ? '' : 'n'} ${status.days} ${status.days === 1 ? 'día' : 'días'} para el corte`}</strong>
+            : `Falta${status.days === 1 ? '' : 'n'} ${status.days} ${status.days === 1 ? 'día' : 'días'} para el ${status.next ? 'siguiente ' : ''}corte`}</strong>
         ${status.reached ? html`<p>Revisa en tu estado de cuenta el pago para no generar intereses de este corte.</p>` : ''}
         ${!this.familyView ? html`<button class="text-button" type="button" ?disabled=${this.submitting}
           @click=${() => this.openPaymentAmountDialog(card)}>${status.reached ? 'Actualizar pago para no generar intereses' : 'Editar importe del pago'}</button>` : ''}
@@ -1252,7 +1252,7 @@ class SaludFinanciera extends LitElement {
                     ${this.renderCardPaymentCountdown(card)}
                   ` : ''}
                   ${isCreditAccount(card.type) ? html`<dl class="card-dates">
-                    <div><dt>Fecha de corte</dt><dd>${this.formatDate(card.statementDate)}</dd></div>
+                    <div><dt>${cardStatementStatus(card, this.today)?.next ? 'Siguiente fecha de corte' : 'Fecha de corte'}</dt><dd>${this.formatDate(cardStatementStatus(card, this.today)?.date || card.statementDate)}</dd></div>
                     <div><dt>Fecha límite de pago</dt><dd>${this.formatDate(card.paymentDueDate)}</dd></div>
                     <div class="card-payment">
                       <dt>Pago para no generar intereses de este mes</dt>

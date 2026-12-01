@@ -38,13 +38,17 @@ test('credit cards show cutoff countdowns, a payment editor and zero remaining a
   const card = { ...ctx.dashboard.accounts[1], statementDate: '2026-11-30',
     paymentDueDate: '2026-12-20', paymentToAvoidInterest: '100', paymentTransfers: '100' }
   const markup = text(ctx.renderBankCard(card))
-  assert.match(markup, /Hoy es tu fecha de corte/)
-  assert.match(markup, /Actualizar pago para no generar intereses/)
+  assert.match(markup, /Faltan 30 días para el siguiente corte/)
+  assert.match(markup, /Siguiente fecha de corte/)
+  assert.match(markup, /Editar importe del pago/)
+  const unpaid = { ...card, paymentTransfers: '0' }
+  assert.match(text(ctx.renderBankCard(unpaid)), /Hoy es tu fecha de corte/)
+  assert.match(text(ctx.renderBankCard(unpaid)), /Actualizar pago para no generar intereses/)
   assert.match(markup, /Pago cubierto con los abonos registrados/)
   assert.ok(markup.includes(`<dd>${ctx.formatMoney(0)}</dd>`))
   assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-12-01' })), /Falta 1 día para el corte/)
   assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-12-02' })), /Faltan 2 días para el corte/)
-  assert.match(text(ctx.renderCardStatementCountdown({ ...card, statementDate: '2026-11-29' })), /El corte registrado fue hace 1 día/)
+  assert.match(text(ctx.renderCardStatementCountdown({ ...unpaid, statementDate: '2026-11-29' })), /El corte registrado fue hace 1 día/)
   ctx.openPaymentAmountDialog(card)
   assert.equal(ctx.paymentAmountCard.id, card.id)
   const modal = text(ctx.renderPaymentAmountDialog())

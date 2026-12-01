@@ -5,13 +5,30 @@ import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus, ca
 test('statement countdown uses the registered date and distinguishes upcoming, today and past cuts', () => {
   for (const [statementDate, days] of [['2026-12-01', 1], ['2026-11-30', 0], ['2026-11-29', -1], ['2027-01-01', 32]]) {
     assert.deepEqual(cardStatementStatus({ statementDate }, new Date(2026, 10, 30, 23, 59)),
-      { days, reached: days <= 0 })
+      { days, reached: days <= 0, date: statementDate, next: false })
   }
   for (const statementDate of [null, '', '2026-02-30', '2026-13-01']) {
     assert.equal(cardStatementStatus({ statementDate }), null)
   }
 })
 
+test('covered payments count to the next future cut, clamping month ends without mutating the account', () => {
+  for (const [statementDate, current, expected, days] of [
+    ['2026-11-30', new Date(2026, 10, 30), '2026-12-30', 30],
+    ['2026-11-29', new Date(2026, 10, 30), '2026-12-29', 29],
+    ['2026-12-31', new Date(2027, 0, 31), '2027-02-28', 28],
+    ['2027-01-31', new Date(2028, 1, 1), '2028-02-29', 28],
+  ]) {
+    const account = { statementDate, paymentDueDate: '2026-12-20', paymentToAvoidInterest: '100', paymentTransfers: '100' }
+    assert.deepEqual(cardStatementStatus(account, current), { date: expected, days, reached: false, next: true })
+    assert.equal(account.statementDate, statementDate)
+  }
+  const account = { statementDate: '2026-11-30', paymentDueDate: '2026-12-20', paymentToAvoidInterest: '100',
+    confirmedPaymentDueDate: '2026-12-20', confirmedPaymentAmount: '100' }
+  assert.equal(cardStatementStatus(account, new Date(2026, 10, 30)).next, true)
+  assert.equal(cardStatementStatus({ ...account, confirmedPaymentAmount: '50' }, new Date(2026, 10, 30)).next, false)
+  assert.equal(cardStatementStatus({ ...account, statementDate: '2026-12-05' }, new Date(2026, 10, 30)).date, '2026-12-05')
+})
 const today = new Date(2026, 10, 1)
 const summary = (accounts, period, scope = 'month') => calculateAccountSummary(accounts, period, scope, today)
 

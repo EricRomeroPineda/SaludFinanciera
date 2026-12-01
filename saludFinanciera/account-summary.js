@@ -4,10 +4,22 @@ export function cardStatementStatus(account, today = new Date()) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(account.statementDate || ''))
   if (!match) return null
   const [, year, month, day] = match.map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day))
+  let date = new Date(Date.UTC(year, month - 1, day))
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
-  const days = Math.round((date.getTime() - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000)
-  return { days, reached: days <= 0 }
+  const current = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const next = date.getTime() <= current && cardPaymentStatus(account, today)?.remaining === 0
+  if (next) {
+    const currentYear = today.getFullYear()
+    const currentMonth = today.getMonth()
+    const cutoff = (offset) => {
+      const lastDay = new Date(Date.UTC(currentYear, currentMonth + offset + 1, 0)).getUTCDate()
+      return new Date(Date.UTC(currentYear, currentMonth + offset, Math.min(day, lastDay)))
+    }
+    date = cutoff(0)
+    if (date.getTime() <= current) date = cutoff(1)
+  }
+  const days = Math.round((date.getTime() - current) / 86400000)
+  return { days, reached: days <= 0, date: date.toISOString().slice(0, 10), next }
 }
 
 export function cardPaymentStatus(account, today = new Date()) {
