@@ -113,7 +113,17 @@ async function geminiGuidance(context) {
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) {
+    let badRequestMessage = 'Gemini rechazó la solicitud (HTTP 400). Revisa que GEMINI_MODEL admita generateContent y esta configuración de generación; verifica también GEMINI_API_KEY y las condiciones de uso del proyecto.'
+    if (response.status === 400 && response.headers.get('content-type')?.includes('application/json')) {
+      const payload = await response.json()
+      const reasons = Array.isArray(payload.error?.details)
+        ? payload.error.details.map((detail) => detail?.reason) : []
+      if (reasons.includes('API_KEY_INVALID') || reasons.includes('API_KEY_EXPIRED')) {
+        badRequestMessage = 'Gemini rechazó la clave de API (HTTP 400). Reemplaza GEMINI_API_KEY por una clave vigente de Google AI Studio y reinicia el backend.'
+      }
+    }
     const messages = {
+      400: badRequestMessage,
       401: 'Gemini rechazó la autenticación (HTTP 401). Revisa GEMINI_API_KEY en el servidor y reinicia el backend.',
       403: 'Gemini denegó el acceso (HTTP 403). Revisa los permisos, las restricciones de la clave y la disponibilidad del servicio para tu proyecto.',
       404: `El modelo «${model}» no se encontró o no está disponible para tu clave (HTTP 404). Configura GEMINI_MODEL con un modelo que tu clave permita usar con generateContent y reinicia el backend.`,

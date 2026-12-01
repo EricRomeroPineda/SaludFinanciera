@@ -74,6 +74,7 @@ test('Gemini model configuration and provider errors preserve local answers with
   process.env.GEMINI_API_KEY = ' fictitious-test-key '
   process.env.GEMINI_MODEL = 'models/test-model'
   let status = 404
+  let reason
   let requests = 0
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests++
@@ -81,7 +82,8 @@ test('Gemini model configuration and provider errors preserve local answers with
     assert.equal(options.headers['x-goog-api-key'], 'fictitious-test-key')
     return new Response(JSON.stringify(status === 200
       ? { candidates: [{ content: { parts: [{ text: 'Orientación ficticia.' }] } }] }
-      : { error: { message: 'private-provider-details' } }), { status })
+      : { error: { message: 'private-provider-details', details: reason ? [{ reason }] : [] } }),
+    { status, headers: { 'Content-Type': 'application/json' } })
   })
   const ask = async () => {
     let result
@@ -94,7 +96,7 @@ test('Gemini model configuration and provider errors preserve local answers with
     assert.doesNotMatch(result.gemini.message, /private-provider-details|fictitious-test-key/)
     return result.gemini
   }
-  for (const [code, expected] of [[404, /test-model.*HTTP 404.*GEMINI_MODEL/],
+  for (const [code, expected] of [[400, /solicitud.*HTTP 400.*GEMINI_MODEL/], [404, /test-model.*HTTP 404.*GEMINI_MODEL/],
     [401, /autenticación.*HTTP 401.*GEMINI_API_KEY/], [403, /HTTP 403.*permisos/],
     [429, /cuota.*HTTP 429/], [503, /HTTP 503/]]) {
     status = code
@@ -102,6 +104,11 @@ test('Gemini model configuration and provider errors preserve local answers with
     assert.equal(result.status, 'error')
     assert.match(result.message, expected)
     assert.match(result.message, /puedes seguir consultando/)
+  }
+  status = 400
+  for (const value of ['API_KEY_INVALID', 'API_KEY_EXPIRED']) {
+    reason = value
+    assert.match((await ask()).message, /clave de API.*HTTP 400.*GEMINI_API_KEY/)
   }
   status = 200
   assert.deepEqual(await ask(), { status: 'ready', message: 'Orientación ficticia.' })

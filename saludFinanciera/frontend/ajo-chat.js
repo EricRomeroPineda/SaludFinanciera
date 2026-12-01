@@ -271,6 +271,16 @@ export class AjoChat extends LitElement {
     this.opened = false
   }
 
+  resetChat() {
+    if (this.busy || !globalThis.confirm('¿Borrar la conversación con Ajo? No se eliminarán tus movimientos ni otros datos financieros.')) return
+    this.clearConversation()
+    this.open()
+    const input = this.renderRoot.querySelector('textarea')
+    if (input) input.value = ''
+    const receipt = this.renderRoot.querySelector('#ajo-receipt')
+    if (receipt) receipt.value = ''
+  }
+
   open() {
     this.opened = true
     if (!this.messages.length) this.restoreConversation()
@@ -826,6 +836,10 @@ export class AjoChat extends LitElement {
         <header class="heading">
           <span class="sprite greet" aria-hidden="true"></span>
           <span class="title"><strong id="ajo-title">Ajo · Tu asistente financiero</strong><small>Tu información se consulta en tu sesión.</small></span>
+          <button class="icon-button" type="button" aria-label="Borrar conversación" title="Borrar conversación"
+            ?disabled=${this.busy} @click=${this.resetChat}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"></path></svg>
+          </button>
           <button class="icon-button" type="button" aria-label="Cerrar chat" @click=${() => { this.opened = false }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"></path></svg>
           </button>

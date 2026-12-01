@@ -146,6 +146,43 @@ test('navigation opens the actual account and preserves account/period filters i
   assert.match(finance.error, /no está disponible/)
 })
 
+test('delete conversation asks confirmation, clears only chat storage and keeps a fresh chat open', (t) => {
+  const removed = []
+  let confirmed = false
+  for (const [name, value] of Object.entries({
+    sessionStorage: { removeItem: (key) => removed.push(key) }, confirm: () => confirmed,
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original)
+      else delete globalThis[name]
+    })
+  }
+  const input = { value: 'Borrador' }
+  const receipt = { value: 'ticket.png' }
+  const chat = state({
+    messages: [{ id: 'old', text: 'Saldo privado' }], context: { accountId: 71 },
+    receiptFile: {}, refreshSuggestion() {}, refreshFinancialCards() {},
+    renderRoot: { querySelector: (selector) => selector === 'textarea' ? input : receipt },
+  })
+  assert.match(flatten(chat.render()), /aria-label="Borrar conversación"/)
+  chat.resetChat()
+  assert.equal(chat.messages[0].id, 'old')
+  assert.equal(removed.length, 0)
+  confirmed = true
+  chat.resetChat()
+  assert.deepEqual(removed, [chat.storageKey()])
+  assert.equal(chat.messages.length, 1)
+  assert.equal(chat.messages[0].id, 'welcome')
+  assert.deepEqual(chat.context, {})
+  assert.equal(chat.receiptFile, null)
+  assert.equal(chat.opened, true)
+  assert.equal(chat.showOptions, true)
+  assert.equal(input.value, '')
+  assert.equal(receipt.value, '')
+})
+
 test('a late response from a previous user cannot restore their financial data after clearing the session', async (t) => {
   let resolve
   t.mock.method(globalThis, 'fetch', () => new Promise((done) => { resolve = done }))
