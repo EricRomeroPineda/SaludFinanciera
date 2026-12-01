@@ -77,7 +77,7 @@ export class AjoChat extends LitElement {
       border: 1px solid var(--ajo-line); border-radius: 18px; background: var(--ajo-panel);
       color: var(--ajo-ink); box-shadow: 0 18px 60px #0003;
     }
-    .heading { display: flex; align-items: center; gap: 11px; padding: 13px 15px; border-bottom: 1px solid var(--ajo-line); }
+    .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 13px 15px; border-bottom: 1px solid var(--ajo-line); }
     .sprite { flex: 0 0 49px; width: 49px; height: 61px; background-image: url("/Tres%20expresiones%20del%20ajolote%20rosa%20Ajo.png");
       background-repeat: no-repeat; background-size: 300% 100%; }
     .sprite.greet { background-position: 100% center; }
@@ -103,6 +103,12 @@ export class AjoChat extends LitElement {
       color: var(--ajo-muted); font-size: 10px; line-height: 1.5; }
     .ai-toggle { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 12px; color: var(--ajo-muted); font-size: 10px; }
     .ai-toggle input { margin: 2px 0 0; accent-color: var(--ajo-accent); }
+    .heading .ai-toggle { margin: 0; align-items: center; white-space: nowrap; font-size: 11px; }
+    .ai-control { display: flex; align-items: center; gap: 5px; }
+    .ai-info { position: relative; }
+    .ai-info button { width: 26px; height: 26px; border: 1px solid var(--ajo-line); border-radius: 50%; background: var(--ajo-panel); color: var(--ajo-ink); }
+    .ai-tooltip { position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; width: min(270px, 70vw); padding: 10px; border: 1px solid var(--ajo-line); border-radius: 9px; background: var(--ajo-panel); color: var(--ajo-ink); font-size: 11px; visibility: hidden; pointer-events: none; box-shadow: 0 4px 12px #0002; }
+    .ai-info:hover .ai-tooltip, .ai-info:focus-within .ai-tooltip { visibility: visible; }
     .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 12px 0; }
     .options button, .show-options { min-width: 0; padding: 9px 8px; border: 1px solid var(--ajo-line);
       border-radius: 9px; background: var(--ajo-panel); color: var(--ajo-ink); font-size: 11px; text-align: left; }
@@ -741,6 +747,7 @@ export class AjoChat extends LitElement {
     </section>`
     if (data.intent === 'explain') return html`<section class="data-card">
       <h3>Comparación de quincenas</h3>
+      ${data.commentary ? html`<p>${data.commentary}</p>` : ''}
       <ul class="summary-list">
         <li><span>Actual · ${formattedDate(data.periods.current.start)}–${formattedDate(data.periods.current.end)}</span><strong>${money(data.currentTotal)}</strong></li>
         <li><span>Anterior · ${formattedDate(data.periods.previous.start)}–${formattedDate(data.periods.previous.end)}</span><strong>${money(data.previousTotal)}</strong></li>
@@ -836,6 +843,13 @@ export class AjoChat extends LitElement {
         <header class="heading">
           <span class="sprite greet" aria-hidden="true"></span>
           <span class="title"><strong id="ajo-title">Ajo · Tu asistente financiero</strong><small>Tu información se consulta en tu sesión.</small></span>
+          <div class="ai-control">
+            <label class="ai-toggle"><input type="checkbox" aria-label="Usar IA" .checked=${this.useGemini} ?disabled=${this.busy}
+              @change=${(event) => { this.useGemini = event.currentTarget.checked }} />Usar IA</label>
+            <span class="ai-info"><button type="button" aria-label="Información sobre el uso de IA" aria-describedby="ajo-ai-info">i</button>
+              <span id="ajo-ai-info" class="ai-tooltip" role="tooltip">Con IA: las opciones agregan orientación general de Gemini. Sin IA: consultas, cálculos, comentarios y acciones locales. Gemini solo recibe la intención y campos pendientes; nunca tus mensajes, importes, fechas financieras, cuentas o tickets.</span>
+            </span>
+          </div>
           <button class="icon-button" type="button" aria-label="Borrar conversación" title="Borrar conversación"
             ?disabled=${this.busy} @click=${this.resetChat}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"></path></svg>
@@ -876,11 +890,10 @@ export class AjoChat extends LitElement {
           </article>`)}
           ${this.showOptions ? html`
             <p class="privacy">Privacidad: el chat y los cálculos se procesan en tu servidor. Si seleccionas un ticket, la imagen se procesa allí con OCR local. Si habilitas Gemini, solo recibe una etiqueta general de intención y campos faltantes; nunca el mensaje, importes, cuentas, movimientos, saldos ni tickets.</p>
-            <label class="ai-toggle"><input type="checkbox" .checked=${this.useGemini}
-              @change=${(event) => { this.useGemini = event.currentTarget.checked }} />
-              <span>Permitir orientación general de Gemini con etiquetas no personales (GEMINI_API_KEY opcional).</span></label>
+            <p>${this.useGemini ? 'Opciones con IA · cálculos locales y orientación general de Gemini' : 'Opciones sin IA · procesamiento local'}</p>
             <div class="options" aria-label="Opciones rápidas">${actions.map(([id, icon, label]) => html`<button type="button" ?disabled=${this.busy}
-              @click=${() => this.chooseAction(id)}><span aria-hidden="true">${icon}</span>${label}</button>`)}</div>
+              title=${this.useGemini ? `${label}: datos locales y orientación general de IA` : `${label}: sin enviar datos a Gemini`}
+              @click=${() => this.chooseAction(id)}><span aria-hidden="true">${icon}</span>${label}${this.useGemini ? ' · IA' : ''}</button>`)}</div>
           ` : html`<button class="show-options" type="button" @click=${() => { this.showOptions = true }}>Ver opciones</button>`}
         </div>
         <footer class="composer">

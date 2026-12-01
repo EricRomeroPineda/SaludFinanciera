@@ -231,8 +231,18 @@ export function answerAjoFinance(snapshot, input, intent, now = new Date()) {
   if (intent === 'explain') {
     const comparison = compareAjoFortnights(snapshot, now, account?.id)
     context.period = comparison.periods.current
+    const { current, previous } = comparison.periods
+    const difference = (cents(comparison.currentTotal) - cents(comparison.previousTotal)) / 100
+    const commentary = `Del ${current.start} al ${current.end} llevas ${displayMoney(comparison.currentTotal)} en gastos registrados. `
+      + (!comparison.currentCount ? 'Aún no hay gastos registrados en este periodo. ' : '')
+      + (comparison.previousState === 'no-records'
+        ? `No hay registros del ${previous.start} al ${previous.end}; faltan datos para comparar.`
+        : comparison.previousState === 'zero'
+          ? `Del ${previous.start} al ${previous.end} los registros suman $0; no corresponde calcular crecimiento porcentual.`
+          : `Frente al ${previous.start}–${previous.end}, ${difference === 0 ? 'el gasto es igual'
+            : `registraste ${displayMoney(Math.abs(difference))} ${difference > 0 ? 'más' : 'menos'}`}.`)
     return finish({
-      intent, ...comparison,
+      intent, ...comparison, commentary,
       actions: [navigation('Ver movimientos', 'movements', { accountId: account?.id, view: snapshot.view, period: context.period })],
       message: `Comparé el mismo número de días de cada quincena.${comparison.previousState === 'no-records'
         ? ' No hay registros en la quincena anterior; no calculé un porcentaje.' : comparison.previousState === 'zero'

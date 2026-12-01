@@ -72,6 +72,27 @@ test('chat journey: typed account question, real-name choice, esa cuenta, then l
   assert.equal(chat.showOptions, false)
 })
 
+test('AI control remains in the header and options describe both modes with dated local commentary', async (t) => {
+  api(t)
+  const chat = state()
+  let markup = flatten(chat.render())
+  assert.match(markup.split('</header>')[0], /aria-label="Usar IA"/)
+  assert.match(markup, /role="tooltip">Con IA:/)
+  assert.match(markup, /Opciones sin IA/)
+  chat.useGemini = true
+  markup = flatten(chat.render())
+  assert.match(markup, /Opciones con IA/)
+  assert.match(markup, /Explicar mi quincena · IA/)
+  chat.useGemini = false
+  await chat.chooseAction('explain')
+  const message = chat.messages.at(-1)
+  assert.equal(message.data.intent, 'explain')
+  assert.ok(message.data.commentary.includes(message.data.periods.current.start))
+  assert.ok(message.data.commentary.includes(message.data.periods.current.end))
+  assert.ok(message.data.commentary.includes(message.data.periods.previous.start))
+  assert.ok(flatten(chat.renderData(message)).includes(message.data.commentary))
+})
+
 test('chat journey: suggestion opens a preview; confirmation refreshes advice and comparison and fires screen refresh', async (t) => {
   const { data } = api(t)
   const events = []
