@@ -107,7 +107,10 @@ async function geminiGuidance(context) {
   let prompt = context.indicators
     ? `Escribe exactamente tres consejos breves en español, uno por línea, sin numeración, máximo 90 caracteres cada uno, para un asistente financiero llamado Ajo. Basate exclusivamente en estas señales generales: ${JSON.stringify(context.indicators)}. Son registros incompletos, no la situación financiera completa. Usa tono amable y prudente; no afirmes "vas muy bien" sin evidencia ni inventes importes, categorías, fechas o datos personales. No digas "ingresos pendientes": la ausencia de ingresos registrados no significa que no haya movimientos ni que falte un cobro. Si solo hay gastos, comenta sobre esos gastos y aclara que no puedes comparar contra ingresos registrados; no pidas registrar ingresos ficticios ni concluyas que gasta demasiado. No saludes ni simules estar observando en tiempo real.`
     : `Da un único consejo educativo de máximo dos frases para la intención "${context.intent}". No saludes, no te presentes ni preguntes qué tema explicar: la consulta ya está resuelta por el servidor. Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${['explain', 'review'].includes(context.intent) ? 'El servidor ya muestra las fechas y el resumen real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
-  if (context.indicators) prompt += ' Prioridad: analiza lo que sí está registrado aunque falten categorías o ingresos. No uses clasificar, completar registros ni "panorama más claro" como consejo principal. Comenta la tendencia conocida y propone una acción prudente para controlar gastos. Si no hay datos para una tendencia, reconoce brevemente ese límite y da un consejo útil sin inventar conclusiones.'
+  if (context.indicators) prompt += ' Cada línea debe aportar algo distinto: 1) opinión sobre el gasto frente a los ingresos registrados, 2) acción concreta para el resto del mes, 3) hábito preventivo para el siguiente mes. Usa savingsMargin para distinguir margen amplio, ajustado o déficit, solo cuando hay ingresos registrados. Si solo hay gastos, recomienda un límite para futuras compras sin afirmar déficit. Si no hay historial, NO centres el consejo en esa ausencia: analiza el mes disponible. Evita frases vacías como "tus gastos son visibles", "revisa tus movimientos", "conoce tus hábitos" o "falta historial". No pidas clasificar ni completar registros. No repitas ideas entre líneas.'
+  if (context.indicators) prompt += context.indicators.records === 'present'
+    ? ' Hay movimientos suficientes para emitir un análisis parcial AHORA. Está prohibido pedir información, hacer preguntas al usuario o solicitar registrar ingresos, gastos, categorías, fechas o historial. No condiciones el análisis a completar datos ni conviertas los faltantes en el tema del mensaje. Trabaja exclusivamente con las señales disponibles; expresa conclusiones como relativas a lo registrado, no a toda su situación real.'
+    : ' No hay movimientos ni en el mes actual ni en el anterior. Solo en este caso puedes sugerir registrar el primer movimiento para obtener un análisis; no inventes una evaluación.'
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -217,6 +220,10 @@ export async function handleAjoRoute(request, response, url, { getUserId, readJs
         : comparison.currentTotal > comparison.previousTotal ? 'rising'
           : comparison.currentTotal < comparison.previousTotal ? 'falling' : 'stable',
       classification: result.review.unclassifiedCount ? 'pending' : 'complete',
+      savingsMargin: result.review.income <= 0 ? 'unknown-without-recorded-income'
+        : result.review.net < 0 ? 'deficit'
+          : result.review.net / result.review.income >= 0.2 ? 'at-least-one-fifth'
+            : result.review.net / result.review.income >= 0.1 ? 'between-one-tenth-and-one-fifth' : 'under-one-tenth',
     }
     let advice
     try {
@@ -224,12 +231,30 @@ export async function handleAjoRoute(request, response, url, { getUserId, readJs
     } catch (error) {
       return { status: 'error', messages: [], message: error.message }
     }
+    const money = (value) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value)
+    const facts = result.count ? [
+      `Llevas ${money(result.review.expenses)} en gastos registrados.`,
+      result.review.income > 0
+        ? `Ingresos menos gastos registrados: ${money(result.review.net)}; no es tu saldo disponible.`
+        : 'No comparo gastos contra ingresos porque no hay ingresos registrados.',
+      `Este resumen considera ${result.count} movimiento(s) del mes de referencia.`,
+    ] : []
+    const seen = new Set()
+    const messages = advice.status === 'ready' ? advice.message.split(/\n+/)
+      .map((text) => text.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter((text) => {
+        const key = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+        if (!key || seen.has(key)) return false
+        seen.add(key)
+        return true
+      }).slice(0, 3) : []
     return {
       status: advice.status, message: advice.status !== 'ready' ? advice.message : undefined,
-      messages: advice.status === 'ready' ? advice.message.split(/\n+/).map((text) => text.trim()).filter(Boolean).slice(0, 3)
-        .map((text) => previousMonth
-          ? `Aún no hay registros este mes. ${result.count ? 'Sobre el mes pasado' : 'Tampoco hay registros del mes pasado'}: ${text}`
-          : `Este mes: ${text}`) : [],
+      messages: messages.map((text, index) => {
+        const period = previousMonth
+          ? `Aún no hay registros este mes. ${result.count ? 'Sobre el mes pasado' : 'Tampoco hay registros del mes pasado'}:`
+          : 'Este mes:'
+        return `${period} ${facts[index] ? `${facts[index]} ` : ''}${text}`
+      }),
     }
     })
     sendJson(response, 200, responsePayload)

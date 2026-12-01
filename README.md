@@ -4,6 +4,10 @@
 
 ### Consejos guardados durante 30 minutos
 
+Cada consejo incluye contexto calculado localmente del mes (gastos, diferencia registrada o cantidad de movimientos). Los importes no se envían a Gemini: recibe señales generales de margen y gasto para proponer acciones distintas, incluso sin historial comparativo. Se eliminan líneas duplicadas y las versiones anteriores de consejos se renuevan una vez al actualizar este formato.
+
+Con movimientos disponibles, el prompt exige analizar lo registrado sin pedir información adicional ni condicionar el análisis a completar registros. Solo permite sugerir un primer registro cuando no hay movimientos en ninguno de los dos meses consultados. La tarjeta superior de calificación usa el mismo ancho del contenido financiero, sin el límite de 1180 px.
+
 Aplica una sola vez `server/migrations/022-ajo-advice-cache.sql` para guardar las respuestas de consejos por usuario en MySQL. Durante 30 minutos se reutiliza la respuesta, incluso tras recargar o registrar movimientos; al vencer se genera el nuevo análisis con los datos actuales dentro de Salud Financiera. Los mensajes siguen rotando cada 20 segundos sin llamar a Gemini. También se conserva temporalmente el aviso de fallo para evitar reintentos costosos. El bloqueo transaccional evita generaciones simultáneas para el mismo usuario; borrar información financiera elimina esta caché. Los consejos analizan lo disponible sin exigir clasificar o completar datos como condición para opinar, y reconocen los límites sin inventar cifras.
 
 ### Calificación mensual

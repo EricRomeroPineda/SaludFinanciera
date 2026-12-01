@@ -118,10 +118,11 @@ a { color: inherit; text-decoration: none; }
 }
 .user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
 .app-header.finance-header { width: calc(100% - 150px); }
-.ajo-rating-space { width: min(1180px, calc(100% - 36px)); margin: 20px auto; }
+.ajo-rating-space { width: calc(100% - 150px); margin: 20px auto; }
 .add-icon { display: inline-block; flex-shrink: 0; vertical-align: middle; margin-right: 5px; }
 @media (max-width: 650px) {
   .app-header.finance-header { width: calc(100% - 36px); }
+  .ajo-rating-space { width: calc(100% - 36px); }
 }
 .user-greeting { color: var(--muted); font-size: 13px; }
 .user-greeting strong { color: var(--ink); }

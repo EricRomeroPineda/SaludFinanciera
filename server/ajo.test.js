@@ -91,6 +91,75 @@ test('launcher advice shares only allowlisted indicators and requires explicit A
       })
     })
 
+test('advice replaces outdated cached advice, includes local amounts and removes duplicate Gemini lines', async (t) => {
+  const data = installAjoFixtures(t, pool)
+  data.adviceCache[7] = {
+    payload: JSON.stringify({ status: 'ready', messages: ['Tus gastos son visibles.'] }),
+    expiresAt: Date.now() + 1800000,
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 29, 12) })
+  const original = process.env.GEMINI_API_KEY
+  process.env.GEMINI_API_KEY = 'fictitious-test-key'
+  t.after(() => {
+    if (original === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = original
+  })
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    calls++
+    assert.match(options.body, /unknown-without-recorded-income/)
+    assert.match(options.body, /Está prohibido pedir información/)
+    assert.match(options.body, /No condiciones el análisis a completar datos/)
+    assert.doesNotMatch(options.body, /1901|1,901|BBVA|Comida/)
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '1. Pon un límite a tus próximas compras.\n2. Reserva un monto antes de comprar.\n3. Pon un límite a tus próximas compras.' }] } }],
+    }), { headers: { 'Content-Type': 'application/json' } })
+  })
+  const helpers = {
+    getUserId: async () => 7,
+    readJson: async () => ({ useGemini: true }),
+    sendJson: (_, status, result) => {
+      assert.equal(status, 200)
+      assert.equal(result.messages.length, 2)
+      assert.match(result.messages[0], /\$1,901\.99/)
+      assert.match(result.messages[1], /no hay ingresos registrados/)
+      assert.doesNotMatch(result.messages.join(' '), /gastos son visibles/)
+    },
+  }
+  const url = new URL('http://localhost/api/ajo/advice')
+  await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
+  await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
+  assert.equal(calls, 1)
+})
+
+test('advice permits suggesting a first record only when both reference months have no movements', async (t) => {
+  const data = installAjoFixtures(t, pool)
+  data.movements[7] = []
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 29, 12) })
+  const original = process.env.GEMINI_API_KEY
+  process.env.GEMINI_API_KEY = 'fictitious-test-key'
+  t.after(() => {
+    if (original === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = original
+  })
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    assert.match(options.body, /Solo en este caso puedes sugerir registrar el primer movimiento/)
+    assert.doesNotMatch(options.body, /Hay movimientos suficientes/)
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: 'Registra tu primer movimiento para comenzar.' }] } }],
+    }), { headers: { 'Content-Type': 'application/json' } })
+  })
+  await handleAjoRoute({ method: 'POST' }, {}, new URL('http://localhost/api/ajo/advice'), {
+    getUserId: async () => 7,
+    readJson: async () => ({ useGemini: true }),
+    sendJson: (_, status, result) => {
+      assert.equal(status, 200)
+      assert.equal(result.status, 'ready')
+      assert.match(result.messages[0], /Tampoco hay registros del mes pasado/)
+    },
+  })
+})
+
 test('Ajo data stays available when Gemini is unconfigured, out of quota, or offline; no financial fields leave Node', async (t) => {
   installAjoFixtures(t, pool)
   const originalKey = process.env.GEMINI_API_KEY

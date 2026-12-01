@@ -4,7 +4,8 @@ import { apiRequest } from '../../src/api.js'
 export class AjoRating extends LitElement {
   static properties = { rating: { state: true }, error: { state: true } }
   static styles = css`
-    :host { display: block; width: 100%; }
+    :host { display: block; width: 100%; min-width: 0; }
+    *, *::before, *::after { box-sizing: border-box; }
     section { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: 13px/1.5 system-ui; overflow-wrap: anywhere; }
     .rating-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
     img { width: 60px; height: 60px; object-fit: contain; flex: 0 0 auto; }

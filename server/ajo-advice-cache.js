@@ -12,12 +12,12 @@ export async function cachedAdvice(userId, generate) {
       'SELECT respuesta AS payload, vence_ms AS expiresAt FROM ajo_consejo_cache WHERE id_usuario = ? FOR UPDATE', [userId],
     )
     const cached = rows[0]
-    if (cached.payload && Number(cached.expiresAt) > Date.now()) {
-      const payload = typeof cached.payload === 'string' ? JSON.parse(cached.payload) : cached.payload
+    const saved = typeof cached.payload === 'string' ? JSON.parse(cached.payload) : cached.payload
+    if (saved?.version === 3 && Number(cached.expiresAt) > Date.now()) {
       await connection.commit()
-      return { ...payload, expiresAt: Number(cached.expiresAt), cached: true }
+      return { ...saved, expiresAt: Number(cached.expiresAt), cached: true }
     }
-    const payload = await generate()
+    const payload = { ...await generate(), version: 3 }
     const expiresAt = Date.now() + 30 * 60 * 1000
     await connection.execute(
       'UPDATE ajo_consejo_cache SET respuesta = ?, vence_ms = ? WHERE id_usuario = ?',
