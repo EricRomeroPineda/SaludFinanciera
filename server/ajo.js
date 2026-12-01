@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { getMonthlyRating } from './ajo-rating.js'
+import { cachedAdvice } from './ajo-advice-cache.js'
 import { pool } from './db.js'
 import { readImage } from './evidence.js'
 import { saveMovementInTransaction, classifyExpense } from '../saludFinanciera/server/movements.js'
@@ -103,9 +104,10 @@ async function geminiGuidance(context) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
     throw invalid('GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. Ajo respondió localmente.', 502)
   }
-  const prompt = context.indicators
+  let prompt = context.indicators
     ? `Escribe exactamente tres consejos breves en español, uno por línea, sin numeración, máximo 90 caracteres cada uno, para un asistente financiero llamado Ajo. Basate exclusivamente en estas señales generales: ${JSON.stringify(context.indicators)}. Son registros incompletos, no la situación financiera completa. Usa tono amable y prudente; no afirmes "vas muy bien" sin evidencia ni inventes importes, categorías, fechas o datos personales. No digas "ingresos pendientes": la ausencia de ingresos registrados no significa que no haya movimientos ni que falte un cobro. Si solo hay gastos, comenta sobre esos gastos y aclara que no puedes comparar contra ingresos registrados; no pidas registrar ingresos ficticios ni concluyas que gasta demasiado. No saludes ni simules estar observando en tiempo real.`
     : `Da un único consejo educativo de máximo dos frases para la intención "${context.intent}". No saludes, no te presentes ni preguntes qué tema explicar: la consulta ya está resuelta por el servidor. Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. ${['explain', 'review'].includes(context.intent) ? 'El servidor ya muestra las fechas y el resumen real: agrega un consejo general para revisar el gasto durante ese periodo, sin afirmar conocer sus resultados.' : ''} No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
+  if (context.indicators) prompt += ' Prioridad: analiza lo que sí está registrado aunque falten categorías o ingresos. No uses clasificar, completar registros ni "panorama más claro" como consejo principal. Comenta la tendencia conocida y propone una acción prudente para controlar gastos. Si no hay datos para una tendencia, reconoce brevemente ese límite y da un consejo útil sin inventar conclusiones.'
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -197,6 +199,7 @@ export async function handleAjoRoute(request, response, url, { getUserId, readJs
     if (!userId) return true
     const input = await readJson(request)
     if (input.useGemini !== true) throw invalid('Activa Usar IA para generar consejos con indicadores generales.')
+    const responsePayload = await cachedAdvice(userId, async () => {
     const now = new Date()
     const snapshot = await loadAjoSnapshot(userId, 'individual', now)
     let result = answerAjoFinance(snapshot, { message: 'Resumen de este mes' }, 'review', now)
@@ -219,16 +222,17 @@ export async function handleAjoRoute(request, response, url, { getUserId, readJs
     try {
       advice = await geminiGuidance({ indicators })
     } catch (error) {
-      sendJson(response, 200, { status: 'error', messages: [], message: error.message })
-      return true
+      return { status: 'error', messages: [], message: error.message }
     }
-    sendJson(response, 200, {
+    return {
       status: advice.status, message: advice.status !== 'ready' ? advice.message : undefined,
       messages: advice.status === 'ready' ? advice.message.split(/\n+/).map((text) => text.trim()).filter(Boolean).slice(0, 3)
         .map((text) => previousMonth
           ? `Aún no hay registros este mes. ${result.count ? 'Sobre el mes pasado' : 'Tampoco hay registros del mes pasado'}: ${text}`
           : `Este mes: ${text}`) : [],
+    }
     })
+    sendJson(response, 200, responsePayload)
     return true
   }
   if (route === 'GET /api/ajo/suggestion') {

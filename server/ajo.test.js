@@ -66,6 +66,11 @@ test('launcher advice shares only allowlisted indicators and requires explicit A
       assert.equal(calls, 0)
       await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
       assert.equal(calls, 1)
+      await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
+      assert.equal(calls, 1)
+      t.mock.timers.setTime(new Date(2026, 10, 29, 12, 30).getTime())
+      await handleAjoRoute({ method: 'POST' }, {}, url, helpers)
+      assert.equal(calls, 2)
       t.mock.timers.setTime(new Date(2026, 11, 1, 12).getTime())
       await handleAjoRoute({ method: 'POST' }, {}, url, {
         ...helpers, sendJson: (_response, status, result) => {
@@ -75,6 +80,7 @@ test('launcher advice shares only allowlisted indicators and requires explicit A
         },
       })
       t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 503 }))
+      t.mock.timers.setTime(new Date(2026, 11, 1, 12, 30).getTime())
       await handleAjoRoute({ method: 'POST' }, {}, url, {
         ...helpers, sendJson: (_response, status, result) => {
           assert.equal(status, 200)

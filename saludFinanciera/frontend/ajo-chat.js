@@ -249,6 +249,7 @@ export class AjoChat extends LitElement {
     this.adviceVersion = (this.adviceVersion || 0) + 1
     clearTimeout(this.adviceDebounce)
     clearInterval(this.adviceTimer)
+    clearTimeout(this.adviceRefreshTimer)
     this.adviceLoading = false
   }
 
@@ -268,7 +269,6 @@ export class AjoChat extends LitElement {
   scheduleAdvice() {
     if (!this.analysisEnabled || !this.sessionId || !this.useGemini) return
     this.stopAdvice()
-    this.launcherAdvice = []
     this.adviceDebounce = setTimeout(() => this.refreshLauncherAdvice(), 600)
   }
 
@@ -282,6 +282,9 @@ export class AjoChat extends LitElement {
         method: 'POST', body: JSON.stringify({ useGemini: true }),
       })
       if (version !== this.adviceVersion) return
+      clearTimeout(this.adviceRefreshTimer)
+      this.adviceRefreshTimer = setTimeout(() => this.refreshLauncherAdvice(),
+        Math.max(1000, (result.expiresAt || Date.now() + 1800000) - Date.now()))
       if (result.status !== 'ready' || !result.messages?.length) {
         throw new Error(result.message || 'No se pudieron generar consejos de IA.')
       }
@@ -930,7 +933,7 @@ export class AjoChat extends LitElement {
       <button class="launcher" type="button" aria-label="Abrir chat con Ajo" @click=${() => this.open()}>
         <img src=${mascot} alt="" /><span>${this.adviceLoading ? 'Ajo está preparando tus consejos…'
           : this.launcherAdvice?.[this.adviceIndex || 0] || '¿Hacemos cuentas?'}
-          ${this.launcherAdvice?.length ? html`<small>Consejo de IA · cambia cada 20 s</small>` : ''}
+          ${this.launcherAdvice?.length ? html`<small>Consejo de IA · rota cada 20 s · análisis cada 30 min</small>` : ''}
           ${this.adviceError ? html`<small>Consejos de IA no disponibles · abre el chat</small>` : ''}
         </span>
       </button>
@@ -942,7 +945,7 @@ export class AjoChat extends LitElement {
             <label class="ai-toggle"><input type="checkbox" aria-label="Usar IA" .checked=${this.useGemini} ?disabled=${this.busy}
               @change=${this.setAiMode} />Usar IA</label>
             <span class="ai-info"><button type="button" aria-label="Información sobre el uso de IA" aria-describedby="ajo-ai-info">i</button>
-              <span id="ajo-ai-info" class="ai-tooltip" role="tooltip">Con IA: Gemini genera consejos al cargar la página y cambiar tus registros. Solo recibe indicadores generales de gasto frente a ingresos, tendencia y clasificación pendiente; nunca importes, identificadores, categorías, fechas, mensajes o tickets. Rotan cada 20 s sin nuevas consultas. Sin IA: procesamiento local.</span>
+              <span id="ajo-ai-info" class="ai-tooltip" role="tooltip">Con IA: los consejos se guardan por 30 minutos y luego se actualizan en Salud Financiera. Solo se envían indicadores generales, nunca importes, identificadores, categorías, fechas, mensajes o tickets. Rotan cada 20 s sin nuevas consultas a Gemini. Sin IA: procesamiento local.</span>
             </span>
           </div>
           <button class="icon-button" type="button" aria-label="Borrar conversación" title="Borrar conversación"

@@ -31,10 +31,17 @@ export function installAjoFixtures(t, pool) {
     loans: { 7: [], 8: [] },
     subscriptions: { 7: [], 8: [] },
     updates: 0,
+    adviceCache: {},
     queries: [],
   }
   const execute = async (sql, params = []) => {
     data.queries.push({ sql, params })
+    if (sql.startsWith('INSERT INTO ajo_consejo_cache')) return [{ affectedRows: 1 }]
+    if (sql.includes('FROM ajo_consejo_cache')) return [[data.adviceCache[params[0]] || { payload: null, expiresAt: 0 }]]
+    if (sql.startsWith('UPDATE ajo_consejo_cache')) {
+      data.adviceCache[params[2]] = { payload: params[0], expiresAt: params[1] }
+      return [{ affectedRows: 1 }]
+    }
     if (sql.includes('FROM familia f')) return [data.family && [7, 8].includes(Number(params[0]))
       ? [{ id: 90, name: 'Familia ficticia', creatorId: 7 }] : []]
     if (sql.includes('FROM familia_integrante i INNER JOIN usuario')) return [[{ id: 7, name: 'A' }, { id: 8, name: 'B' }]]

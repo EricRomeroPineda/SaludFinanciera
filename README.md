@@ -2,6 +2,10 @@
 
 ## Asistente Ajo
 
+### Consejos guardados durante 30 minutos
+
+Aplica una sola vez `server/migrations/022-ajo-advice-cache.sql` para guardar las respuestas de consejos por usuario en MySQL. Durante 30 minutos se reutiliza la respuesta, incluso tras recargar o registrar movimientos; al vencer se genera el nuevo análisis con los datos actuales dentro de Salud Financiera. Los mensajes siguen rotando cada 20 segundos sin llamar a Gemini. También se conserva temporalmente el aviso de fallo para evitar reintentos costosos. El bloqueo transaccional evita generaciones simultáneas para el mismo usuario; borrar información financiera elimina esta caché. Los consejos analizan lo disponible sin exigir clasificar o completar datos como condición para opinar, y reconocen los límites sin inventar cifras.
+
 ### Calificación mensual
 
 El indicador se muestra en un bloque propio debajo del encabezado, con la imagen de Ajo y los ingresos y gastos guardados que sustentan la puntuación del mes, para evitar que quede recortado entre los controles de apariencia. Conserva la evaluación original, no los totales modificados después de evaluarla.
