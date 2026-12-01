@@ -32,9 +32,14 @@ export class AjoHabits extends LitElement {
     .notice { padding: 12px; background: var(--soft); border-radius: 8px; }
     .error { padding: 12px; color: var(--negative, var(--ink)); background: var(--negative-bg, var(--soft)); border: 1px solid var(--negative-line, var(--line)); border-radius: 8px; }
     [hidden] { display: none !important; }
-    [role="tablist"] { display: flex; gap: 8px; margin-bottom: 20px; }
-    [role="tab"] { flex: 1; }
-    [aria-selected="true"], .calendar [aria-pressed="true"] { border: 2px solid var(--green); background: var(--soft); font-weight: bold; }
+    [role="tablist"] { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+    [role="tab"] { flex: 0 0 auto; padding: 11px 14px 12px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; }
+    [role="tab"]:hover { color: var(--green); }
+    [role="tab"][aria-selected="true"] { border-bottom-color: var(--green); color: var(--green); }
+    .calendar [aria-pressed="true"] { border: 2px solid var(--green); background: var(--soft); font-weight: bold; }
+    @media (max-width: 650px) {
+      [role="tab"] { padding-inline: 10px; }
+    }
     .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .metrics div { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
     dd { margin: 8px 0 0; font-weight: bold; }
