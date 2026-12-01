@@ -1,0 +1,275 @@
+import { LitElement, html, css } from 'lit'
+import { apiRequest } from '../../src/api.js'
+import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-helpers.js'
+
+export class AjoMomentum extends LitElement {
+  static properties = {
+    tasks: { state: true }, timer: { state: true }, loading: { state: true },
+    busy: { state: true }, syncing: { state: true }, error: { state: true }, notice: { state: true },
+    title: { state: true }, editingId: { state: true }, selectedId: { state: true },
+    action: { state: true }, duration: { state: true }, sos: { state: true },
+    now: { state: true }, pendingCommand: { state: true },
+  }
+  static styles = css`
+    :host { display: block; color: var(--ink); }
+    * { box-sizing: border-box; }
+    header, section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 3vw, 28px); }
+    header { display: flex; align-items: center; gap: 18px; }
+    img { width: 84px; height: 84px; object-fit: contain; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
+    h2 { font-size: 19px; margin-top: 0; }
+    p { line-height: 1.6; }
+    .muted, small { color: var(--muted); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+    section, form, label { min-width: 0; }
+    label { display: grid; gap: 7px; margin: 14px 0; font-weight: 600; }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--page); }
+    textarea { min-height: 85px; resize: vertical; }
+    button { min-height: 44px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--ink); cursor: pointer; }
+    button.primary { background: var(--green); color: var(--on-accent, #fff); border-color: var(--green); font-weight: 700; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    ul { list-style: none; padding: 0; }
+    li { padding: 14px 0; border-top: 1px solid var(--line); }
+    .task-title { display: block; margin-bottom: 10px; overflow-wrap: anywhere; }
+    .done { text-decoration: line-through; color: var(--muted); }
+    .sos { padding: 14px; margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+    .sos button { text-align: left; width: 100%; margin-top: 8px; background: var(--surface); }
+    .time { font-size: clamp(44px, 8vw, 70px); font-variant-numeric: tabular-nums; margin: 10px 0; }
+    .error { padding: 12px; border: 1px solid var(--negative-line, var(--line)); background: var(--negative-bg, var(--soft)); color: var(--negative, var(--ink)); border-radius: 8px; }
+    .notice { padding: 12px; background: var(--soft); border-radius: 8px; }
+    .active-action { overflow-wrap: anywhere; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } header { align-items: flex-start; } img { width: 60px; height: 60px; } }
+    @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+  `
+
+  constructor() {
+    super()
+    this.tasks = []
+    this.timer = null
+    this.loading = true
+    this.busy = false
+    this.syncing = false
+    this.error = ''
+    this.notice = ''
+    this.title = ''
+    this.editingId = null
+    this.selectedId = ''
+    this.action = ''
+    this.duration = 300
+    this.sos = false
+    this.now = 0
+    this.pendingCommand = null
+    this.generation = 0
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+    this.load()
+    this.ticks = 0
+    this.ticker = setInterval(() => {
+      if (this.timer) this.now = this.timer.serverNow + Math.max(0, performance.now() - this.anchor)
+      this.ticks++
+      const expired = this.timer?.status === 'running' && remainingMs(this.timer, this.now) === 0
+      if ((expired || this.ticks % 15 === 0) && document.visibilityState !== 'hidden') this.load()
+    }, 1000)
+    this.onVisible = () => { if (document.visibilityState !== 'hidden') this.load() }
+    document.addEventListener('visibilitychange', this.onVisible)
+    window.addEventListener('focus', this.onVisible)
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.generation++
+    clearInterval(this.ticker)
+    document.removeEventListener('visibilitychange', this.onVisible)
+    window.removeEventListener('focus', this.onVisible)
+  }
+
+  get active() { return ['running', 'paused'].includes(this.timer?.status) }
+  get disabled() { return this.busy || this.loading || this.syncing }
+
+  async refresh() {
+    const generation = this.generation
+    const before = performance.now()
+    const data = await apiRequest('/api/momentum')
+    if (!this.isConnected || generation !== this.generation) return
+    this.tasks = data.tasks
+    this.timer = data.timer
+    this.anchor = (before + performance.now()) / 2
+    this.now = data.timer.serverNow + Math.max(0, performance.now() - this.anchor)
+    if (!this.tasks.some((task) => String(task.id) === this.selectedId && !task.completed)) {
+      this.selectTask(String(this.tasks.find((task) => !task.completed)?.id || ''))
+    }
+  }
+
+  async load() {
+    if (this.busy || this.syncing) return
+    this.syncing = true
+    try {
+      await this.refresh()
+    } catch (error) {
+      if (this.isConnected) this.error = error.message
+    } finally {
+      this.loading = false
+      this.syncing = false
+    }
+  }
+
+  selectTask(id) {
+    this.selectedId = id
+    this.action = this.tasks.find((task) => String(task.id) === id)?.title || ''
+    this.sos = false
+  }
+
+  async mutate(path, method, body, timerCommand = false) {
+    if (this.disabled) return
+    this.busy = true
+    this.error = ''
+    this.notice = ''
+    try {
+      await apiRequest(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+      if (!this.isConnected) return
+      if (timerCommand) this.pendingCommand = null
+      if (path.includes('/tasks') && body && 'title' in body) {
+        this.title = ''
+        this.editingId = null
+      }
+      this.notice = timerCommand ? 'Temporizador guardado.' : 'Tareas actualizadas.'
+    } catch (error) {
+      if (!this.isConnected) return
+      this.error = error.message
+      if (timerCommand) this.pendingCommand = error.status ? null : body
+    } finally {
+      try {
+        if (this.isConnected) await this.refresh()
+      } catch {
+        if (this.isConnected) this.error ||= 'No se pudo sincronizar. Reintenta actualizar antes de continuar.'
+      }
+      this.busy = false
+    }
+  }
+
+  saveTask(event) {
+    event.preventDefault()
+    if (this.active && Number(this.timer.taskId) === this.editingId) return
+    return this.mutate(`/api/momentum/tasks${this.editingId ? `/${this.editingId}` : ''}`,
+      this.editingId ? 'PATCH' : 'POST', { title: this.title })
+  }
+
+  deleteTask(task) {
+    if (!globalThis.confirm(`¿Eliminar la tarea «${task.title}»? Esta acción no se puede deshacer.`)) return
+    if (this.editingId === task.id) { this.editingId = null; this.title = '' }
+    return this.mutate(`/api/momentum/tasks/${task.id}`, 'DELETE')
+  }
+
+  sendTimer(command) {
+    if (this.disabled || !this.timer) return
+    const body = this.pendingCommand || {
+      command, commandId: newCommandId(), version: this.timer.version,
+      ...(command === 'start' ? { taskId: Number(this.selectedId), action: this.action, durationSeconds: this.duration } : {}),
+    }
+    return this.mutate('/api/momentum/timer', 'POST', body, true)
+  }
+
+  renderTimer() {
+    const pending = this.tasks.filter((task) => !task.completed)
+    if (this.active) return html`
+      <p class="active-action"><strong>${this.tasks.find((task) => task.id === this.timer.taskId)?.title || 'Tarea'}</strong></p>
+      <p class="active-action">${this.timer.action}</p>
+      <p class="time" role="timer" aria-label="Tiempo restante">${clockLabel(remainingMs(this.timer, this.now))}</p>
+      <p role="status">${this.timer.status === 'paused' ? 'En pausa' : 'En enfoque'}</p>
+      <div class="actions">
+        <button class="primary" ?disabled=${this.disabled || !!this.pendingCommand}
+          @click=${() => this.sendTimer(this.timer.status === 'paused' ? 'resume' : 'pause')}>
+          ${this.timer.status === 'paused' ? 'Reanudar' : 'Pausar'}</button>
+        <button ?disabled=${this.disabled || !!this.pendingCommand} @click=${() => this.sendTimer('finish')}>Finalizar enfoque</button>
+      </div>
+      <p class="muted">Puedes salir o recargar: el tiempo sigue en el servidor. Finalizar no completa la tarea automáticamente.</p>`
+    return html`
+      ${this.timer?.status === 'finished' ? html`<p class="notice" role="status">Enfoque finalizado. Puedes completar la tarea o dar otro paso.</p>` : ''}
+      ${pending.length ? html`<form @submit=${(event) => { event.preventDefault(); this.sendTimer('start') }}>
+        <label>Tarea para enfocar
+          <select .value=${this.selectedId} ?disabled=${this.disabled} @change=${(event) => this.selectTask(event.target.value)}>
+            ${pending.map((task) => html`<option value=${task.id} ?selected=${String(task.id) === this.selectedId}>${task.title}</option>`)}
+          </select>
+        </label>
+        <button type="button" aria-expanded=${this.sos ? 'true' : 'false'} ?disabled=${this.disabled}
+          @click=${() => { this.sos = !this.sos }}>Ajo SOS · Opcional</button>
+        ${this.sos ? html`<div class="sos">
+          <strong>Elige un primer paso y adáptalo</strong>
+          <p>Propuestas locales fijas, sin IA externa. No necesitas explicar cómo te sientes.</p>
+          ${microactions(this.tasks.find((task) => String(task.id) === this.selectedId)?.title || '').map((action) => html`
+            <button type="button" @click=${() => { this.action = action; this.sos = false }}>${action}</button>`)}
+          <button type="button" @click=${() => {
+            this.action = this.tasks.find((task) => String(task.id) === this.selectedId)?.title || ''
+            this.sos = false
+          }}>Saltar SOS y usar mi tarea</button>
+        </div>` : ''}
+        <label>Primer paso (editable, sin SOS si prefieres)
+          <textarea required maxlength="240" .value=${this.action} ?disabled=${this.disabled}
+            @input=${(event) => { this.action = event.target.value }}></textarea>
+        </label>
+        <label>Duración
+          <select .value=${String(this.duration)} ?disabled=${this.disabled} @change=${(event) => { this.duration = Number(event.target.value) }}>
+            ${[120, 300, 600, 1500].map((seconds) => html`<option value=${seconds} ?selected=${seconds === this.duration}>${seconds / 60} minutos</option>`)}
+          </select>
+        </label>
+        <button class="primary" type="submit" ?disabled=${this.disabled || !!this.pendingCommand || !this.action.trim()}>Iniciar enfoque</button>
+      </form>` : html`<p>Crea una tarea pendiente para dar tu primer paso.</p>`}`
+  }
+
+  render() {
+    return html`
+      <header>
+        <img src="/Ajolote financiero mexicano sonriente.png" alt="Ajo, tu compañero de enfoque" />
+        <div><h1>Ajo Momentum</h1><p>Un pendiente, un pequeño paso, a tu ritmo.</p><small>Modo local · Sin IA externa · Solo tú ves tus tareas</small></div>
+      </header>
+      ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
+      ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
+      ${this.pendingCommand ? html`<p class="notice">No se confirmó la respuesta del servidor.
+        <button ?disabled=${this.disabled} @click=${() => this.sendTimer()}>Reintentar comando pendiente</button></p>` : ''}
+      ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
+      <div class="layout" aria-busy=${this.disabled ? 'true' : 'false'}>
+        <section aria-labelledby="focus-heading">
+          <h2 id="focus-heading">Tu siguiente paso</h2>
+          ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
+          <p><button ?disabled=${this.disabled} @click=${this.load}>Actualizar desde el servidor</button></p>
+        </section>
+        <section aria-labelledby="tasks-heading">
+          <h2 id="tasks-heading">Mis tareas</h2>
+          <p class="muted">${this.tasks.filter((task) => !task.completed).length} pendientes · ${this.tasks.filter((task) => task.completed).length} completadas</p>
+          <form @submit=${this.saveTask}>
+            <label>${this.editingId ? 'Editar tarea' : 'Nueva tarea'}
+              <input required maxlength="200" .value=${this.title} ?disabled=${this.disabled}
+                @input=${(event) => { this.title = event.target.value }} />
+            </label>
+            <div class="actions"><button class=${!this.active && !this.tasks.some((task) => !task.completed) ? 'primary' : ''}
+              type="submit" ?disabled=${this.disabled || !this.title.trim()}>${this.editingId ? 'Guardar tarea' : 'Agregar tarea'}</button>
+              ${this.editingId ? html`<button type="button" @click=${() => { this.editingId = null; this.title = '' }}>Cancelar edición</button>` : ''}
+            </div>
+          </form>
+          ${!this.loading && !this.tasks.length ? html`<p>Aún no hay tareas. Agrega algo pequeño para comenzar.</p>` : ''}
+          <ul>${this.tasks.map((task) => {
+            const locked = this.active && Number(this.timer.taskId) === task.id
+            return html`<li>
+              <strong class=${task.completed ? 'task-title done' : 'task-title'}>${task.title}</strong>
+              <div class="actions">
+                <button ?disabled=${this.disabled || locked} aria-label=${`${task.completed ? 'Reabrir' : 'Completar'}: ${task.title}`}
+                  @click=${() => this.mutate(`/api/momentum/tasks/${task.id}`, 'PATCH', { completed: !task.completed })}>${task.completed ? 'Reabrir' : 'Completar'}</button>
+                <button ?disabled=${this.disabled || locked} aria-label=${`Editar: ${task.title}`} @click=${() => {
+                  this.editingId = task.id; this.title = task.title
+                  this.updateComplete.then(() => this.renderRoot.querySelector('input')?.focus())
+                }}>Editar</button>
+                <button ?disabled=${this.disabled || locked} aria-label=${`Eliminar: ${task.title}`} @click=${() => this.deleteTask(task)}>Eliminar</button>
+              </div>
+              ${locked ? html`<small>Finaliza el enfoque para modificar esta tarea.</small>` : ''}
+            </li>`
+          })}</ul>
+        </section>
+      </div>`
+  }
+}
+customElements.define('ajo-momentum', AjoMomentum)

@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-helpers.js'
+
+globalThis.customElements = { define() {} }
+const { AjoMomentum } = await import('./momentum.js')
+const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
+  : value?.strings ? value.strings.reduce((output, part, index) => output + part + flatten(value.values[index]), '')
+    : value == null || typeof value === 'function' ? '' : String(value)
+const idle = () => ({ status: 'idle', taskId: null, action: '', elapsedMs: 0,
+  durationSeconds: 300, startedAtMs: null, version: 0, serverNow: 1000000 })
+const tasks = () => [{ id: 1, title: 'Preparar informe', completed: false },
+  { id: 2, title: 'Leer notas', completed: true }]
+function component() {
+  const instance = new AjoMomentum()
+  Object.defineProperty(instance, 'isConnected', { value: true, configurable: true })
+  return instance
+}
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
+
+test('local SOS is deterministic, editable and skippable; clock never goes negative', () => {
+  assert.deepEqual(microactions('  Informe  '), microactions('Informe'))
+  assert.equal(microactions('Informe').length, 3)
+  assert.ok(microactions('x'.repeat(200)).every((action) => action.length <= 240))
+  const timer = { ...idle(), status: 'running', elapsedMs: 10000 }
+  assert.equal(remainingMs(timer, timer.serverNow + 5000), 285000)
+  assert.equal(remainingMs({ ...timer, status: 'paused' }, timer.serverNow + 5000), 290000)
+  assert.equal(remainingMs(timer, timer.serverNow + 999999), 0)
+  assert.equal(remainingMs(timer, timer.serverNow - 5000), 290000)
+  assert.equal(clockLabel(120000), '02:00')
+  assert.equal(clockLabel(1), '00:01')
+  assert.equal(clockLabel(-1000), '00:00')
+})
+
+test('command IDs work on both secure origins and plain HTTP LAN origins', () => {
+  assert.equal(newCommandId({ randomUUID: () => 'secure-id' }), 'secure-id')
+  const id = newCommandId({ getRandomValues: (bytes) => bytes.fill(0) })
+  assert.equal(id, '00000000-0000-4000-8000-000000000000')
+})
+
+test('reload reconstructs persisted timer and never requests financial Ajo', async (t) => {
+  const requests = []
+  const saved = { ...idle(), status: 'running', version: 1, taskId: 1, action: 'Abrir informe', elapsedMs: 25000 }
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    requests.push(path)
+    assert.equal(path, '/api/momentum')
+    return json({ tasks: tasks(), timer: saved })
+  })
+  const first = component()
+  await first.load()
+  const reload = component()
+  await reload.load()
+  assert.deepEqual(first.timer, reload.timer)
+  assert.equal(reload.selectedId, '1')
+  assert.equal(reload.active, true)
+  assert.ok(remainingMs(reload.timer, reload.now) <= 275000)
+  assert.deepEqual(requests, ['/api/momentum', '/api/momentum'])
+  const markup = flatten(reload.render())
+  assert.match(markup, /Modo local · Sin IA externa/)
+  assert.match(markup, /Pausar/)
+  assert.match(markup, /Finalizar enfoque/)
+  assert.doesNotMatch(markup, /<ajo-chat|Gemini|Usar IA/)
+  assert.equal((markup.match(/class="primary"/g) || []).length, 1)
+})
+
+test('SOS microaction text and duration can be edited before a versioned start', async (t) => {
+  const calls = []
+  const instance = component()
+  t.mock.method(globalThis, 'fetch', async (path, options = {}) => {
+    calls.push({ path, options })
+    if (path === '/api/momentum/timer') {
+      const body = JSON.parse(options.body)
+      assert.equal(body.action, 'Abrir solo la primera página')
+      assert.equal(body.durationSeconds, 120)
+      assert.equal(body.taskId, 1)
+      assert.equal(body.version, 0)
+      assert.match(body.commandId, /^[0-9a-f-]{36}$/)
+      return json({ timer: { ...idle(), status: 'running', version: 1 } })
+    }
+    return json({ tasks: tasks(), timer: idle() })
+  })
+  await instance.load()
+  instance.sos = true
+  const markup = flatten(instance.render())
+  assert.match(markup, /Saltar SOS y usar mi tarea/)
+  assert.match(markup, /Propuestas locales fijas/)
+  assert.match(markup, /Primer paso \(editable/)
+  instance.action = 'Abrir solo la primera página'
+  instance.duration = 120
+  await instance.sendTimer('start')
+  assert.equal(calls.filter(({ options }) => options.method === 'POST').length, 1)
+  assert.equal(instance.pendingCommand, null)
+  assert.equal(instance.busy, false)
+})
+
+test('lost command response retries exactly the same id and version after a server refresh', async (t) => {
+  const bodies = []
+  let version = 0
+  t.mock.method(globalThis, 'fetch', async (path, options = {}) => {
+    if (path === '/api/momentum/timer') {
+      bodies.push(JSON.parse(options.body))
+      version = 1
+      if (bodies.length === 1) throw new TypeError('Network response lost')
+      return json({ timer: { ...idle(), version, status: 'running' } })
+    }
+    return json({ tasks: tasks(), timer: { ...idle(), version, status: version ? 'running' : 'idle' } })
+  })
+  const instance = component()
+  await instance.load()
+  await instance.sendTimer('start')
+  assert.ok(instance.pendingCommand)
+  assert.equal(instance.timer.version, 1)
+  assert.match(flatten(instance.render()), /Reintentar comando pendiente/)
+  await instance.sendTimer()
+  assert.deepEqual(bodies[0], bodies[1])
+  assert.equal(bodies[1].version, 0)
+  assert.equal(instance.pendingCommand, null)
+})
+
+test('stale tab conflict refreshes server version and does not retry blindly', async (t) => {
+  let posts = 0
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    if (path === '/api/momentum/timer') {
+      posts++
+      return json({ error: 'Cambió en otra pestaña.' }, 409)
+    }
+    return json({ tasks: tasks(), timer: { ...idle(), version: posts ? 2 : 0, status: posts ? 'paused' : 'idle' } })
+  })
+  const instance = component()
+  await instance.load()
+  await instance.sendTimer('start')
+  assert.equal(instance.timer.version, 2)
+  assert.equal(instance.pendingCommand, null)
+  assert.equal(posts, 1)
+  assert.match(instance.error, /otra pestaña/)
+})
+
+test('deleting requires confirmation; mutations use shared authenticated API and preserve unrelated drafts', async (t) => {
+  const calls = []
+  let confirm = false
+  const originalConfirm = globalThis.confirm
+  globalThis.confirm = () => confirm
+  t.after(() => {
+    if (originalConfirm) globalThis.confirm = originalConfirm
+    else delete globalThis.confirm
+  })
+  t.mock.method(globalThis, 'fetch', async (path, options = {}) => {
+    calls.push({ path, options })
+    assert.equal(options.credentials, 'same-origin')
+    return json(path === '/api/momentum' ? { tasks: tasks(), timer: idle() } : { ok: true })
+  })
+  const instance = component()
+  await instance.load()
+  assert.equal(await instance.deleteTask(tasks()[0]), undefined)
+  assert.equal(calls.length, 1)
+  confirm = true
+  await instance.deleteTask(tasks()[0])
+  assert.equal(calls[1].options.method, 'DELETE')
+  assert.equal(calls[1].path, '/api/momentum/tasks/1')
+  instance.title = 'Borrador sin terminar'
+  await instance.mutate('/api/momentum/tasks/2', 'PATCH', { completed: false })
+  assert.equal(instance.title, 'Borrador sin terminar')
+  assert.equal(instance.disabled, false)
+})
+
+test('refresh cannot overwrite a disconnected component and polling preserves editable microactions', async (t) => {
+  let resolve
+  t.mock.method(globalThis, 'fetch', () => new Promise((done) => { resolve = done }))
+  const instance = component()
+  const request = instance.load()
+  Object.defineProperty(instance, 'isConnected', { value: false })
+  resolve(json({ tasks: tasks(), timer: idle() }))
+  await request
+  assert.equal(instance.timer, null)
+
+  t.mock.method(globalThis, 'fetch', async () => json({ tasks: tasks(), timer: idle() }))
+  const connected = component()
+  await connected.load()
+  connected.action = 'Mi microacción editada'
+  await connected.load()
+  assert.equal(connected.action, 'Mi microacción editada')
+})
+
+test('orchestrator enters Momentum before preview, without mounting financial launcher or rating', async () => {
+  const source = await readFile(new URL('../../src/inicio/inicio.js', import.meta.url), 'utf8')
+  const branch = source.slice(source.indexOf("if (this.activeSection === 'procrastination')"), source.indexOf('const previewSection ='))
+  assert.match(branch, /<ajo-momentum>/)
+  assert.match(branch, /Menú principal/)
+  assert.match(branch, /keyed\(this.user.id/)
+  assert.doesNotMatch(branch, /<ajo-chat|<ajo-rating|<section-preview/)
+  const metadata = (await import('./section.js')).default
+  assert.equal(metadata.available, true)
+  assert.equal(metadata.id, 'procrastination')
+})

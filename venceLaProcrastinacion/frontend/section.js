@@ -1,5 +1,5 @@
 export default {
-  id: 'procrastination', name: 'Vence la procrastinación', icon: 'focus',
+  id: 'procrastination', name: 'Ajo Momentum', icon: 'focus', available: true,
   description: 'Da el primer paso y avanza en tus pendientes a tu ritmo.',
   features: [
     ['Pequeños pasos', 'Divide tus pendientes en acciones concretas y manejables.'],

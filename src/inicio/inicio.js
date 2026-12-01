@@ -23,6 +23,7 @@ import './account-removal.js'
 import { upcomingSections } from '../sections/sections.js'
 import { sectionIcon } from '../sections/icons.js'
 import '../sections/section-preview.js'
+import '../../venceLaProcrastinacion/frontend/momentum.js'
 
 class Inicio extends LitElement {
   static styles = [unsafeCSS(appearanceStyles), unsafeCSS(styles), unsafeCSS(responsiveStyles)]
@@ -357,6 +358,10 @@ class Inicio extends LitElement {
     }
 
     if (!this.user) return this.renderAuth()
+    if (this.activeSection === 'procrastination') return html`${this.renderHeader()}<main class="dashboard">
+      <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
+      ${keyed(this.user.id, html`<ajo-momentum></ajo-momentum>`)}
+    </main>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
@@ -499,11 +504,11 @@ class Inicio extends LitElement {
           </article>
           ${upcomingSections.map((section) => html`<article class="section-menu-card upcoming-section">
             <span class="section-menu-icon">${sectionIcon(section.icon)}</span>
-            <span class="section-status pending">En proceso</span>
+            <span class=${`section-status ${section.available ? 'active' : 'pending'}`}>${section.available ? 'Activo' : 'En proceso'}</span>
             <strong>${section.name}</strong>
             <span>${section.description}</span>
-            <button class="section-menu-link section-menu-enter" type="button" aria-label=${`Ver vista previa de ${section.name}`}
-              @click=${() => { this.activeSection = section.id }}>Ver vista previa →</button>
+            <button class="section-menu-link section-menu-enter" type="button" aria-label=${`${section.available ? 'Entrar a' : 'Ver vista previa de'} ${section.name}`}
+              @click=${() => { this.activeSection = section.id }}>${section.available ? 'Entrar →' : 'Ver vista previa →'}</button>
           </article>`)}
         </nav>
           ${this.user.role === 'admin' ? html`<aside class="admin-menu" aria-label="Administración">

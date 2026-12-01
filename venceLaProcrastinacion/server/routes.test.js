@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { pool } from '../../server/db.js'
+import { handleMomentumRoute } from './routes.js'
+import { expireTimer, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
+
+const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
+const initialState = () => ({ taskId: null, status: 'idle', action: '', durationSeconds: 300,
+  elapsedMs: 0, startedAtMs: null, version: 0, lastCommand: null, fingerprint: null })
+const command = (name, version, id = 1, extra = {}) => ({ command: name, version, commandId: uuid(id),
+  ...(name === 'start' ? { taskId: 1, action: 'Abrir documento', durationSeconds: 120 } : {}), ...extra })
+
+// In-memory SQL contract double: transactions queue on the same per-user row and undo on rollback.
+// It deliberately rejects unknown SQL and assertions verify every task operation's owner predicate.
+function database(t) {
+  const states = new Map()
+  const tasks = new Map([[1, { id: 1, userId: 7, title: 'Documento', completed: 0 }],
+    [2, { id: 2, userId: 8, title: 'Privada de otra cuenta', completed: 0 }]])
+  const locks = new Map()
+  let now = 1000000
+  let nextId = 3
+  let releases = 0
+  let rollbacks = 0
+  let failNextSave = false
+  t.mock.method(pool, 'getConnection', async () => {
+    let userId, unlock, previousState, previousTasks
+    const releaseLock = () => { unlock?.(); unlock = null }
+    return {
+      async beginTransaction() {},
+      async commit() { releaseLock() },
+      async rollback() {
+        rollbacks++
+        if (userId) {
+          if (previousState) states.set(userId, previousState)
+          else states.delete(userId)
+          for (const [id, task] of tasks) if (task.userId === userId) tasks.delete(id)
+          for (const [id, task] of previousTasks) tasks.set(id, task)
+        }
+        releaseLock()
+      },
+      release() { releases++; releaseLock() },
+      async execute(sql, params = []) {
+        const query = sql.replace(/\s+/g, ' ').trim()
+        if (query.startsWith('INSERT INTO momentum_estado')) {
+          userId = params[0]
+          const previousLock = locks.get(userId) || Promise.resolve()
+          locks.set(userId, new Promise((resolve) => { unlock = resolve }))
+          await previousLock
+          previousState = states.has(userId) ? structuredClone(states.get(userId)) : null
+          previousTasks = structuredClone([...tasks].filter(([, task]) => task.userId === userId))
+          if (!states.has(userId)) states.set(userId, initialState())
+          return [{ affectedRows: 1 }]
+        }
+        if (query.includes('FROM momentum_estado')) {
+          assert.match(query, /WHERE id_usuario = \? FOR UPDATE$/)
+          assert.deepEqual(params, [userId])
+          return [[structuredClone(states.get(userId))]]
+        }
+        if (query.startsWith('SELECT FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))')) return [[{ nowMs: now }]]
+        if (query.startsWith('UPDATE momentum_estado')) {
+          if (failNextSave) { failNextSave = false; throw new Error('Synthetic write failure') }
+          assert.equal(params[9], userId)
+          const [taskId, status, action, durationSeconds, elapsedMs, startedAtMs, version, lastCommand, fingerprint] = params
+          states.set(userId, { taskId, status, action, durationSeconds, elapsedMs, startedAtMs, version, lastCommand, fingerprint })
+          return [{ affectedRows: 1 }]
+        }
+        if (query.startsWith('SELECT id, titulo AS title')) {
+          assert.match(query, /WHERE id_usuario = \?/)
+          assert.deepEqual(params, [userId])
+          return [[...tasks.values()].filter((task) => task.userId === userId)
+            .map(({ userId: _, ...task }) => ({ ...task, createdAt: '2026-12-01T10:00:00Z' }))]
+        }
+        if (query.startsWith('SELECT id') && query.includes('FROM momentum_tarea')) {
+          assert.match(query, /WHERE id = \? AND id_usuario = \?$/)
+          assert.equal(params[1], userId)
+          const task = tasks.get(params[0])
+          return [task?.userId === userId ? [{ id: task.id, completada: task.completed }] : []]
+        }
+        if (query.startsWith('INSERT INTO momentum_tarea')) {
+          assert.equal(params[0], userId)
+          const id = nextId++
+          tasks.set(id, { id, userId, title: params[1], completed: 0 })
+          return [{ insertId: id }]
+        }
+        if (query.startsWith('DELETE FROM momentum_tarea')) {
+          assert.match(query, /WHERE id = \? AND id_usuario = \?$/)
+          assert.equal(params[1], userId)
+          assert.equal(tasks.get(params[0])?.userId, userId)
+          tasks.delete(params[0])
+          return [{ affectedRows: 1 }]
+        }
+        if (query.startsWith('UPDATE momentum_tarea')) {
+          assert.match(query, /WHERE id = \? AND id_usuario = \?$/)
+          assert.equal(params[2], userId)
+          const task = tasks.get(params[1])
+          assert.equal(task?.userId, userId)
+          if (query.includes('SET titulo')) task.title = params[0]
+          else task.completed = params[0]
+          return [{ affectedRows: 1 }]
+        }
+        assert.fail(`Unexpected SQL: ${query}`)
+      },
+    }
+  })
+  return {
+    states, tasks, advance: (ms) => { now += ms }, failSave: () => { failNextSave = true },
+    get releases() { return releases }, get rollbacks() { return rollbacks },
+  }
+}
+
+async function route(path = '', method = 'GET', body, userId = 7) {
+  let result
+  const handled = await handleMomentumRoute({ method }, {}, new URL(`/api/momentum${path}`, 'http://localhost'), {
+    getUserId: async () => userId,
+    readJson: async () => body,
+    sendJson: (_, status, payload) => { result = { status, ...payload } },
+  })
+  assert.equal(handled, true)
+  return result
+}
+
+const rejects = (operation, statusCode) => assert.rejects(operation, (error) => error.statusCode === statusCode)
+
+test('namespace ignores unrelated routes and authenticates before reading a body or touching SQL', async (t) => {
+  t.mock.method(pool, 'getConnection', () => assert.fail('No SQL before authentication'))
+  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST']]) {
+    assert.equal(await handleMomentumRoute({ method }, {}, new URL(`/api/momentum${path}`, 'http://localhost'), {
+      getUserId: async () => null,
+      readJson: () => assert.fail('No body before authentication'),
+      sendJson() {},
+    }), true)
+  }
+  assert.equal(await handleMomentumRoute({}, {}, new URL('http://localhost/api/momentum-other'), {
+    getUserId: () => assert.fail('Not our route'),
+  }), false)
+})
+
+test('real HTTP orchestrator protects every Momentum endpoint with the existing session and no SQL', async (t) => {
+  t.mock.method(pool, 'getConnection', () => assert.fail('No SQL without a session'))
+  t.mock.method(pool, 'execute', () => assert.fail('No SQL without a session'))
+  const { server } = await import('../../server/index.js')
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const base = `http://127.0.0.1:${server.address().port}/api/momentum`
+  for (const [path, method] of [['', 'GET'], ['/tasks', 'POST'], ['/tasks/1', 'PATCH'], ['/tasks/1', 'DELETE'], ['/timer', 'POST']]) {
+    const response = await fetch(`${base}${path}`, { method })
+    assert.equal(response.status, 401)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await response.json(), { error: 'Inicia sesión para continuar.' })
+  }
+})
+
+test('tasks CRUD remains private, validates input and persists across route calls', async (t) => {
+  const db = database(t)
+  assert.deepEqual((await route()).tasks.map((task) => task.id), [1])
+  const { task } = await route('/tasks', 'POST', { title: '  Preparar una página  ', userId: 8 })
+  assert.equal(task.title, 'Preparar una página')
+  assert.equal(db.tasks.get(task.id).userId, 7)
+  await route(`/tasks/${task.id}`, 'PATCH', { title: 'Página breve', completed: true })
+  assert.equal((await route()).tasks.find((item) => item.id === task.id).completed, true)
+  await route(`/tasks/${task.id}`, 'PATCH', { completed: false })
+  assert.equal(db.tasks.get(task.id).title, 'Página breve')
+  await route(`/tasks/${task.id}`, 'DELETE')
+  assert.equal(db.tasks.has(task.id), false)
+  for (const [method, body] of [['PATCH', { completed: true }], ['DELETE'], ['PATCH', { title: 'Intrusión' }]]) {
+    await rejects(() => route('/tasks/2', method, body), 404)
+  }
+  await rejects(() => route('/timer', 'POST', command('start', 0, 1, { taskId: 2 })), 404)
+  assert.equal(db.tasks.get(2).title, 'Privada de otra cuenta')
+  assert.deepEqual((await route('', 'GET', undefined, 8)).tasks.map((item) => item.id), [2])
+  assert.equal(db.states.get(8).status, 'idle')
+  for (const title of ['', ' ', 'x'.repeat(201), 1]) await rejects(() => route('/tasks', 'POST', { title }), 400)
+  for (const body of [{}, { completed: 'true' }, { title: '' }]) await rejects(() => route('/tasks/1', 'PATCH', body), 400)
+  await rejects(() => route('/tasks/4294967296', 'DELETE'), 400)
+  await rejects(() => route('/not-found'), 404)
+  await rejects(() => route('/timer', 'DELETE'), 404)
+})
+
+test('timer persists running, pause, reload, resume and finish using server timestamps', async (t) => {
+  const db = database(t)
+  const started = (await route('/timer', 'POST', command('start', 0))).timer
+  assert.equal(started.status, 'running')
+  assert.equal(started.startedAtMs, 1000000)
+  db.advance(10000)
+  assert.equal((await route()).timer.elapsedMs, 10000)
+  const paused = (await route('/timer', 'POST', command('pause', 1, 2))).timer
+  assert.equal(paused.status, 'paused')
+  assert.equal(paused.startedAtMs, null)
+  db.advance(40000)
+  assert.equal((await route()).timer.elapsedMs, 10000)
+  const resumed = (await route('/timer', 'POST', command('resume', 2, 3))).timer
+  assert.equal(resumed.startedAtMs, 1050000)
+  db.advance(5000)
+  const finished = (await route('/timer', 'POST', command('finish', 3, 4))).timer
+  assert.equal(finished.status, 'finished')
+  assert.equal(finished.elapsedMs, 15000)
+  assert.equal(finished.version, 4)
+  db.advance(100000)
+  assert.equal((await route()).timer.elapsedMs, 15000)
+  assert.equal(db.tasks.get(1).completed, 0)
+  assert.equal(db.releases, 7)
+})
+
+test('time limit is normalized and saved on reload, no client clock or background worker needed', async (t) => {
+  const db = database(t)
+  await route('/timer', 'POST', command('start', 0))
+  db.advance(999999)
+  const snapshot = (await route()).timer
+  assert.equal(snapshot.status, 'finished')
+  assert.equal(snapshot.elapsedMs, 120000)
+  assert.equal(snapshot.version, 2)
+  assert.equal(db.states.get(7).startedAtMs, null)
+  assert.deepEqual((await route()).timer, snapshot)
+  await route('/timer', 'POST', command('start', 2, 2))
+  assert.equal(db.states.get(7).status, 'running')
+})
+
+test('same command retries are idempotent and changed payload / stale versions cannot apply', async (t) => {
+  const db = database(t)
+  const start = command('start', 0)
+  await route('/timer', 'POST', start)
+  db.advance(9000)
+  const retry = (await route('/timer', 'POST', start)).timer
+  assert.equal(retry.version, 1)
+  assert.equal(retry.elapsedMs, 9000)
+  await rejects(() => route('/timer', 'POST', { ...start, action: 'Otro texto' }), 409)
+  const pause = command('pause', 1, 2)
+  await route('/timer', 'POST', pause)
+  const again = (await route('/timer', 'POST', pause)).timer
+  assert.equal(again.version, 2)
+  await rejects(() => route('/timer', 'POST', start), 409)
+  await rejects(() => route('/timer', 'POST', command('resume', 1, 3)), 409)
+  assert.equal(db.states.get(7).status, 'paused')
+})
+
+test('parallel commands serialize by user: one start wins, repeated identical pause applies once', async (t) => {
+  const db = database(t)
+  const attempts = await Promise.allSettled([
+    route('/timer', 'POST', command('start', 0, 1)),
+    route('/timer', 'POST', command('start', 0, 2)),
+  ])
+  assert.equal(attempts.filter((result) => result.status === 'fulfilled').length, 1)
+  assert.equal(attempts.find((result) => result.status === 'rejected').reason.statusCode, 409)
+  db.advance(3000)
+  const pause = command('pause', 1, 3)
+  const retries = await Promise.all([route('/timer', 'POST', pause), route('/timer', 'POST', pause)])
+  assert.deepEqual(retries[0].timer, retries[1].timer)
+  assert.equal(retries[0].timer.version, 2)
+  assert.equal(db.states.get(7).elapsedMs, 3000)
+  assert.equal(db.rollbacks, 1)
+})
+
+test('parallel users have independent sessions and every active task is locked against mutations', async (t) => {
+  const db = database(t)
+  await Promise.all([route('/timer', 'POST', command('start', 0)),
+    route('/timer', 'POST', command('start', 0, 1, { taskId: 2 }), 8)])
+  for (const [method, body] of [['PATCH', { completed: true }], ['PATCH', { title: 'Cambiar' }], ['DELETE']]) {
+    await rejects(() => route('/tasks/1', method, body), 409)
+  }
+  await route('/timer', 'POST', command('pause', 1, 2))
+  await rejects(() => route('/tasks/1', 'DELETE'), 409)
+  await route('/timer', 'POST', command('finish', 2, 3))
+  await route('/tasks/1', 'PATCH', { completed: true })
+  await rejects(() => route('/timer', 'POST', command('start', 3, 4)), 409)
+  await route('/tasks/1', 'DELETE')
+  assert.equal(db.states.get(7).status, 'idle')
+  assert.equal(db.states.get(7).taskId, null)
+  assert.equal(db.states.get(7).action, '')
+  assert.equal(db.states.get(8).status, 'running')
+})
+
+test('task deletion and start share the user lock, so concurrent requests cannot leave an orphan timer', async (t) => {
+  const db = database(t)
+  const startFirst = await Promise.allSettled([
+    route('/timer', 'POST', command('start', 0)),
+    route('/tasks/1', 'DELETE'),
+  ])
+  assert.equal(startFirst.filter((result) => result.status === 'fulfilled').length, 1)
+  if (startFirst[0].status === 'fulfilled') {
+    assert.equal(startFirst[1].reason.statusCode, 409)
+    assert.equal(db.tasks.has(1), true)
+    await route('/timer', 'POST', command('finish', 1, 2))
+    await route('/tasks/1', 'DELETE')
+  } else {
+    assert.equal(startFirst[0].reason.statusCode, 404)
+    assert.equal(db.tasks.has(1), false)
+  }
+  assert.equal(db.states.get(7).status, 'idle')
+  const version = db.states.get(7).version
+  const { task } = await route('/tasks', 'POST', { title: 'Otro pendiente' })
+  const deleteFirst = await Promise.allSettled([
+    route(`/tasks/${task.id}`, 'DELETE'),
+    route('/timer', 'POST', command('start', version, 3, { taskId: task.id })),
+  ])
+  assert.equal(deleteFirst[0].status, 'fulfilled')
+  assert.equal(deleteFirst[1].reason.statusCode, 404)
+  assert.equal(db.states.get(7).status, 'idle')
+  assert.equal(db.states.get(7).taskId, null)
+})
+
+test('failed save rolls back and releases the connection; identical command can safely retry', async (t) => {
+  const db = database(t)
+  await route()
+  db.failSave()
+  await assert.rejects(() => route('/timer', 'POST', command('start', 0)), /Synthetic write failure/)
+  assert.equal(db.states.get(7).version, 0)
+  assert.equal(db.states.get(7).status, 'idle')
+  await route('/timer', 'POST', command('start', 0))
+  assert.equal(db.states.get(7).version, 1)
+  assert.equal(db.rollbacks, 1)
+  assert.equal(db.releases, 3)
+})
+
+test('invalid timer inputs and impossible transitions fail deterministically', () => {
+  for (const changes of [{ command: 'delete' }, { version: -1 }, { version: '0' }, { commandId: 'bad' },
+    { durationSeconds: 0 }, { durationSeconds: 3601 }, { durationSeconds: 60.5 }, { taskId: -1 }, { action: ' ' }]) {
+    assert.throws(() => validateCommand({ ...command('start', 0), ...changes }), { statusCode: 400 })
+  }
+  for (const name of ['pause', 'resume', 'finish']) {
+    assert.throws(() => transitionTimer(initialState(), command(name, 0), 1000), { statusCode: 409 })
+  }
+  const row = initialState()
+  transitionTimer(row, command('start', 0), 1000)
+  assert.throws(() => transitionTimer(row, command('start', 1, 2), 2000), { statusCode: 409 })
+  assert.throws(() => transitionTimer(row, command('resume', 1, 2), 2000), { statusCode: 409 })
+  assert.equal(timerSnapshot(row, 0).elapsedMs, 0)
+  assert.equal(expireTimer(row, 2000), false)
+  assert.equal(expireTimer(row, 121000), true)
+  assert.equal(expireTimer(row, 999999), false)
+})
