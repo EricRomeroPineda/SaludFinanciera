@@ -51,7 +51,7 @@ export async function getDashboardData(userId) {
   const categories = await getCategoriesForUser(userId)
 
   const [movements] = await pool.execute(
-    `SELECT m.id, m.monto AS amount, ${movementSharingFields},
+    `SELECT m.id, m.monto AS amount, m.descripcion AS description, ${movementSharingFields},
             EXISTS(SELECT 1 FROM movimiento_evidencia AS e WHERE e.id_movimiento = m.id) AS hasEvidence,
             DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
             m.id_categoria AS categoryId, m.id_plan_futuro AS planId,

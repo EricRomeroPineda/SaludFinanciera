@@ -149,14 +149,14 @@ class FinancialCalendar extends LitElement {
             : items.length ? html`
               <div class="monthly-table-scroll" tabindex="0" role="region" aria-label="Registro general de movimientos">
                 <table>
-                  <thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Plan</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th><th>Acciones</th></tr></thead>
+                  <thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Plan</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th><th>Acciones</th></tr></thead>
                   <tbody>${items.map((item) => html`
                     <tr>
                       <td><button class="calendar-action" type="button" aria-label=${`Ver movimientos del ${item.date}`}
                         @click=${() => this.showMovementDate(item.date)}>${item.date}</button></td>
                       <td>${movementLabel(item)}</td>
                       <td>${movementOrigin(item)}</td><td>${movementDestination(item)}</td>
-                      <td>${item.category || 'Sin categoría'}</td><td>${item.planName || '—'}</td>
+                      <td>${item.category || 'Sin categoría'}</td><td>${item.description || '—'}</td><td>${item.planName || '—'}</td>
                       <td>${item.subscriptionName || '—'}</td><td>${this.formatMoney(item.amount)}</td>
                       <td><movement-evidence .movementId=${item.id} .hasEvidence=${Boolean(item.hasEvidence)}
                         .readOnly=${this.familyView || item.canEdit === false}></movement-evidence></td>
@@ -276,6 +276,7 @@ class FinancialCalendar extends LitElement {
                         <span class="movement-sign ${income ? 'income' : transfer ? '' : 'expense'}">${income ? '+' : transfer ? '↔' : '−'}</span>
                         <span class="movement-text">
                           <strong>${movement.loanId || movement.archivedFamily ? movementLabel(movement) : movement.planName || movement.category || movement.subscriptionName || 'Movimiento'}</strong>
+                          ${movement.description ? html`<small>${movement.description}</small>` : ''}
                           <small>${transfer
                             ? `${movementOrigin(movement)} → ${movementDestination(movement)}`
                             : movement.originAccount || movement.destinationAccount || movement.planName || 'Sin cuenta relacionada'}</small>

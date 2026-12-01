@@ -70,6 +70,8 @@ class SaludFinanciera extends LitElement {
     selectedPlan: { state: true },
     pendingDeletePlan: { state: true },
     movementOperation: { state: true },
+    movementOriginAccountId: { state: true },
+    movementDestinationAccountId: { state: true },
     movementCategoryId: { state: true },
     movementBudgetAmount: { state: true },
     movementMode: { state: true },
@@ -404,6 +406,7 @@ class SaludFinanciera extends LitElement {
   }
 
   startPlanMovement(plan) {
+    this.resetMovementAccounts()
     this.pendingEvidenceMovementId = null
     this.error = ''
     this.editingMovement = null
@@ -418,6 +421,7 @@ class SaludFinanciera extends LitElement {
 
   startSubscriptionMovement(subscription) {
     if (this.familyView || this.submitting) return
+    this.resetMovementAccounts()
     this.pendingEvidenceMovementId = null
     this.error = ''
     this.editingMovement = null
@@ -436,6 +440,7 @@ class SaludFinanciera extends LitElement {
   }
 
   startLoanPayment(loan) {
+    this.resetMovementAccounts()
     this.pendingEvidenceMovementId = null
     this.error = ''
     this.editingMovement = null
@@ -480,6 +485,7 @@ class SaludFinanciera extends LitElement {
       operation,
       date: formData.get('date'),
       amount: formData.get('amount'),
+      description: String(formData.get('description') || '').trim(),
       originAccountId: operation === 'income' ? null : formData.get('originAccountId') || null,
       destinationAccountId: operation === 'expense' ? null : formData.get('destinationAccountId') || null,
       categoryId: mode === 'normal' && operation !== 'transfer' ? formData.get('categoryId') || null : null,
@@ -541,6 +547,7 @@ class SaludFinanciera extends LitElement {
   }
 
   startMovementEdit(movement) {
+    this.resetMovementAccounts()
     this.movementCategoryId = undefined
     this.movementBudgetAmount = undefined
     this.movementAmountError = ''
@@ -681,6 +688,7 @@ class SaludFinanciera extends LitElement {
   }
 
   startCardPayment(card) {
+    this.resetMovementAccounts()
     this.pendingEvidenceMovementId = null
     this.movementLoanId = null
     this.movementMode = 'normal'
@@ -693,6 +701,11 @@ class SaludFinanciera extends LitElement {
     }
     this.showMovementForm = true
     this.activeTab = 'movements'
+  }
+
+  startCardExpense(card) {
+    this.openCalendarMovement({ date: localDateInput() })
+    this.movementOriginAccountId = card.id
   }
 
   startCardCreation() {
@@ -1158,6 +1171,7 @@ class SaludFinanciera extends LitElement {
                     </div>
                   ` : ''}
                   <div class="card-actions" ?hidden=${this.familyView}>
+                    <button class="text-button" type="button" @click=${() => this.startCardExpense(card)}>Registrar gasto</button>
                     ${isCreditAccount(card.type) ? html`<button class="text-button" type="button" @click=${() => this.startCardPayment(card)}>Registrar pago</button>` : ''}
                     ${isCreditAccount(card.type) && cardPaymentStatus(card, this.today) ? html`
                       <button class="text-button" type="button" ?disabled=${this.submitting}
@@ -1354,6 +1368,7 @@ class SaludFinanciera extends LitElement {
   }
 
   openCalendarMovement({ date, event = null }) {
+    this.resetMovementAccounts()
     this.movementCategoryId = undefined
     this.movementBudgetAmount = undefined
     this.movementAmountError = ''
@@ -1526,8 +1541,13 @@ class SaludFinanciera extends LitElement {
   }
 
   movementCanFund(account) {
-    return (isMoneyAccount(account.type) || (this.movementMode === 'subscription' && isCreditAccount(account.type)))
+    return (isMoneyAccount(account.type) || isCreditAccount(account.type))
       && this.movementAvailable(account) > 0
+  }
+
+  resetMovementAccounts() {
+    this.movementOriginAccountId = undefined
+    this.movementDestinationAccountId = undefined
   }
 
   validateMovementAmount(form) {
@@ -1553,6 +1573,13 @@ class SaludFinanciera extends LitElement {
   }
 
   selectMovementAccount(event) {
+    const { name, value } = event.currentTarget
+    if (name === 'originAccountId') {
+      this.movementOriginAccountId = value
+      const destinationId = this.movementDestinationAccountId ?? this.editingMovement?.destinationAccountId
+        ?? this.newMovementDefaults?.destinationAccountId
+      if (Number(destinationId) === Number(value)) this.movementDestinationAccountId = ''
+    } else if (name === 'destinationAccountId') this.movementDestinationAccountId = value
     if (this.movementMode === 'family' && event.currentTarget.name === 'destinationAccountId') {
       this.selectFamilyDestination(event)
     } else this.validateMovementAmount(event.currentTarget.form)
@@ -1631,15 +1658,22 @@ class SaludFinanciera extends LitElement {
     const subscriptionId = movement.subscriptionId || (!this.editingMovement ? this.newMovementDefaults?.subscriptionId : null)
     const categoryId = this.movementCategoryId ?? (this.createdCategory?.type === (this.movementOperation === 'income' ? 'ingreso' : 'gasto')
       ? this.createdCategory.id : movement.categoryId)
-    const originAccountId = movement.originAccountId || this.newMovementDefaults?.originAccountId
-    const destinationAccountId = movement.destinationAccountId
-      || this.newMovementDefaults?.destinationAccountId
+    const originAccountId = this.movementOriginAccountId ?? movement.originAccountId ?? this.newMovementDefaults?.originAccountId
+    const destinationAccountId = this.movementDestinationAccountId ?? movement.destinationAccountId
+      ?? this.newMovementDefaults?.destinationAccountId
     const categories = this.dashboard.categories.filter((category) => {
       if (this.movementOperation === 'transfer') return false
       return category.type === (this.movementOperation === 'income' ? 'ingreso' : 'gasto')
     })
     const accounts = this.dashboard.accounts
     const originAccounts = accounts.filter((account) => this.movementCanFund(account))
+    const transferAccounts = mode === 'family' ? this.familyTransferData?.accounts || [] : accounts
+    const selectedOrigin = transferAccounts.find((account) => Number(account.id) === Number(originAccountId)
+      && this.movementCanFund(account)
+      && (mode !== 'family' || Number(account.ownerId) === Number(this.familyTransferData.userId)))
+    const destinationAccounts = transferAccounts.filter((account) => Number(account.id) !== Number(originAccountId)
+      && (mode !== 'family' || Number(account.ownerId) !== Number(this.familyTransferData.userId)))
+    const transferReady = Boolean(selectedOrigin && destinationAccounts.some((account) => Number(account.id) === Number(destinationAccountId)))
     const loan = mode === 'loan'
       ? (this.dashboard.loans || []).find((item) => Number(item.id) === Number(this.movementLoanId)) : null
 
@@ -1674,8 +1708,14 @@ class SaludFinanciera extends LitElement {
             .value=${this.movementOperation}
             @change=${(event) => {
               this.movementOperation = event.currentTarget.value
+              this.movementOriginAccountId = ''
+              this.movementDestinationAccountId = ''
               this.movementLoanId = null
               this.movementCategoryId = undefined
+              this.movementAmountError = ''
+              const input = event.currentTarget.form.elements.namedItem('amount')
+              input.setCustomValidity('')
+              input.removeAttribute('max')
             }}
           >
             <option value="expense">Gasto</option>
@@ -1695,14 +1735,13 @@ class SaludFinanciera extends LitElement {
                 ${this.renderFamilyAccountOptions(this.familyTransferData.accounts.filter((account) =>
                   Number(account.ownerId) === Number(this.familyTransferData.userId) && this.movementCanFund(account)), 'originAccountId', originAccountId)}
                 ${!this.familyTransferData.accounts.some((account) => Number(account.ownerId) === Number(this.familyTransferData.userId) && this.movementCanFund(account))
-                  ? html`<p class="form-hint">No hay cuentas propias de débito, nómina o efectivo con saldo disponible.</p>` : ''}
+                  ? html`<p class="form-hint">No hay cuentas propias de débito, nómina, efectivo o crédito con saldo disponible.</p>` : ''}
               </fieldset>
-              <fieldset class="family-account-picker"><legend>Cuenta de destino · Tu familia</legend>
-                ${this.renderFamilyAccountOptions(this.familyTransferData.accounts.filter((account) =>
-                  Number(account.ownerId) !== Number(this.familyTransferData.userId)), 'destinationAccountId', destinationAccountId)}
-                ${!this.familyTransferData.accounts.some((account) => Number(account.ownerId) !== Number(this.familyTransferData.userId))
+              ${selectedOrigin ? html`<fieldset class="family-account-picker"><legend>Cuenta de destino · Tu familia</legend>
+                ${this.renderFamilyAccountOptions(destinationAccounts, 'destinationAccountId', destinationAccountId)}
+                ${!destinationAccounts.length
                   ? html`<p class="form-hint">No hay cuentas de otros integrantes disponibles.</p>` : ''}
-              </fieldset>
+              </fieldset>` : html`<p class="form-hint">Selecciona primero una cuenta de origen para elegir el destino.</p>`}
             `}
         ` : ''}
         ${mode === 'loan' ? html`
@@ -1728,6 +1767,11 @@ class SaludFinanciera extends LitElement {
           </select>
         </label>` : ''}
         <label>Fecha<input name="date" type="date" .value=${movement.date || this.newMovementDefaults?.date || localDateInput()} required /></label>
+        <label>Descripción o nota (opcional)
+          <input name="description" type="text" maxlength="150"
+            placeholder="Ej. Comida en la fonda, cena o pago de tarjeta"
+            .value=${movement.description ?? this.newMovementDefaults?.description ?? ''} />
+        </label>
         <label>Monto<input name="amount" type="number" min="0.01" step="0.01" .value=${movement.amount ?? this.newMovementDefaults?.amount ?? ''} required
           class=${this.movementAmountError ? 'amount-invalid' : ''}
           aria-invalid=${this.movementAmountError ? 'true' : 'false'} aria-describedby="movement-amount-error"
@@ -1743,11 +1787,15 @@ class SaludFinanciera extends LitElement {
             ${!originAccounts.length ? html`<p class="form-hint">No hay cuentas compatibles con saldo disponible.</p>` : ''}
           </fieldset>
         ` : ''}
-        ${mode !== 'family' && this.movementOperation !== 'expense' ? html`
+        ${mode !== 'family' && (this.movementOperation === 'income' || (this.movementOperation === 'transfer' && selectedOrigin)) ? html`
           <fieldset class="family-account-picker"><legend>Cuenta de destino</legend>
-            ${this.renderFamilyAccountOptions(accounts, 'destinationAccountId', destinationAccountId)}
+            ${this.renderFamilyAccountOptions(this.movementOperation === 'transfer' ? destinationAccounts : accounts, 'destinationAccountId', destinationAccountId)}
+            ${this.movementOperation === 'transfer' && !destinationAccounts.length
+              ? html`<p class="form-hint">Necesitas otra cuenta de destino para registrar una transferencia.</p>` : ''}
           </fieldset>
         ` : ''}
+        ${mode !== 'family' && this.movementOperation === 'transfer' && !selectedOrigin
+          ? html`<p class="form-hint">Selecciona primero una cuenta de origen para elegir el destino.</p>` : ''}
         ${mode === 'normal' && this.movementOperation !== 'transfer' ? html`
           <label>Categoría
             <select name="categoryId" .value=${String(categoryId || '')}
@@ -1770,6 +1818,7 @@ class SaludFinanciera extends LitElement {
           .hideToggle=${true} .locked=${this.submitting}></movement-evidence>
         <div class="form-actions">
           <button class="primary-button compact-button" ?disabled=${this.submitting
+            || (this.movementOperation === 'transfer' && !transferReady)
             || (mode !== 'family' && this.movementOperation !== 'income' && !originAccounts.length)
             || (mode === 'family' &&
             (this.familyTransferLoading || !this.familyTransferData
@@ -1792,6 +1841,7 @@ class SaludFinanciera extends LitElement {
           <span class="movement-mark ${isIncome ? 'income' : isTransfer ? 'transfer' : 'expense'}">${isIncome ? '+' : isTransfer ? '↔' : '−'}</span>
           <span class="movement-description">
             <strong>${item.loanId || item.archivedFamily ? movementLabel(item) : item.planName || item.category || item.subscriptionName || 'Movimiento'}</strong>
+            ${item.description ? html`<small>${item.description}</small>` : ''}
             <small>${item.planId || item.loanId ? `${movementOrigin(item)} → ${movementDestination(item)}` : item.originAccount && item.destinationAccount
               ? `${item.originAccount} → ${item.destinationAccount}`
               : item.originAccount || item.destinationAccount || item.planName || item.subscriptionName || 'Sin cuenta relacionada'}</small>

@@ -4,7 +4,7 @@ import { lockPlans, syncPlanSavings } from './modules.js'
 import { lockLoans, validateLoanMovement } from './loan-ledger.js'
 import { removeEvidenceFiles } from '../../server/evidence-files.js'
 import { movementSharingFields, describeSharedMovement } from './movement-sharing.js'
-import { isMoneyAccount } from '../account-types.js'
+import { isCreditAccount, isMoneyAccount } from '../account-types.js'
 import { salaryBudgetFields, salaryBudgetJoin, saveSalaryBudget } from './salary-budget.js'
 
 function invalid(message, statusCode = 400) {
@@ -68,7 +68,7 @@ export async function getRelatedMovements(userId, relation, value) {
     : relation === 'plan' ? 'm.id_plan_futuro = ?'
       : relation === 'loan' ? 'm.id_prestamo = ?' : 'm.id_suscripcion = ?'
   const [movements] = await pool.execute(
-    `SELECT m.id, m.monto AS amount, ${movementSharingFields},
+    `SELECT m.id, m.monto AS amount, m.descripcion AS description, ${movementSharingFields},
             EXISTS(SELECT 1 FROM movimiento_evidencia AS e WHERE e.id_movimiento = m.id) AS hasEvidence,
             DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
             cat.nombre AS category, m.id_plan_futuro AS planId, plan.nombre AS planName, ${salaryBudgetFields},
@@ -187,8 +187,8 @@ async function lockAndValidateReferences(connection, userId, movement) {
       }
       movement.destinationOwnerId = destinationOwner
     }
-    if (originId && !subscriptionId && !isMoneyAccount(accountById.get(originId).tipo)) {
-      throw invalid('Selecciona una cuenta de débito o efectivo como origen. Solo las suscripciones pueden pagarse con tarjeta de crédito.')
+    if (originId && !isMoneyAccount(accountById.get(originId).tipo) && !isCreditAccount(accountById.get(originId).tipo)) {
+      throw invalid('Selecciona una cuenta de débito, efectivo o crédito como origen.')
     }
   }
 

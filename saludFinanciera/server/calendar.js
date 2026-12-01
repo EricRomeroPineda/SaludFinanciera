@@ -12,7 +12,7 @@ function invalid(message) {
   return error
 }
 
-export async function getCalendarData(userId, month, scope = 'month', { includeDescriptions = false } = {}) {
+export async function getCalendarData(userId, month, scope = 'month', { includeDescriptions = true } = {}) {
   if (!['all', 'year', 'month'].includes(scope)) throw invalid('Selecciona todos los registros, año o mes.')
   if (!/^\d{4}-\d{2}$/.test(month)) {
     throw invalid('El mes debe tener formato AAAA-MM.')

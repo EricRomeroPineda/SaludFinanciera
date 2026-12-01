@@ -53,7 +53,7 @@ export async function getFamilyTransferAccounts(userId) {
   }
 }
 
-export async function getFamilyView(userId, resource, url, { includeDescriptions = false } = {}) {
+export async function getFamilyView(userId, resource, url, { includeDescriptions = true } = {}) {
   const { family } = await getFamily(userId)
   if (!family) throw Object.assign(new Error('Ya no perteneces a una familia. Regresa a la vista individual.'), { statusCode: 403 })
   const members = family.members

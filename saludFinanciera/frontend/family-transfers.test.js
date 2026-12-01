@@ -33,7 +33,11 @@ function text(value) {
 }
 
 test('family form separates own origins from family destinations with owner name and color', () => {
-  const markup = text(state().renderMovementForm())
+  const initial = text(state().renderMovementForm())
+  assert.doesNotMatch(initial, /name=destinationAccountId/)
+  assert.match(initial, /Selecciona primero una cuenta de origen/)
+  assert.match(initial, /<button class="primary-button compact-button" \?disabled=true/)
+  const markup = text(state({ movementOriginAccountId: '10' }).renderMovementForm())
   assert.match(markup, /Movimiento familiar · Pago o transferencia/)
   const origin = markup.slice(markup.indexOf('Cuenta de origen · Tus cuentas'), markup.indexOf('Cuenta de destino · Tu familia'))
   const destination = markup.slice(markup.indexOf('Cuenta de destino · Tu familia'))
@@ -45,7 +49,7 @@ test('family form separates own origins from family destinations with owner name
   assert.doesNotMatch(destination, /name=destinationAccountId value=10/)
   assert.doesNotMatch(markup, /<select\s+name="(?:operation|planId|subscriptionId|categoryId)"/)
   assert.match(text(state({ familyTransferData: null, familyTransferLoading: true }).renderMovementForm()), /Cargando cuentas familiares/)
-  assert.match(text(state({ familyTransferData: { userId: 7, accounts: [accounts[0]] } }).renderMovementForm()),
+  assert.match(text(state({ movementOriginAccountId: '10', familyTransferData: { userId: 7, accounts: [accounts[0]] } }).renderMovementForm()),
     /No hay cuentas de otros integrantes/)
 })
 
@@ -94,6 +98,7 @@ test('saving the special movement sends one explicit transfer with no unrelated 
   assert.deepEqual(JSON.parse(calls[0].options.body), {
     operation: 'transfer', familyTransfer: true, amount: '40.25', date: '2026-11-27',
     originAccountId: '10', destinationAccountId: '20', categoryId: null, planId: null, subscriptionId: null,
+    description: '',
   })
   assert.equal(ctx.showMovementForm, false)
 })
@@ -192,7 +197,7 @@ test('selecting another family destination replaces the amount with its payment 
   assert.equal(input.value, '')
 })
 
-test('only subscriptions offer credit as an origin while family transfers retain credit destinations', () => {
+test('expenses and transfers offer credit as an origin and retain distinct credit destinations', () => {
   const cash = { id: 11, name: 'Efectivo propio', type: 'Efectivo', ownerId: 7, available: '200' }
   const credit = { id: 12, name: 'Crédito propio', type: 'Tarjeta de crédito', ownerId: 7, available: '500' }
   const all = [accounts[0], cash, credit, accounts[1]]
@@ -203,13 +208,12 @@ test('only subscriptions offer credit as an origin while family transfers retain
     const origin = markup.slice(markup.indexOf('<legend>Cuenta de origen</legend>'), markup.indexOf('</fieldset>', markup.indexOf('<legend>Cuenta de origen</legend>')))
     assert.match(origin, /Efectivo propio/)
     assert.match(origin, /Mi débito/)
-    if (mode === 'subscription') assert.match(origin, /Crédito propio/)
-    else assert.doesNotMatch(origin, /Crédito propio/)
+    assert.match(origin, /Crédito propio/)
   }
-  const markup = text(state({ familyTransferData: { userId: 7, accounts: all } }).renderMovementForm())
+  const markup = text(state({ movementOriginAccountId: '10', familyTransferData: { userId: 7, accounts: all } }).renderMovementForm())
   const origin = markup.slice(markup.indexOf('Cuenta de origen · Tus cuentas'), markup.indexOf('Cuenta de destino · Tu familia'))
   assert.match(origin, /Efectivo propio/)
-  assert.doesNotMatch(origin, /Crédito propio/)
+  assert.match(origin, /Crédito propio/)
   assert.match(markup.slice(markup.indexOf('Cuenta de destino · Tu familia')), /Su tarjeta/)
 })
 

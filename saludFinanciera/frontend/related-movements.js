@@ -60,7 +60,7 @@ class RelatedMovements extends LitElement {
           ` : this.items.length ? html`
             <div class="table-scroll" tabindex="0" role="region" aria-label="Detalle de movimientos">
               <table>
-                <thead><tr><th>ID movimiento</th><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th></tr></thead>
+                <thead><tr><th>ID movimiento</th><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th></tr></thead>
                 <tbody>${this.items.map((item) => html`
                   <tr>
                     <td>${item.id}</td>
@@ -69,6 +69,7 @@ class RelatedMovements extends LitElement {
                     <td>${movementOrigin(item)}</td>
                     <td>${movementDestination(item)}</td>
                     <td>${item.category || 'Sin categoría'}</td>
+                    <td>${item.description || '—'}</td>
                     <td>${item.subscriptionName || '—'}</td>
                     <td class="amount">${money.format(item.amount)}</td>
                     <td><movement-evidence .movementId=${item.id} .hasEvidence=${Boolean(item.hasEvidence)}

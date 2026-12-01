@@ -107,6 +107,89 @@ test('credit card payment preloads the interest-free amount only when available'
   assert.equal(ctx.newMovementDefaults.amount, null)
   assert.match(text(ctx.renderMovementForm()), /name="amount"[^>]*.value= required/)
 })
+
+test('registering a card purchase starts an expense instead of a payment transfer', () => {
+  const ctx = financeState({ movementOriginAccountId: '2', movementDestinationAccountId: '3' })
+  ctx.startCardExpense(ctx.dashboard.accounts[1])
+  assert.equal(ctx.movementOperation, 'expense')
+  assert.equal(ctx.movementOriginAccountId, 3)
+  assert.equal(ctx.movementDestinationAccountId, undefined)
+  const markup = text(ctx.renderMovementForm())
+  assert.match(markup, /name=originAccountId value=3[\s\S]*?\.checked=true required/)
+  assert.doesNotMatch(markup, /name=destinationAccountId/)
+  assert.match(text(ctx.renderBankCard(ctx.dashboard.accounts[1])), /Registrar gasto/)
+})
+
+test('a transfer reveals destinations only after selecting an origin and excludes that account', () => {
+  const ctx = financeState({ movementOperation: 'transfer' })
+  let markup = text(ctx.renderMovementForm())
+  assert.doesNotMatch(markup, /name=destinationAccountId/)
+  assert.match(markup, /Selecciona primero una cuenta de origen/)
+  assert.match(markup, /name=originAccountId value=3/)
+  assert.match(markup, /<button class="primary-button compact-button" \?disabled=true/)
+  const form = { elements: { namedItem: () => null } }
+  ctx.selectMovementAccount({ currentTarget: { name: 'originAccountId', value: '2', form } })
+  markup = text(ctx.renderMovementForm())
+  assert.match(markup, /name=destinationAccountId value=3/)
+  assert.doesNotMatch(markup, /name=destinationAccountId value=2/)
+  assert.match(markup, /<button class="primary-button compact-button" \?disabled=true/)
+  ctx.selectMovementAccount({ currentTarget: { name: 'destinationAccountId', value: '3', form } })
+  assert.match(text(ctx.renderMovementForm()), /<button class="primary-button compact-button" \?disabled=false/)
+  ctx.selectMovementAccount({ currentTarget: { name: 'originAccountId', value: '3', form } })
+  assert.equal(ctx.movementDestinationAccountId, '')
+  assert.doesNotMatch(text(ctx.renderMovementForm()), /name=destinationAccountId value=3/)
+  ctx.openCalendarMovement({ date: '2026-11-30' })
+  assert.equal(ctx.movementOriginAccountId, undefined)
+  assert.equal(ctx.movementDestinationAccountId, undefined)
+})
+
+test('every movement mode offers an optional editable note and displays it in histories', () => {
+  const note = 'Comida en la fonda'
+  for (const mode of ['normal', 'investment', 'subscription', 'loan', 'family']) {
+    const ctx = financeState({ movementMode: mode, editingMovement: { ...movement, description: note } })
+    const input = text(ctx.renderMovementForm()).match(/<input name="description"[^>]*>/)?.[0]
+    assert.ok(input, mode)
+    assert.match(input, /maxlength="150"/)
+    assert.match(input, /\.value=Comida en la fonda/)
+    assert.doesNotMatch(input, /required/)
+  }
+  const row = { ...movement, description: note }
+  assert.match(text(financeState().renderMovementList([row])), /Comida en la fonda/)
+  const calendarCtx = calendarState({ data: { movements: [row] } })
+  assert.match(text(calendarCtx.renderMonthlyTable('noviembre')), /<th>Descripción<\/th>/)
+  assert.match(text(calendarCtx.renderMonthlyTable('noviembre')), /<td>Comida en la fonda<\/td>/)
+  assert.match(text(calendarCtx.render()), /<small>Comida en la fonda<\/small>/)
+  const related = components.get('finance-related-movements').prototype
+  assert.match(text(related.render.call({ label: 'Crédito', items: [row] })), /<td>Comida en la fonda<\/td>/)
+  const purchase = { ...row, planId: null, originAccountId: 3, originAccount: 'Crédito' }
+  assert.match(text(calendarState({ data: { movements: [purchase] } }).renderMonthlyTable('noviembre')), /<td>Gasto<\/td>/)
+})
+
+test('saving expenses and transfers sends the optional note and preserves the chosen operation', async (t) => {
+  const requests = []
+  let note = '  Comida en la fonda  '
+  t.mock.method(globalThis, 'FormData', function () {
+    return new Map([['date', '2026-11-30'], ['amount', '100.00'], ['originAccountId', '3'],
+      ['destinationAccountId', '2'], ['description', note], ['categoryId', '4']])
+  })
+  t.mock.method(globalThis, 'fetch', async (_path, options) => {
+    requests.push(JSON.parse(options.body))
+    return new Response(JSON.stringify({ id: 11 }))
+  })
+  const ctx = financeState({ refreshDashboard: async () => {} })
+  await ctx.handleSaveMovement({ preventDefault() {}, currentTarget: {} })
+  assert.equal(requests[0].operation, 'expense')
+  assert.equal(requests[0].originAccountId, '3')
+  assert.equal(requests[0].destinationAccountId, null)
+  assert.equal(requests[0].description, 'Comida en la fonda')
+  ctx.movementOperation = 'transfer'
+  note = ''
+  await ctx.handleSaveMovement({ preventDefault() {}, currentTarget: {} })
+  assert.equal(requests[1].operation, 'transfer')
+  assert.equal(requests[1].destinationAccountId, '2')
+  assert.equal(requests[1].categoryId, null)
+  assert.equal(requests[1].description, '')
+})
 function text(value) {
   if (Array.isArray(value)) return value.map(text).join('')
   if (value?.strings) return value.strings.reduce((output, part, index) => output + part + text(value.values[index]), '')
@@ -247,6 +330,11 @@ for (const kind of ['plan', 'subscription', 'card']) {
     assert.equal(ctx.showMovementForm, true)
     assert.equal(ctx.movementOperation, kind === 'card' ? 'transfer' : 'expense')
     assert.equal(ctx.movementMode, kind === 'plan' ? 'investment' : kind === 'subscription' ? 'subscription' : 'normal')
+    if (kind === 'card') {
+      assert.doesNotMatch(text(ctx.renderMovementForm()), /name=destinationAccountId/)
+      ctx.selectMovementAccount({ currentTarget: { name: 'originAccountId', value: '2',
+        form: { elements: { namedItem: () => null } } } })
+    }
     const markup = text(ctx.renderMovementForm())
     assert.match(markup, /name="date" type="date" .value=2026-12-09/)
     assert.match(markup, /name="amount"[^>]*.value=100.00/)
