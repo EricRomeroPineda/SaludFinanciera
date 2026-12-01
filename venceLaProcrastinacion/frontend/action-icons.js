@@ -19,6 +19,8 @@ const paths = {
   right: svg`<path d="m14 5 7 7-7 7M3 12h18" />`,
   up: svg`<path d="m5 10 7-7 7 7M12 3v18" />`,
   down: svg`<path d="m5 14 7 7 7-7M12 3v18" />`,
+  collapse: svg`<path d="m6 15 6-6 6 6" />`,
+  expand: svg`<path d="m6 9 6 6 6-6" />`,
   help: svg`<circle cx="12" cy="12" r="9" /><path d="M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 3h.01" />`,
 }
 

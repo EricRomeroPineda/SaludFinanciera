@@ -19,6 +19,48 @@ function component() {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
 
+test('free-task create/edit share one modal, never inline in the slotted list; drafts survive polling and server errors', async (t) => {
+  const instance = component()
+  let failure = 400, posts = 0
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method) {
+      posts++
+      return failure ? json({ error: 'Nombre rechazado' }, failure) : json({ ok: true })
+    }
+    return json({ tasks: tasks(), timer: idle() })
+  })
+  await instance.load()
+  instance.openTask({ currentTarget: {} })
+  instance.title = 'Borrador libre'
+  let markup = flatten(instance.render())
+  assert.equal((markup.match(/<dialog/g) || []).length, 1)
+  assert.match(markup, /slot="task-create"[\s\S]*aria-label="Nueva tarea libre"/)
+  assert.doesNotMatch(markup.split('<section slot="task-manage"')[1].split('</section>')[0], /<form|<input/)
+  assert.match(markup.split('<dialog')[1], /Nueva tarea libre[\s\S]*<form[\s\S]*required maxlength="200"/)
+  await instance.saveTask({ preventDefault() {}, currentTarget: { reportValidity: () => false } })
+  assert.equal(posts, 0)
+  await instance.saveTask({ preventDefault() {} })
+  assert.equal(instance.editorDialog.active, true)
+  assert.equal(instance.title, 'Borrador libre')
+  await instance.load()
+  assert.equal(instance.title, 'Borrador libre')
+  assert.match(flatten(instance.render()).split('<dialog')[1], /Nombre rechazado/)
+  failure = 503
+  await instance.saveTask({ preventDefault() {} })
+  assert.equal(instance.uncertainTask, true)
+  await instance.saveTask({ preventDefault() {} })
+  assert.equal(posts, 2, 'uncertain non-idempotent creates must not be replayed')
+  instance.uncertainTask = false
+  instance.openTask({ currentTarget: {} }, tasks()[0])
+  assert.match(flatten(instance.render()).split('<dialog')[1], /Editar tarea libre/)
+  instance.title = 'Nombre corregido'
+  failure = 0
+  await instance.saveTask({ preventDefault() {} })
+  assert.equal(instance.editorDialog.active, false)
+  assert.equal(instance.title, '')
+  assert.equal(instance.editingId, null)
+})
+
 test('free-task actions preserve screenreader labels and distinguish editing, deletion, completion and timer controls', () => {
   const instance = component()
   instance.tasks = tasks()

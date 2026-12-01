@@ -214,6 +214,19 @@ no puede recuperarse el comando incierto después de recargar.
   reintentos, recuperación y sincronización permanecen activos al cambiar de pestaña.
   **Iniciar** contiene selección, SOS opcional y temporizadores; el CRUD de grupos, actividades y
   tareas libres está exclusivamente en Agregar y editar. No hay formularios de alta en Panorama.
+- **Agregar y editar** comienza con los accesos solo-icono **Nuevo grupo** y **Nueva tarea libre**;
+  «Mis tareas libres» aparece antes de los grupos. Altas y ediciones de grupos, actividades y
+  tareas libres usan diálogos nativos (`showModal`), no formularios dentro de los listados.
+  Cada diálogo tiene título, foco inicial, Guardar, Cancelar y cierre con X/Escape; al cerrar
+  vuelve el foco al acceso. No se puede cerrar durante un guardado. Los errores y borradores
+  permanecen al sincronizar; un fallo no cierra el diálogo. Los comandos inciertos de grupos
+  se reintentan con su misma clave. El API existente de tareas libres no ofrece claves de alta:
+  ante respuesta incierta se bloquea reenviar y se pide revisar la lista sincronizada antes
+  de continuar explícitamente, para evitar duplicados. No se añaden tablas ni migraciones.
+  El formulario operativo de enfoque/SOS sigue en **Iniciar**, junto al temporizador.
+- La flecha a la derecha del título, junto a las acciones, pliega los grupos también en
+  **Agregar y editar**. El estado de plegado es independiente del de **Iniciar**; conserva
+  título, acciones y progreso diario compacto sin desmontar actividades, borradores ni relojes.
 - Totales del mes seleccionado hasta hoy: milisegundos efectivos de sesiones de actividades
   (incluye tramos parciales de sesiones en curso/en pausa al sincronizar), completitudes únicas
   por actividad/fecha y días logrados por grupo. Dos grupos logrados el mismo día cuentan dos.

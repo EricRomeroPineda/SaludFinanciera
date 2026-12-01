@@ -3,6 +3,7 @@ import { apiRequest } from '../../src/api.js'
 import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-helpers.js'
 import './habits.js'
 import { actionIcon, actionButtonContent, actionHelpRegion, ActionHelpController, actionIconStyles } from './action-icons.js'
+import { EditorDialogController, editorDialogStyles } from './editor-dialog.js'
 
 export class AjoMomentum extends LitElement {
   static properties = {
@@ -10,7 +11,7 @@ export class AjoMomentum extends LitElement {
     busy: { state: true }, syncing: { state: true }, error: { state: true }, notice: { state: true },
     title: { state: true }, editingId: { state: true }, selectedId: { state: true },
     action: { state: true }, duration: { state: true }, sos: { state: true },
-    now: { state: true }, pendingCommand: { state: true },
+    now: { state: true }, pendingCommand: { state: true }, uncertainTask: { state: true },
   }
   static styles = css`
     :host { display: block; color: var(--ink); }
@@ -45,11 +46,14 @@ export class AjoMomentum extends LitElement {
     @media (max-width: 760px) { header { align-items: flex-start; } img { width: 60px; height: 60px; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
     ${actionIconStyles}
+    ${editorDialogStyles}
   `
 
   constructor() {
     super()
     this.actionHelp = new ActionHelpController(this)
+    this.editorDialog = new EditorDialogController(this)
+    this.uncertainTask = false
     this.tasks = []
     this.timer = null
     this.loading = true
@@ -139,11 +143,17 @@ export class AjoMomentum extends LitElement {
       if (path.includes('/tasks') && body && 'title' in body) {
         this.title = ''
         this.editingId = null
+        this.uncertainTask = false
+        this.editorDialog.close(null, true)
       }
       this.notice = timerCommand ? 'Temporizador guardado.' : 'Tareas actualizadas.'
     } catch (error) {
       if (!this.isConnected) return
       this.error = error.message
+      if (path.includes('/tasks') && body && 'title' in body && (!error.status || error.status >= 500)) {
+        this.uncertainTask = true
+        this.error += ' No se confirmó el guardado. No se reenviará automáticamente: cierra y revisa la lista actualizada antes de crear o editar otra vez.'
+      }
       if (timerCommand) this.pendingCommand = error.status ? null : body
     } finally {
       try {
@@ -157,9 +167,37 @@ export class AjoMomentum extends LitElement {
 
   saveTask(event) {
     event.preventDefault()
+    if (this.uncertainTask || event.currentTarget?.reportValidity?.() === false) return
     if (this.active && Number(this.timer.taskId) === this.editingId) return
     return this.mutate(`/api/momentum/tasks${this.editingId ? `/${this.editingId}` : ''}`,
       this.editingId ? 'PATCH' : 'POST', { title: this.title })
+  }
+
+  openTask(event, task) {
+    if (this.uncertainTask) {
+      if (!globalThis.confirm('El guardado anterior tiene respuesta incierta. ¿Revisaste la lista actualizada y confirmas que deseas continuar? No repitas una tarea que ya aparece.')) return
+      this.uncertainTask = false
+    }
+    if (task ? this.editingId !== task.id : this.editingId !== null) {
+      this.editingId = task?.id ?? null
+      this.title = task?.title || ''
+    }
+    this.editorDialog.open(event)
+  }
+
+  renderTaskForm() {
+    return html`<form @submit=${this.saveTask}>
+      <label>Nombre de la tarea libre
+        <input required maxlength="200" .value=${this.title} ?disabled=${this.disabled || this.uncertainTask}
+          @input=${(event) => { this.title = event.target.value }} />
+      </label>
+      <div class="actions">
+        <button type="submit" data-action-help aria-label="Guardar tarea" title="Guarda el nombre de la tarea libre."
+          ?disabled=${this.disabled || this.uncertainTask || !this.title.trim()}>${actionButtonContent('save', 'Guardar tarea')}</button>
+        <button type="button" data-action-help aria-label="Cancelar edición" title="Cierra el formulario sin guardar; conserva el borrador."
+          ?disabled=${this.busy} @click=${(event) => this.editorDialog.close(event)}>${actionButtonContent('x', 'Cancelar edición')}</button>
+      </div>
+    </form>`
   }
 
   deleteTask(task) {
@@ -230,7 +268,7 @@ export class AjoMomentum extends LitElement {
 
   render() {
     return html`
-      ${actionHelpRegion()}
+      ${this.editorDialog.active ? '' : actionHelpRegion()}
       <header>
         <img src="/Ajolote financiero mexicano sonriente.png" alt="Ajo, tu compañero de enfoque" />
         <div><h1>Ajo Momentum</h1><p>Un pendiente, un pequeño paso, a tu ritmo.</p><small>Modo local · Sin IA externa · Solo tú ves tus tareas</small></div>
@@ -242,6 +280,8 @@ export class AjoMomentum extends LitElement {
           ?disabled=${this.disabled} @click=${() => this.sendTimer()}>${actionButtonContent('retry', 'Reintentar comando pendiente')}</button></p>` : ''}
       ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
       <ajo-habits .tasks=${this.tasks} aria-busy=${this.disabled ? 'true' : 'false'}>
+        <button slot="task-create" data-action-help aria-label="Nueva tarea libre" title="Abre el formulario para crear una nueva tarea libre."
+          ?disabled=${this.disabled} @click=${(event) => this.openTask(event)}>${actionButtonContent('plus', 'Nueva tarea libre')}</button>
         <section slot="task-focus" aria-labelledby="focus-heading">
           <h2 id="focus-heading">Enfoque de tareas libres</h2>
           ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
@@ -251,19 +291,6 @@ export class AjoMomentum extends LitElement {
         <section slot="task-manage" aria-labelledby="tasks-heading">
           <h2 id="tasks-heading">Mis tareas libres</h2>
           <p class="muted">${this.tasks.filter((task) => !task.completed).length} pendientes · ${this.tasks.filter((task) => task.completed).length} completadas</p>
-          <form @submit=${this.saveTask}>
-            <label>${this.editingId ? 'Editar tarea' : 'Nueva tarea'}
-              <input required maxlength="200" .value=${this.title} ?disabled=${this.disabled}
-                @input=${(event) => { this.title = event.target.value }} />
-            </label>
-            <div class="actions"><button class=${!this.active && !this.tasks.some((task) => !task.completed) ? 'primary' : ''}
-              type="submit" data-action-help aria-label=${this.editingId ? 'Guardar tarea' : 'Agregar tarea'}
-              title=${this.editingId ? 'Guarda el nuevo nombre de la tarea.' : 'Crea una tarea libre con el nombre escrito.'}
-              ?disabled=${this.disabled || !this.title.trim()}>${actionButtonContent(this.editingId ? 'save' : 'plus', this.editingId ? 'Guardar tarea' : 'Agregar tarea')}</button>
-              ${this.editingId ? html`<button type="button" data-action-help aria-label="Cancelar edición" title="Descarta el borrador y sale de la edición sin guardar."
-                @click=${() => { this.editingId = null; this.title = '' }}>${actionButtonContent('x', 'Cancelar edición')}</button>` : ''}
-            </div>
-          </form>
           ${!this.loading && !this.tasks.length ? html`<p>Aún no hay tareas. Agrega algo pequeño para comenzar.</p>` : ''}
           <ul>${this.tasks.map((task) => {
             const locked = this.active && Number(this.timer.taskId) === task.id
@@ -273,17 +300,27 @@ export class AjoMomentum extends LitElement {
                 <button data-action-help title=${task.completed ? 'Vuelve a marcar esta tarea como pendiente.' : 'Marca esta tarea libre como completada.'}
                   ?disabled=${this.disabled || locked} aria-label=${`${task.completed ? 'Reabrir' : 'Completar'}: ${task.title}`}
                   @click=${() => this.mutate(`/api/momentum/tasks/${task.id}`, 'PATCH', { completed: !task.completed })}>${actionButtonContent(task.completed ? 'retry' : 'check', task.completed ? 'Reabrir' : 'Completar')}</button>
-                <button class="action-edit" data-action-help title="Abre el nombre de esta tarea para editarlo." ?disabled=${this.disabled || locked} aria-label=${`Editar: ${task.title}`} @click=${() => {
-                  this.editingId = task.id; this.title = task.title
-                  this.updateComplete.then(() => this.renderRoot.querySelector('input')?.focus())
-                }}>${actionButtonContent('edit', 'Editar')}</button>
+                <button class="action-edit" data-action-help title="Abre el nombre de esta tarea para editarlo." ?disabled=${this.disabled || locked} aria-label=${`Editar: ${task.title}`}
+                  @click=${(event) => this.openTask(event, task)}>${actionButtonContent('edit', 'Editar')}</button>
                 <button class="action-delete" data-action-help title="Solicita confirmación antes de eliminar esta tarea." ?disabled=${this.disabled || locked} aria-label=${`Eliminar: ${task.title}`} @click=${() => this.deleteTask(task)}>${actionButtonContent('trash', 'Eliminar')}</button>
               </div>
               ${locked ? html`<small>Finaliza el enfoque para modificar esta tarea.</small>` : ''}
             </li>`
           })}</ul>
         </section>
-      </ajo-habits>`
+      </ajo-habits>
+      <dialog id="editor-dialog" aria-labelledby="task-editor-heading"
+        @cancel=${(event) => this.editorDialog.close(event)} @close=${() => { if (this.editorDialog.active) this.editorDialog.close() }}>
+        ${this.editorDialog.active ? actionHelpRegion() : ''}
+        <div class="dialog-heading">
+          <h2 id="task-editor-heading">${this.editingId ? 'Editar tarea libre' : 'Nueva tarea libre'}</h2>
+          <button type="button" data-action-help aria-label="Cerrar formulario" title="Cierra el formulario sin guardar; conserva el borrador."
+            ?disabled=${this.busy} @click=${(event) => this.editorDialog.close(event)}>${actionButtonContent('x', 'Cerrar')}</button>
+        </div>
+        ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
+        ${this.busy ? html`<p role="status">Guardando; espera antes de cerrar.</p>` : ''}
+        ${this.renderTaskForm()}
+      </dialog>`
   }
 }
 customElements.define('ajo-momentum', AjoMomentum)

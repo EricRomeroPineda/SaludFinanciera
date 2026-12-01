@@ -7,19 +7,19 @@ export function dailyGroupProgress(group) {
   return { total, completed, pending: total - completed, percent: total ? completed / total * 100 : 0 }
 }
 
-export function renderGroupProgress(group) {
+export function renderGroupProgress(group, dailyOnly = false) {
   const daily = dailyGroupProgress(group)
   const achieved = group.achievedDays.length
   const value = Math.min(group.goalDays, achieved)
   return html`<div class="goal">
-    <p>${achieved} días logrados de ${group.goalDays} · Faltan ${Math.max(0, group.goalDays - achieved)} días para tu meta de hábito</p>
+    ${!dailyOnly ? html`<p>${achieved} días logrados de ${group.goalDays} · Faltan ${Math.max(0, group.goalDays - achieved)} días para tu meta de hábito</p>
     <div class="race">
       <progress aria-label=${`Progreso de ${group.title}: días logrados acumulados`} max=${group.goalDays} value=${value}></progress>
       <span class="runner" style=${`left: ${value / group.goalDays * 100}%`} aria-hidden="true">
         <img src="/Ajolote financiero mexicano sonriente.png" alt="" width="44" height="44" />
       </span>
     </div>
-    <small>Meta de días acumulados · Ajo corre como animación decorativa; solo los días logrados mueven su posición.</small>
+    <small>Meta de días acumulados · Ajo corre como animación decorativa; solo los días logrados mueven su posición.</small>` : ''}
     <p>Progreso diario · Hoy: ${daily.completed}/${daily.total} actividades completadas · ${daily.pending} pendientes · ${Math.floor(daily.percent)}%</p>
     <div class="race daily-race">
       <progress aria-label=${`Progreso diario de ${group.title}: actividades completadas hoy`}

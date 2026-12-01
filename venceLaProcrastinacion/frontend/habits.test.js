@@ -89,6 +89,118 @@ test('daily progress counts only current activities and stays distinct from accu
   assert.match(AjoHabits.styles.cssText, /\.daily-race progress \{ accent-color: #248348;/)
 })
 
+test('collapsing a group keeps daily progress and leaves other groups, timers and management untouched', () => {
+  const instance = component()
+  instance.data = data()
+  const group = instance.data.groups[0]
+  const toggle = () => bindings(instance.renderGroup(group)).find((item) =>
+    item.event === 'click' && item.element.includes('aria-expanded='))
+  assert.match(toggle().element, /aria-expanded=true/)
+  toggle().handler()
+  assert.deepEqual(instance.collapsedGroups, [group.id])
+  assert.match(toggle().element, /aria-expanded=false/)
+  assert.match(flatten(instance.renderGroup(group)), /group-details-1 \?hidden=true/)
+  const compact = flatten(renderGroupProgress(group, true))
+  assert.match(compact, /Progreso diario/)
+  assert.doesNotMatch(compact, /días logrados de/)
+  assert.match(flatten(instance.renderGroup(group, true)), /group-details-manage-1 \?hidden=false/)
+  const manageToggle = () => bindings(instance.renderGroup(group, true)).find((item) =>
+    item.event === 'click' && item.element.includes('aria-controls=group-details-manage'))
+  manageToggle().handler()
+  assert.match(flatten(instance.renderGroup(group, true)), /group-details-manage-1 \?hidden=true/)
+  assert.deepEqual(instance.collapsedGroups, [group.id, `manage:${group.id}`])
+  manageToggle().handler()
+  assert.equal(instance.data.session, null)
+  toggle().handler()
+  assert.deepEqual(instance.collapsedGroups, [])
+})
+
+test('management lists contain no inline editors; top actions and free tasks precede groups', () => {
+  const instance = component()
+  instance.data = data()
+  const markup = flatten(instance.render())
+  const manage = markup.slice(markup.indexOf('<section role="tabpanel" id="panel-manage"'), markup.indexOf('<dialog'))
+  assert.doesNotMatch(manage, /<form|<input|<dialog/)
+  assert.ok(manage.indexOf('aria-label="Nuevo grupo"') < manage.indexOf('<article>'))
+  assert.ok(manage.indexOf('name="task-create"') < manage.indexOf('name="task-manage"'))
+  assert.ok(manage.indexOf('name="task-manage"') < manage.indexOf('<article>'))
+  assert.equal((markup.match(/<dialog/g) || []).length, 1)
+  const edit = bindings(instance.renderGroup(instance.data.groups[0], true)).find((item) =>
+    item.event === 'click' && item.element.includes('aria-label=Editar actividad: Leer'))
+  edit.handler({ currentTarget: {} })
+  const dialog = flatten(instance.render()).split('<dialog')[1].split('</dialog>')[0]
+  assert.match(dialog, /Editar actividad/)
+  assert.equal((dialog.match(/<form/g) || []).length, 1)
+  assert.match(dialog, /required maxlength="160"/)
+  assert.match(dialog, /id="action-help"/)
+})
+
+test('new/edit group and activity actions select one semantic dialog with the right draft and command', async () => {
+  const instance = component()
+  instance.data = data()
+  const group = instance.data.groups[0], sent = []
+  instance.send = async (command, fields) => { sent.push({ command, fields }) }
+  const click = (label) => bindings(instance.render()).find((item) =>
+    item.event === 'click' && item.element.includes(label)).handler({ currentTarget: {} })
+  for (const [label, heading, command, name] of [
+    ['aria-label="Nuevo grupo"', 'Nuevo grupo', 'createGroup', 'Nombre del grupo'],
+    ['aria-label=Editar grupo: Mi mañana', 'Editar grupo', 'editGroup', 'Nombre del grupo'],
+    ['aria-label=Agregar actividad a: Mi mañana', 'Nueva actividad', 'addActivity', 'Nombre de actividad'],
+    ['aria-label=Editar actividad: Leer', 'Editar actividad', 'editActivity', 'Nombre de actividad'],
+  ]) {
+    click(label)
+    const markup = flatten(instance.render())
+    const dialog = markup.split('<dialog')[1].split('</dialog>')[0]
+    assert.match(dialog, new RegExp(`<h2 id="editor-heading">${heading}</h2>`))
+    assert.ok(dialog.includes(name))
+    assert.equal((dialog.match(/<form/g) || []).length, 1)
+    assert.match(dialog, /type="submit"[\s\S]*data-icon=save/)
+    const form = instance.editor === 'group' ? instance.renderGroupForm() : instance.renderActivityForm(group)
+    await bindings(form).find((item) => item.event === 'submit').handler({ preventDefault() {} })
+    assert.equal(sent.at(-1).command, command)
+    if (command === 'editActivity') {
+      assert.equal(sent.at(-1).fields.activityId, 2)
+      assert.equal(sent.at(-1).fields.durationSeconds, 120)
+    }
+  }
+})
+
+test('group editor keeps drafts and errors through validation, polling, failed saves and exact retries', async (t) => {
+  storage(t)
+  const instance = component()
+  const saved = data(), posts = []
+  let failure = 400
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method !== 'POST') return json(saved)
+    posts.push(JSON.parse(options.body))
+    return failure ? json({ error: 'No se pudo guardar' }, failure) : json(saved)
+  })
+  await instance.load()
+  instance.editor = 'group'
+  instance.editorDialog.active = true
+  instance.groupDraft = { title: 'Mi borrador', goalDays: '42' }
+  const submit = () => bindings(instance.renderGroupForm()).find((item) => item.event === 'submit').handler
+  await submit()({ preventDefault() {}, currentTarget: { reportValidity: () => false } })
+  assert.equal(posts.length, 0)
+  await submit()({ preventDefault() {} })
+  assert.equal(instance.editorDialog.active, true)
+  assert.equal(instance.pending, null)
+  assert.equal(instance.groupDraft.title, 'Mi borrador')
+  await instance.load()
+  assert.equal(instance.error, 'No se pudo guardar')
+  assert.match(flatten(instance.render()).split('<dialog')[1], /role="alert"/)
+  failure = 503
+  await submit()({ preventDefault() {} })
+  assert.ok(instance.pending)
+  await submit()({ preventDefault() {} })
+  assert.equal(posts.length, 2)
+  failure = 0
+  await instance.send(null, {}, true)
+  assert.deepEqual(posts[1], posts[2])
+  assert.equal(instance.editorDialog.active, false)
+  assert.equal(instance.groupDraft.title, '')
+})
+
 test('unchecking today confirms an achievement correction, keeps cancellation checked, persists and refreshes undo', async (t) => {
   storage(t)
   let accept = false, question = ''
