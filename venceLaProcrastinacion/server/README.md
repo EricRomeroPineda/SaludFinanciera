@@ -26,8 +26,15 @@ El resto de las tarjetas conserva su vista previa.
 7. Pulsar la **bandera Completar grupo** y confirmar que marca **todas** sus actividades de hoy
    (no solo la siguiente). La ayuda visible y el título explican la acción. Un grupo vacío no se completa.
    Si hay un temporizador de otro grupo, primero hay que finalizarlo.
-8. En **Agregar y editar**, pulsar los **cuadritos** de una actividad: aparecen **Subir/Bajar**,
-   utilizables con clic, Tab y Enter/Espacio, sin arrastrar. Recargar y verificar el orden y la siguiente
+8. En **Agregar y editar**, mantener presionados los **cuadritos** y arrastrar arriba/abajo
+   con mouse, dedo o lápiz (Pointer Events con captura; solo los cuadritos bloquean el desplazamiento táctil).
+   Tras mover al menos 8 px aparece la vista previa y el destino; soltar dentro del mismo grupo guarda
+   una sola operación. Escape, cancelar el puntero o soltar fuera del grupo descarta la vista previa sin guardar.
+   No se arrastra desde la fila ni se mueven actividades archivadas o entre grupos. Durante sincronización
+   o comandos pendientes no se permite reordenar. Pulsar los cuadritos sin arrastrar también muestra
+   **Subir/Bajar**, utilizables con Tab y Enter/Espacio. Un error descarta la vista previa, avisa
+   explícitamente y consulta el orden del servidor sin borrar borradores; si la respuesta se perdió,
+   se conserva el mismo comando para reintentar sin duplicarlo. Recargar y verificar el orden y la siguiente
    actividad de **Iniciar**. Seleccionar una fecha del calendario en **Panorama**, editar nombres/orden/duración,
    eliminar con confirmación y comprobar que el histórico permanece.
 9. Comprobar la mascota sobre la barra de cada grupo en **Iniciar** y en las metas de **Panorama**:

@@ -10,6 +10,7 @@ export class AjoHabits extends LitElement {
     notice: { state: true }, date: { state: true }, now: { state: true }, pending: { state: true },
     groupDraft: { state: true }, activityDraft: { state: true },
     tab: { state: true }, month: { state: true }, tasks: { attribute: false }, moving: { state: true },
+    drag: { state: true },
   }
   static styles = css`
     :host { display: block; margin-top: 20px; color: var(--ink); }
@@ -60,6 +61,12 @@ export class AjoHabits extends LitElement {
     .icon { width: 44px; padding: 10px; }
     .icon svg { display: block; width: 22px; height: 22px; fill: currentColor; }
     .reorder { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .grip { touch-action: none; user-select: none; cursor: grab; }
+    .grip:active { cursor: grabbing; }
+    .activity-order { display: flex; flex-direction: column; }
+    .activity-order > li { position: relative; padding-bottom: 40px; }
+    .drop-preview { outline: 3px dashed var(--green); background: var(--soft); border-radius: 8px; }
+    .drop-label { position: absolute; bottom: 8px; left: 0; font-weight: bold; color: var(--green); }
     .race { position: relative; margin: 44px 24px 12px; }
     .race progress { height: 14px; }
     .runner { position: absolute; bottom: 5px; transform: translateX(-50%); transition: left .5s ease; pointer-events: none; }
@@ -89,6 +96,7 @@ export class AjoHabits extends LitElement {
     this.month = ''
     this.tasks = []
     this.moving = null
+    this.drag = null
   }
 
   connectedCallback() {
@@ -107,6 +115,7 @@ export class AjoHabits extends LitElement {
   }
 
   disconnectedCallback() {
+    this.cancelDrag()
     super.disconnectedCallback()
     this.generation++
     clearInterval(this.ticker)
@@ -140,7 +149,7 @@ export class AjoHabits extends LitElement {
   }
 
   async load() {
-    if (this.busy || this.syncing) return
+    if (this.busy || this.syncing || this.drag) return
     this.syncing = true
     this.error = ''
     try { await this.refresh() }
@@ -148,7 +157,7 @@ export class AjoHabits extends LitElement {
     finally { this.syncing = false }
   }
 
-  selectTab(tab) { this.tab = tab }
+  selectTab(tab) { this.cancelDrag(); this.tab = tab }
 
   tabKeydown(event) {
     const tabs = ['overview', 'start', 'manage']
@@ -188,6 +197,7 @@ export class AjoHabits extends LitElement {
 
   async send(command, fields = {}, retry = false) {
     if (this.busy || this.syncing || !this.data || (this.pending && !retry)) return
+    this.cancelDrag()
     const body = retry ? this.pending : { ...fields, command, commandId: newCommandId(),
       version: this.data.version, timezone: this.data.timezone }
     if (!body) return
@@ -209,11 +219,15 @@ export class AjoHabits extends LitElement {
             : body.command === 'reorderActivity' ? 'Orden guardado. La siguiente actividad respeta este orden.' : 'Guardado.'
     } catch (error) {
       if (!this.isConnected) return
-      this.error = error.message
+      this.error = body.command === 'reorderActivity'
+        ? `No se pudo confirmar el orden. Se descartó la vista previa y se consulta el orden del servidor. ${error.message}`
+        : error.message
       if (error.status && error.status < 500) this.clearPending()
     } finally {
       try { if (this.isConnected) await this.refresh() }
-      catch { if (this.isConnected) this.error ||= 'No se pudo actualizar. Reintenta sincronizar.' }
+      catch {
+        if (this.isConnected) this.error = `${this.error ? `${this.error} ` : ''}No se pudo actualizar. Reintenta sincronizar.`
+      }
       this.busy = false
     }
   }
@@ -229,7 +243,95 @@ export class AjoHabits extends LitElement {
   }
 
   moveActivity(group, activity, position) {
+    if (group.archived || activity.archived || !group.activities.some((item) => item.id === activity.id)) return
     return this.send('reorderActivity', { groupId: group.id, activityId: activity.id, position })
+  }
+
+  startDrag(event, group, activity) {
+    if (this.disabled || this.drag || this.tab !== 'manage' || group.archived || activity.archived ||
+        event.isPrimary === false || event.button !== 0) return
+    const currentGroup = this.data.groups.find((item) => item.id === group.id && !item.archived)
+    if (!currentGroup?.activities.some((item) => item.id === activity.id && !item.archived)) return
+    const grip = event.currentTarget
+    const list = grip.closest('ol')
+    const rows = [...list.querySelectorAll(':scope > li')]
+    const ids = currentGroup.activities.filter((item) => !item.archived).map((item) => item.id)
+    const origin = ids.indexOf(activity.id) + 1
+    this.suppressGripClick = false
+    this.drag = { groupId: group.id, activityId: activity.id, pointerId: event.pointerId,
+      grip, list, ids, origin, position: origin, startX: event.clientX, startY: event.clientY,
+      rows: rows.map((row) => ({ id: Number(row.dataset.activityId), rect: row.getBoundingClientRect() })),
+      scrollY: globalThis.scrollY || 0, active: false, valid: true }
+    const move = (e) => this.dragMove(e)
+    const finish = (e) => this.finishDrag(e)
+    const cancel = (e) => { if (e.pointerId === event.pointerId) this.cancelDrag() }
+    const escape = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.cancelDrag() }
+    }
+    const blur = () => this.cancelDrag()
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', finish)
+    grip.addEventListener('pointercancel', cancel)
+    grip.addEventListener('lostpointercapture', cancel)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('blur', blur)
+    this.drag.cleanup = () => {
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', finish)
+      grip.removeEventListener('pointercancel', cancel)
+      grip.removeEventListener('lostpointercapture', cancel)
+      document.removeEventListener('keydown', escape)
+      window.removeEventListener('blur', blur)
+      if (grip.hasPointerCapture(event.pointerId)) grip.releasePointerCapture(event.pointerId)
+    }
+    try { grip.setPointerCapture(event.pointerId) }
+    catch { this.cancelDrag() }
+  }
+
+  dragMove(event) {
+    const drag = this.drag
+    if (!drag || event.pointerId !== drag.pointerId) return
+    if (this.disabled || this.tab !== 'manage') { this.cancelDrag(); return }
+    const active = drag.active || Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 8
+    if (!active) return
+    event.preventDefault()
+    const bounds = drag.list.getBoundingClientRect()
+    const valid = event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom
+    // Keep the captured grip in place in the DOM; only the visual order changes.
+    const y = event.clientY + (globalThis.scrollY || 0) - drag.scrollY
+    const position = 1 + drag.rows.filter((row) => row.id !== drag.activityId &&
+      y > (row.rect.top + row.rect.bottom) / 2).length
+    this.drag = { ...drag, active, valid, position }
+  }
+
+  finishDrag(event) {
+    if (!this.drag || event.pointerId !== this.drag.pointerId) return
+    this.dragMove(event)
+    const drag = this.drag
+    if (!drag) return
+    this.cancelDrag()
+    if (!drag.active || !drag.valid || drag.position === drag.origin || this.disabled) return
+    const group = this.data.groups.find((item) => item.id === drag.groupId && !item.archived)
+    const activity = group?.activities.find((item) => item.id === drag.activityId && !item.archived)
+    if (!activity || group.activities.filter((item) => !item.archived).map((item) => item.id).join() !== drag.ids.join()) return
+    return this.moveActivity(group, activity, drag.position)
+  }
+
+  cancelDrag() {
+    const drag = this.drag
+    if (!drag) return
+    this.suppressGripClick = drag.active
+    this.drag = null
+    drag.cleanup()
+  }
+
+  gripClick(group, activity, event) {
+    if (this.suppressGripClick && event?.detail !== 0) { this.suppressGripClick = false; return }
+    this.suppressGripClick = false
+    if (this.disabled || this.drag) return
+    this.moving = this.moving?.groupId === group.id && this.moving.activityId === activity.id
+      ? null : { groupId: group.id, activityId: activity.id }
   }
 
   archive(group, activity) {
@@ -296,6 +398,13 @@ export class AjoHabits extends LitElement {
   }
 
   renderGroup(group, manage = false) {
+    const activities = group.activities.filter((activity) => !activity.archived)
+    const drag = manage && this.drag?.groupId === group.id && this.drag.active && this.drag.valid ? this.drag : null
+    const preview = activities.map((activity) => activity.id)
+    if (drag) {
+      preview.splice(preview.indexOf(drag.activityId), 1)
+      preview.splice(drag.position - 1, 0, drag.activityId)
+    }
     const next = group.activities.find((item) => !item.completedToday)
     const locked = this.data.session?.groupId === group.id
     return html`<article>
@@ -315,10 +424,15 @@ export class AjoHabits extends LitElement {
         <button class="primary" ?disabled=${this.disabled || !!this.data.session}
           @click=${() => this.send('start', { groupId: group.id, activityId: next.id })}>Iniciar siguiente actividad</button>`
         : html`<p>${group.activities.length ? 'Todas las actividades de hoy están terminadas.' : 'Agrega actividades en Agregar y editar: un grupo vacío no suma días.'}</p>`}` : ''}
-      <ol>${group.activities.map((activity, index) => {
+      ${manage ? html`<p id=${`reorder-help-${group.id}`}>Mantén presionado y arrastra los cuadritos arriba o abajo dentro del grupo.
+        También puedes pulsarlos con clic o Enter/Espacio y usar Subir/Bajar. Escape cancela el arrastre.</p>` : ''}
+      <ol class=${manage ? 'activity-order' : ''}>${activities.map((activity, index) => {
         const activityLocked = locked && this.data.session?.activityId === activity.id
         const moving = this.moving?.groupId === group.id && this.moving?.activityId === activity.id
-        return html`<li><strong>${activity.title}</strong> · ${activity.durationSeconds / 60} min · ${activity.completedToday ? 'Terminada hoy' : 'Pendiente hoy'}
+        return html`<li data-activity-id=${activity.id} value=${preview.indexOf(activity.id) + 1} style=${`order: ${preview.indexOf(activity.id)}`}
+          class=${drag?.activityId === activity.id ? 'drop-preview' : ''}>
+          ${drag?.activityId === activity.id ? html`<span class="drop-label">Soltar aquí · Posición ${drag.position}</span>` : ''}
+          <strong>${activity.title}</strong> · ${activity.durationSeconds / 60} min · ${activity.completedToday ? 'Terminada hoy' : 'Pendiente hoy'}
           <div class="actions">
             ${!manage ? html`<label class="completion-check"><input type="checkbox" .checked=${activity.completedToday}
               ?disabled=${this.disabled || activity.completedToday || (!!this.data.session && !activityLocked)}
@@ -328,10 +442,12 @@ export class AjoHabits extends LitElement {
               }} />Terminada hoy</label>
             <button ?disabled=${this.disabled || !!this.data.session || activity.completedToday}
               aria-label=${`Iniciar: ${activity.title}`} @click=${() => this.send('start', { groupId: group.id, activityId: activity.id })}>Iniciar actividad</button>` : html`
-            <button class="icon" ?disabled=${this.disabled} aria-label=${`Mover actividad: ${activity.title}`}
-              title="Mover actividad dentro de su grupo" aria-expanded=${moving ? 'true' : 'false'}
+            <button class="icon grip" ?disabled=${this.disabled || group.archived} aria-label=${`Mover actividad: ${activity.title}. Mantén presionado y arrastra; o pulsa para usar Subir/Bajar`}
+              title="Mantén presionado y arrastra para mover dentro del grupo" aria-expanded=${moving ? 'true' : 'false'}
+              aria-describedby=${`reorder-help-${group.id}`}
               aria-controls=${`reorder-${group.id}-${activity.id}`}
-              @click=${() => { this.moving = moving ? null : { groupId: group.id, activityId: activity.id } }}>
+              @click=${(event) => this.gripClick(group, activity, event)}
+              @pointerdown=${(event) => this.startDrag(event, group, activity)}>
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h5v5H5zm9 0h5v5h-5zM5 10h5v5H5zm9 0h5v5h-5zM5 17h5v5H5zm9 0h5v5h-5z" /></svg>
             </button>
             <button ?disabled=${this.disabled || activityLocked} aria-label=${`Editar actividad: ${activity.title}`}
@@ -341,16 +457,19 @@ export class AjoHabits extends LitElement {
               @click=${() => this.archive(group, activity)}>Eliminar</button>`}
           </div>
           ${manage ? html`<div class="reorder" id=${`reorder-${group.id}-${activity.id}`} ?hidden=${!moving}>
-            <p>Mover «${activity.title}» dentro de «${group.title}» · Posición ${index + 1} de ${group.activities.length}</p>
+            <p>Mover «${activity.title}» dentro de «${group.title}» · Posición ${index + 1} de ${activities.length}</p>
             <div class="actions">
               <button ?disabled=${this.disabled || index === 0} aria-label=${`Subir: ${activity.title}`}
                 @click=${() => this.moveActivity(group, activity, index)}>Subir</button>
-              <button ?disabled=${this.disabled || index === group.activities.length - 1} aria-label=${`Bajar: ${activity.title}`}
+              <button ?disabled=${this.disabled || index === activities.length - 1} aria-label=${`Bajar: ${activity.title}`}
                 @click=${() => this.moveActivity(group, activity, index + 2)}>Bajar</button>
               <button @click=${() => { this.moving = null }}>Cerrar controles de orden</button>
             </div>
           </div>` : ''}</li>`
       })}</ol>
+      ${manage && this.drag?.groupId === group.id && this.drag.active ? html`<p role="status">${this.drag.valid
+        ? `Posición de destino: ${this.drag.position} de ${activities.length}. Suelta para guardar.`
+        : 'Fuera del grupo: suelta para cancelar o vuelve al grupo.'}</p>` : ''}
       ${manage ? html`<div class="actions">
         <button ?disabled=${this.disabled} @click=${() => {
           this.activityDraft = { groupId: group.id, title: '', minutes: 5, position: group.activities.length + 1 }

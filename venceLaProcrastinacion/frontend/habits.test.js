@@ -243,6 +243,235 @@ test('clickable grip reveals keyboard-operable same-group move controls and next
   assert.equal(instance.activityDraft.position, 1)
 })
 
+function pointerFixture(t, instance, activityId = 2, pointerType = 'touch') {
+  const doc = new EventTarget(), win = new EventTarget()
+  for (const [key, value] of [['document', doc], ['window', win]]) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+    })
+  }
+  const bounds = { left: 10, right: 310, top: 100, bottom: 400 }
+  const rows = instance.data.groups[0].activities.filter((item) => !item.archived).map((activity, index) => ({
+    dataset: { activityId: String(activity.id) },
+    getBoundingClientRect: () => ({ top: 100 + index * 100, bottom: 200 + index * 100 }),
+  }))
+  const list = { querySelectorAll: () => rows, getBoundingClientRect: () => bounds }
+  const grip = new EventTarget()
+  let captured = false, releases = 0
+  grip.closest = (selector) => { assert.equal(selector, 'ol'); return list }
+  grip.setPointerCapture = (id) => { assert.equal(id, 17); captured = true }
+  grip.hasPointerCapture = () => captured
+  grip.releasePointerCapture = () => { captured = false; releases++ }
+  const event = (type, x, y, extra = {}) => {
+    const e = new Event(type, { cancelable: true })
+    Object.assign(e, { pointerId: 17, pointerType, isPrimary: true, button: 0,
+      clientX: x, clientY: y, ...extra })
+    return e
+  }
+  const fire = (type, x = 50, y = 150, extra) => {
+    const e = event(type, x, y, extra)
+    grip.dispatchEvent(e)
+    return e
+  }
+  const start = (extra = {}) => {
+    const e = event('pointerdown', 50, activityId === 2 ? 150 : 350, extra)
+    Object.defineProperty(e, 'currentTarget', { value: grip })
+    const activity = instance.data.groups[0].activities.find((a) => a.id === activityId)
+    if (activity.archived) instance.startDrag(e, instance.data.groups[0], activity)
+    else bindings(instance.renderGroup(instance.data.groups[0], true))
+      .find((item) => item.event === 'pointerdown' && item.element.includes(`Mover actividad: ${activity.title}.`)).handler(e)
+  }
+  return { start, fire, doc, win, grip, get captured() { return captured }, get releases() { return releases } }
+}
+
+function dragComponent() {
+  const instance = component()
+  instance.data = data()
+  instance.tab = 'manage'
+  instance.data.groups[0].activities.push({ id: 4, title: 'Descansar', durationSeconds: 60, position: 3 })
+  return instance
+}
+
+test('grip pointer capture previews down/up for touch, mouse and pen; one drop writes once and preserves drafts and timer', async (t) => {
+  storage(t)
+  for (const [activityId, pointerType, destinationY, expected] of [[2, 'touch', 380, 3], [4, 'mouse', 110, 1], [4, 'pen', 210, 2]]) {
+    const instance = dragComponent(), posts = []
+    const fixture = pointerFixture(t, instance, activityId, pointerType)
+    const groupDraft = { title: 'Pendiente', goalDays: 99 }
+    const activityDraft = { groupId: 1, title: 'Sin guardar', minutes: '15', position: '2' }
+    instance.groupDraft = groupDraft
+    instance.activityDraft = activityDraft
+    instance.data.session = { id: 42, groupId: 1, activityId, status: 'running', elapsedMs: 2000 }
+    const saved = structuredClone(instance.data)
+    const history = JSON.stringify({ report: saved.report, overview: saved.overview })
+    t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+      if (options.method === 'POST') {
+        const body = JSON.parse(options.body)
+        posts.push(body)
+        const activities = saved.groups[0].activities
+        activities.splice(body.position - 1, 0, activities.splice(activities.findIndex((a) => a.id === body.activityId), 1)[0])
+        saved.version++
+      }
+      return json(saved)
+    })
+    fixture.start()
+    assert.equal(fixture.captured, true)
+    fixture.fire('pointermove', 50, destinationY)
+    assert.equal(instance.drag.position, expected)
+    assert.match(flatten(instance.renderGroup(instance.data.groups[0], true)), /Soltar aquí · Posición/)
+    assert.deepEqual(instance.data.groups[0].activities.map((a) => a.id), [2, 3, 4], 'preview must not mutate saved order')
+    fixture.fire('pointerup', 50, destinationY)
+    fixture.fire('pointerup', 50, destinationY)
+    fixture.fire('pointermove', 50, 150)
+    while (instance.busy) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(posts.length, 1)
+    assert.equal(posts[0].command, 'reorderActivity')
+    assert.equal(posts[0].position, expected)
+    assert.equal(posts[0].activityId, activityId)
+    assert.equal(posts[0].groupId, 1)
+    assert.equal(instance.drag, null)
+    assert.equal(fixture.captured, false)
+    assert.equal(fixture.releases, 1)
+    assert.strictEqual(instance.groupDraft, groupDraft)
+    assert.strictEqual(instance.activityDraft, activityDraft)
+    assert.deepEqual(instance.data.session, saved.session)
+    assert.equal(JSON.stringify({ report: instance.data.report, overview: instance.data.overview }), history)
+    // The browser's post-drag click must not open/toggle the fallback controls.
+    instance.gripClick(instance.data.groups[0], { id: activityId }, { detail: 1 })
+    assert.equal(instance.moving, null)
+  }
+})
+
+test('click, threshold, same-position drop, Escape, pointercancel and capture loss never write; fallback remains keyboard accessible', (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Cancelled gestures must not write or refresh'))
+  for (const reason of ['click', 'threshold', 'same', 'Escape', 'pointercancel', 'lostpointercapture', 'blur', 'tab', 'disconnect']) {
+    const instance = dragComponent()
+    const fixture = pointerFixture(t, instance)
+    fixture.start()
+    if (reason === 'click') fixture.fire('pointerup')
+    else if (reason === 'threshold') fixture.fire('pointerup', 52, 152)
+    else {
+      fixture.fire('pointermove', 50, reason === 'same' ? 170 : 380)
+      if (reason === 'Escape') {
+        const event = new Event('keydown', { cancelable: true })
+        Object.defineProperty(event, 'key', { value: 'Escape' })
+        fixture.doc.dispatchEvent(event)
+        assert.equal(event.defaultPrevented, true)
+      } else if (reason === 'blur') fixture.win.dispatchEvent(new Event('blur'))
+      else if (reason === 'tab') instance.selectTab('start')
+      else if (reason === 'disconnect') instance.disconnectedCallback()
+      else fixture.fire(reason === 'same' ? 'pointerup' : reason, 50, reason === 'same' ? 170 : 380)
+    }
+    fixture.fire('pointerup', 50, 380)
+    assert.equal(instance.drag, null)
+    assert.equal(fixture.captured, false)
+    assert.equal(fixture.releases, 1)
+    assert.deepEqual(instance.data.groups[0].activities.map((a) => a.id), [2, 3, 4])
+    instance.gripClick(instance.data.groups[0], { id: 2 }, { detail: 0 })
+    assert.deepEqual(instance.moving, { groupId: 1, activityId: 2 })
+    assert.match(flatten(instance.renderGroup(instance.data.groups[0], true)), /Subir[\s\S]*Bajar/)
+  }
+  assert.match(AjoHabits.styles.cssText, /\.grip \{ touch-action: none;/)
+  assert.equal((AjoHabits.styles.cssText.match(/touch-action:/g) || []).length, 1)
+})
+
+test('cross-group/outside drop, archived, busy, pending, syncing and non-primary pointers cannot reorder', (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Invalid gestures must not write'))
+  for (const reason of ['outside', 'busy', 'pending', 'syncing', 'archived', 'groupArchived', 'secondary', 'foreign', 'changed']) {
+    const instance = dragComponent()
+    instance.data.groups.push({ id: 99, activities: [{ id: 100 }] })
+    const fixture = pointerFixture(t, instance)
+    if (reason === 'archived') instance.data.groups[0].activities[0].archived = true
+    if (reason === 'groupArchived') instance.data.groups[0].archived = true
+    if (reason === 'busy') instance.busy = true
+    if (reason === 'pending') instance.pending = { command: 'start' }
+    if (reason === 'syncing') instance.syncing = true
+    fixture.start()
+    if (['busy', 'pending', 'syncing', 'archived', 'groupArchived'].includes(reason)) {
+      assert.equal(instance.drag, null)
+      assert.equal(fixture.captured, false)
+      continue
+    }
+    if (reason === 'secondary') {
+      fixture.fire('pointermove', 50, 380, { pointerId: 18 })
+      assert.equal(instance.drag.active, false)
+      instance.cancelDrag()
+      continue
+    }
+    fixture.fire('pointermove', 50, 380)
+    if (reason === 'outside') fixture.fire('pointerup', 50, 500)
+    else if (reason === 'foreign') fixture.fire('pointerup', 350, 380)
+    else {
+      instance.data.groups[0].activities.reverse()
+      fixture.fire('pointerup', 50, 380)
+    }
+    assert.equal(instance.drag, null)
+    assert.equal(fixture.captured, false)
+  }
+  const instance = dragComponent(), fixture = pointerFixture(t, instance)
+  fixture.start()
+  fixture.fire('pointermove', 50, 380)
+  instance.busy = true
+  fixture.fire('pointerup', 50, 380)
+  assert.equal(instance.drag, null)
+})
+
+test('only primary grip starts a drag; polling waits and capture failure cleans listeners without writes', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Holding a grip must not fetch'))
+  const instance = dragComponent(), fixture = pointerFixture(t, instance)
+  assert.equal(bindings(instance.renderGroup(instance.data.groups[0], true))
+    .filter((item) => item.event === 'pointerdown').every((item) => item.element.includes('class="icon grip"')), true)
+  fixture.start({ isPrimary: false })
+  assert.equal(instance.drag, null)
+  fixture.start({ button: 2 })
+  assert.equal(instance.drag, null)
+  fixture.start()
+  await instance.load()
+  assert.equal(instance.syncing, false)
+  instance.cancelDrag()
+  fixture.grip.setPointerCapture = () => { throw new Error('Pointer is no longer active') }
+  fixture.start()
+  assert.equal(instance.drag, null)
+  fixture.fire('pointermove', 50, 380)
+  fixture.fire('pointerup', 50, 380)
+  assert.equal(instance.busy, false)
+})
+
+test('failed drag persistence explicitly restores server order, keeps drafts and retains retry identity on lost response', async (t) => {
+  storage(t)
+  for (const failure of ['conflict', 'lost']) {
+    const instance = dragComponent(), fixture = pointerFixture(t, instance)
+    const original = structuredClone(instance.data), posts = []
+    instance.activityDraft = { groupId: 1, title: 'Borrador intacto' }
+    t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+      if (options.method === 'POST') {
+        posts.push(JSON.parse(options.body))
+        if (failure === 'lost') throw new TypeError('Sin conexión')
+        return json({ error: 'Cambió en otra pestaña' }, 409)
+      }
+      return json(original)
+    })
+    fixture.start()
+    fixture.fire('pointermove', 50, 380)
+    fixture.fire('pointerup', 50, 380)
+    while (instance.busy) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(posts.length, 1)
+    assert.match(instance.error, /No se pudo confirmar el orden.*orden del servidor/)
+    assert.deepEqual(instance.data.groups[0].activities, original.groups[0].activities)
+    assert.equal(instance.activityDraft.title, 'Borrador intacto')
+    assert.equal(instance.drag, null)
+    if (failure === 'lost') {
+      assert.deepEqual(instance.pending, posts[0])
+      await instance.send(null, {}, true)
+      assert.deepEqual(posts[1], posts[0])
+      instance.clearPending()
+    } else assert.equal(instance.pending, null)
+  }
+})
+
 test('race uses existing mascot and real achieved days, bounds position and disables all motion on reduced motion', () => {
   const group = data().groups[0]
   for (const [days, position] of [[0, 0], [15, 50], [30, 100], [35, 100]]) {
