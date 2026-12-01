@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { habitsOverview } from '../server/overview.js'
 import { initialHabits } from '../server/habits.js'
 import { calendarOffset, shiftMonth } from './overview-view.js'
-import { renderGroupProgress } from './group-progress.js'
+import { dailyGroupProgress, renderGroupProgress } from './group-progress.js'
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
@@ -64,6 +64,70 @@ function bindings(value) {
   return found
 }
 
+test('daily progress counts only current activities and stays distinct from accumulated days in both views', () => {
+  const instance = component()
+  instance.data = data()
+  const group = instance.data.groups[0]
+  for (let count = 0; count <= 2; count++) {
+    group.activities.forEach((item, index) => { item.completedToday = index < count })
+    assert.deepEqual(dailyGroupProgress(group), { completed: count, total: 2, pending: 2 - count, percent: count * 50 })
+    const views = [flatten(instance.renderGroup(group)), flatten(instance.render())]
+    for (const markup of views) {
+      assert.ok(markup.includes(`Hoy: ${count}/2 actividades completadas · ${2 - count} pendientes · ${count * 50}%`))
+      assert.match(markup, /días logrados acumulados/)
+    }
+  }
+  group.activities.push({ archived: true, completedToday: false })
+  assert.equal(dailyGroupProgress(group).percent, 100)
+  group.activities = []
+  assert.deepEqual(dailyGroupProgress(group), { completed: 0, total: 0, pending: 0, percent: 0 })
+  assert.match(flatten(renderGroupProgress(group)), /Hoy: 0\/0 actividades completadas · 0 pendientes · 0%/)
+  assert.doesNotMatch(flatten(renderGroupProgress(group)), /100%/)
+})
+
+test('unchecking today confirms an achievement correction, keeps cancellation checked, persists and refreshes undo', async (t) => {
+  storage(t)
+  let accept = false, question = ''
+  confirmation(t, (message) => { question = message; return accept })
+  const saved = data(), posts = []
+  saved.groups[0].activities.forEach((item) => { item.completedToday = true })
+  saved.groups[0].achievedDays.push(saved.today)
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method === 'POST') {
+      posts.push(JSON.parse(options.body))
+      saved.version++
+      saved.groups[0].activities[0].completedToday = false
+      saved.groups[0].achievedDays = ['2026-11-28']
+    }
+    return json(saved)
+  })
+  const instance = component()
+  await instance.load()
+  instance.date = '2026-11-28'
+  const check = () => bindings(instance.renderGroup(instance.data.groups[0]))
+    .find((item) => item.event === 'change' && item.element.includes('Terminada hoy: Leer'))
+  assert.match(check().element, /.checked=true\s+\?disabled=false/)
+  const target = { checked: false }
+  check().handler({ target })
+  assert.equal(target.checked, true)
+  assert.equal(posts.length, 0)
+  assert.match(question, /Se descontará únicamente el día logrado/)
+  assert.match(question, /no un castigo/)
+  accept = true
+  check().handler({ target })
+  while (instance.busy) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].command, 'uncomplete')
+  assert.equal(posts[0].date, saved.today, 'historical selection never changes the target day')
+  assert.equal(posts[0].version, 3)
+  assert.match(check().element, /.checked=false\s+\?disabled=false/)
+  const reload = component()
+  await reload.load()
+  assert.equal(reload.data.groups[0].activities[0].completedToday, false)
+  assert.deepEqual(reload.data.groups[0].achievedDays, ['2026-11-28'])
+  assert.match(instance.notice, /Tiempo conservado/)
+})
+
 test('group actions keep accessible names and use semantic icons without replacing the flag, grip or tabs', () => {
   const instance = component()
   instance.data = data()
@@ -80,31 +144,67 @@ test('group actions keep accessible names and use semantic icons without replaci
   ]) {
     assert.ok(button(label).includes(`class="${color}"`))
     assert.ok(button(label).includes(`data-icon=${icon}`))
-    assert.match(button(label), icon === 'edit' ? /Editar(?: grupo)?<\/button>/ : /Eliminar(?: grupo)?<\/button>/)
+    assert.match(button(label), icon === 'edit' ? /class="action-label">Editar(?: grupo)?<\/span><\/button>/ : /class="action-label">Eliminar(?: grupo)?<\/span><\/button>/)
   }
-  assert.match(button('Subir: Leer'), /data-icon=up[\s\S]*Subir<\/button>/)
-  assert.match(button('Bajar: Leer'), /data-icon=down[\s\S]*Bajar<\/button>/)
+  assert.match(button('Subir: Leer'), /data-icon=up[\s\S]*Subir<\/span><\/button>/)
+  assert.match(button('Bajar: Leer'), /data-icon=down[\s\S]*Bajar<\/span><\/button>/)
   assert.match(button('Mover actividad: Leer'), /class="icon grip"[\s\S]*<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"/)
   const start = flatten(instance.renderGroup(group))
   assert.match(start, /aria-label="Completar grupo" title=[\s\S]*<svg viewBox="0 0 24 24"/)
-  assert.match(start, /data-icon=play[\s\S]*Iniciar siguiente actividad<\/button>/)
-  assert.match(start, /aria-label=Iniciar: Leer[\s\S]*data-icon=play[\s\S]*Iniciar actividad<\/button>/)
+  assert.match(start, /data-icon=play[\s\S]*Iniciar siguiente actividad<\/span><\/button>/)
+  assert.match(start, /aria-label=Iniciar: Leer[\s\S]*data-icon=play[\s\S]*Iniciar actividad<\/span><\/button>/)
   instance.data.session = { id: 8, groupId: 1, activityId: 2, status: 'running', elapsedMs: 0, durationSeconds: 120 }
   const session = flatten(instance.renderSession())
-  assert.match(session, /data-icon=pause[\s\S]*Pausar<\/button>/)
-  assert.match(session, /data-icon=stop[\s\S]*Finalizar solo temporizador<\/button>/)
-  assert.match(session, /data-icon=check[\s\S]*Terminada · Guardar y confirmar<\/button>/)
+  assert.match(session, /data-icon=pause[\s\S]*Pausar<\/span><\/button>/)
+  assert.match(session, /data-icon=stop[\s\S]*Finalizar solo temporizador<\/span><\/button>/)
+  assert.match(session, /data-icon=check[\s\S]*Terminada · Guardar y confirmar<\/span><\/button>/)
   instance.data.session.status = 'paused'
-  assert.match(flatten(instance.renderSession()), /data-icon=play[\s\S]*Reanudar<\/button>/)
+  assert.match(flatten(instance.renderSession()), /data-icon=play[\s\S]*Reanudar<\/span><\/button>/)
   const rendered = flatten(instance.render())
-  assert.match(rendered, /aria-label="Mes anterior"[\s\S]*data-icon=left[\s\S]*Mes anterior<\/button>/)
-  assert.match(rendered, /aria-label="Mes siguiente"[\s\S]*data-icon=right[\s\S]*Mes siguiente<\/button>/)
-  assert.match(rendered, /data-icon=calendar[\s\S]*Hoy<\/button>/)
-  assert.match(rendered, /data-icon=retry[\s\S]*Actualizar grupos y registro<\/button>/)
+  assert.match(rendered, /aria-label="Mes anterior"[\s\S]*data-icon=left[\s\S]*Mes anterior<\/span><\/button>/)
+  assert.match(rendered, /aria-label="Mes siguiente"[\s\S]*data-icon=right[\s\S]*Mes siguiente<\/span><\/button>/)
+  assert.match(rendered, /data-icon=calendar[\s\S]*Hoy<\/span><\/button>/)
+  assert.match(rendered, /data-icon=retry[\s\S]*Actualizar grupos y registro<\/span><\/button>/)
   const tabs = rendered.match(/<button role="tab"[\s\S]*?<\/button>/g)
-  assert.equal(tabs.length, 3)
-  tabs.forEach((tab) => assert.doesNotMatch(tab, /<svg/))
+  assert.equal(tabs.length, 4)
+  tabs.forEach((tab, index) => {
+    assert.match(tab, /data-action-help/)
+    assert.ok(tab.includes(`data-icon=${['eye', 'flag', 'plus', 'shop'][index]}`))
+  })
   assert.match(AjoHabits.styles.cssText, /button\.action-delete/)
+})
+
+test('all actions and tabs are icon-only with descriptive accessible help; calendar keeps text', () => {
+  const instance = component()
+  instance.data = data()
+  instance.date = instance.data.date
+  instance.pending = { commandId: 'pending' }
+  const views = [instance.render()]
+  instance.groupDraft = { id: 1, title: 'Mi mañana', goalDays: 30 }
+  instance.activityDraft = { groupId: 1, id: 2, title: 'Leer', minutes: 2, position: 1 }
+  for (const status of ['running', 'paused']) {
+    instance.data.session = { id: 8, groupId: 1, activityId: 2, status, elapsedMs: 0, durationSeconds: 120 }
+    views.push(instance.render())
+  }
+  let actionCount = 0
+  for (const view of views) {
+    for (const button of flatten(view).match(/<button\b[\s\S]*?<\/button>/g)) {
+      const body = button.slice(button.indexOf('>') + 1, button.lastIndexOf('</button>'))
+      if (/aria-pressed=/.test(button)) {
+        assert.doesNotMatch(button, /data-action-help|action-label/)
+        assert.ok(body.replace(/<[^>]*>/g, '').trim(), 'navigation keeps visible text')
+        continue
+      }
+      actionCount++
+      const attrs = button.slice(0, button.indexOf('>'))
+      assert.match(attrs, /data-action-help/)
+      assert.match(attrs, /aria-label=(?:"[^"]+"|[^>\n]+)/)
+      assert.match(attrs, /title=(?:"[^"]{20,}"|[^>\n]{20,})/)
+      assert.equal(body.replace(/<svg[\s\S]*?<\/svg>|<span class="action-label">[\s\S]*?<\/span>/g, '').trim(), '', attrs)
+    }
+  }
+  assert.ok(actionCount > 60)
+  assert.match(flatten(instance.renderSession()), /title="Detiene el temporizador sin marcar la actividad terminada\."/)
 })
 
 test('group UI exposes configurable forms, progress semantics and date-selected local reports', async (t) => {
@@ -196,7 +296,7 @@ test('daily checkbox confirms intent, restores cancelled state and only checks a
   while (instance.busy) await new Promise((resolve) => setImmediate(resolve))
   assert.equal(posts.length, 1)
   assert.equal(posts[0].command, 'complete')
-  assert.match(check().element, /.checked=true\s+\?disabled=true/)
+  assert.match(check().element, /.checked=true\s+\?disabled=false/)
   const reload = component()
   await reload.load()
   assert.equal(reload.data.groups[0].activities[0].completedToday, true)
@@ -651,7 +751,7 @@ test('late fetch cannot change disconnected instance or overwrite form drafts on
   assert.equal(connected.activityDraft.minutes, 25)
 })
 
-test('three accessible tabs default to Panorama; switching and keyboard navigation preserve running timer and drafts', async (t) => {
+test('four accessible icon tabs default to Panorama; switching and keyboard navigation preserve running timer and drafts', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('Switching tabs must not fetch or restart timers'))
   const instance = component()
   instance.data = data()
@@ -667,28 +767,38 @@ test('three accessible tabs default to Panorama; switching and keyboard navigati
   } })
   assert.equal(instance.tab, 'overview')
   const markup = flatten(instance.render())
-  assert.equal((markup.match(/role="tab"/g) || []).length, 3)
-  assert.equal((markup.match(/role="tabpanel"/g) || []).length, 3)
-  assert.ok(markup.indexOf('>Panorama</button>') < markup.indexOf('>Iniciar</button>'))
-  assert.ok(markup.indexOf('>Iniciar</button>') < markup.indexOf('>Agregar y editar</button>'))
-  for (const id of ['overview', 'start', 'manage']) {
+  assert.equal((markup.match(/role="tab"/g) || []).length, 4)
+  assert.equal((markup.match(/role="tabpanel"/g) || []).length, 4)
+  const tabMarkup = markup.match(/<button role="tab"[\s\S]*?<\/button>/g)
+  for (const [index, label] of ['Panorama', 'Iniciar', 'Agregar y editar', 'Tienda'].entries()) {
+    assert.ok(tabMarkup[index].includes(`aria-label=${label}`))
+    assert.ok(tabMarkup[index].includes(`class="action-label">${label}</span>`))
+    assert.match(tabMarkup[index], /title=/)
+    assert.ok(tabMarkup[index].includes(`tabindex=${index === 0 ? '0' : '-1'}`))
+  }
+  assert.match(markup, /Próximamente \/ En desarrollo/)
+  for (const id of ['overview', 'start', 'manage', 'shop']) {
     assert.match(markup, new RegExp(`aria-controls=panel-${id}`))
     assert.match(markup, new RegExp(`id="panel-${id}" aria-labelledby="tab-${id}"`))
   }
   let prevented = 0
   for (const [key, expected] of [['ArrowRight', 'start'], ['ArrowRight', 'manage'],
-    ['ArrowRight', 'overview'], ['ArrowLeft', 'manage'], ['Home', 'overview'], ['End', 'manage']]) {
+    ['ArrowRight', 'shop'], ['ArrowRight', 'overview'], ['ArrowLeft', 'shop'], ['Home', 'overview'], ['End', 'shop']]) {
     instance.tabKeydown({ key, preventDefault: () => prevented++ })
     await Promise.resolve()
     assert.equal(instance.tab, expected)
     assert.equal(focus.at(-1), `#tab-${expected}`)
     assert.equal(instance.data.session, session)
     assert.equal(instance.remaining, 102500)
-    assert.equal((flatten(instance.render()).match(/role="tabpanel"/g) || []).length, 3)
+    assert.equal((flatten(instance.render()).match(/role="tabpanel"/g) || []).length, 4)
+    const active = flatten(instance.render()).match(/<button role="tab"[\s\S]*?<\/button>/g)
+      .filter((button) => button.includes('aria-selected=true'))
+    assert.equal(active.length, 1)
+    assert.ok(active[0].includes('tabindex=0'))
   }
   instance.tabKeydown({ key: 'Tab', preventDefault: () => assert.fail('Native Tab navigation must remain available') })
   instance.selectTab('overview')
-  assert.equal(prevented, 6)
+  assert.equal(prevented, 7)
   assert.equal(instance.groupDraft.title, 'Sin guardar')
 })
 

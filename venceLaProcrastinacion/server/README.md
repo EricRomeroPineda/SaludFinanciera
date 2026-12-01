@@ -3,12 +3,21 @@
 Acceso: menú principal → **Ajo Momentum**. Usa la sesión y la base MySQL existentes.
 El resto de las tarjetas conserva su vista previa.
 
-Los botones conservan su texto: lápiz amarillo para **Editar** (oscuro en claro, luminoso en noche),
+Los botones de acción muestran solo un icono: lápiz amarillo para **Editar** (oscuro en claro, luminoso en noche),
 bote rojo para **Eliminar/archivar**, play para **Iniciar/Reanudar**, pause para **Pausar** y stop
 para **Finalizar** solo el temporizador, sin completar. Check distingue **Completar/Terminada**;
 guardar, cancelar, agregar, actualizar y navegar usan sus iconos correspondientes.
 La bandera de completar grupo y los cuadritos de ordenar conservan su ayuda y nombres accesibles.
 Son SVG locales compartidos, sin dependencias nuevas ni cambios en confirmaciones o datos.
+`frontend/action-icons.js` comparte el contenido icono + nombre para lector de pantalla y la ayuda:
+todos los botones de acción tienen `aria-label` y `title` explicativo. Al enfocarlos con teclado,
+pasar el mouse o seleccionarlos con un toque aparece el mensaje en una región `status`, sin
+interceptar la acción ni exigir un segundo toque. Escape lo descarta. La ayuda usa la capa superior
+Popover cuando está disponible (posición fija como respaldo), ajustada a los bordes de la pantalla
+y con texto multilínea; no queda recortada por paneles ni se mezcla con los iconos.
+Las pestañas **Panorama / Iniciar / Agregar y editar**, los días del calendario y los nombres
+de las microacciones SOS conservan su texto visible porque son opciones de navegación/contenido.
+Los cuadritos mantienen los mismos eventos de arrastre y alternativa de orden por teclado.
 
 ## Preparar y probar
 
@@ -109,6 +118,7 @@ Todas las rutas requieren la cookie de sesión habitual, mediante `getUserId`:
   | `reorderActivity` | `groupId`, `activityId`, `position` |
   | `archiveActivity` | `groupId`, `activityId` |
   | `start`, `complete` | `groupId`, `activityId` |
+  | `uncomplete` | `groupId`, `activityId`, `date` opcional (si se envía, debe ser hoy en la zona del registro) |
   | `completeGroup` | `groupId` |
   | `pause`, `resume`, `finish` | `sessionId` |
 
@@ -132,6 +142,11 @@ temporizador. El orden devuelto por el servidor determina la lista y la siguient
   Editar, agregar o archivar después **no recalcula ni invalida logros anteriores**, incluso ese mismo día.
   Cambiar la meta solo cambia los días faltantes. Agregar actividades afecta futuras confirmaciones sin
   deshacer un logro ya obtenido; eliminar actividades no concede por sí solo un día retroactivo.
+  **Excepción explícita por corrección voluntaria de hoy:** desmarcar una actividad con `uncomplete`
+  quita su completitud de la fecha local actual y, si el grupo deja de estar completo, quita únicamente
+  su logro/snapshot de ese día. No cambia otros días, otros grupos ni sesiones o tiempos medidos.
+  Reconfirmar todas las actividades vigentes restaura un solo logro y captura el conjunto de ese momento.
+  No es un castigo ni una pérdida por descanso; editar configuración sigue sin revocar logros.
 - Eliminar archiva, con confirmación en interfaz; no borra sesiones, completitudes ni logros.
   Una actividad con temporizador activo/en pausa no puede editarse ni archivarse; su grupo tampoco puede
   archivarse. Primero hay que finalizar el temporizador. Nombres y duración medidos quedan fotografiados
@@ -148,7 +163,10 @@ temporizador. El orden devuelto por el servidor determina la lista y la siguient
 - El check **Terminada hoy** usa `completedToday` de la fecha local actual del backend, no de la
   fecha histórica seleccionada en Panorama ni de almacenamiento decorativo del navegador.
   Requiere la misma confirmación que **Terminada** y se marca solo tras sincronizar la escritura.
-  Completado, queda bloqueado hasta el siguiente día local; no es un control para deshacer logros.
+  Puede desmarcarse para reabrir la actividad **hoy**, previa confirmación que explica si se descontará
+  el día logrado del grupo. El histórico de Panorama es de solo lectura. El comando usa UUID/versión
+  y almacenamiento privado existentes; reintentos idénticos no vuelven a deshacer una recompletitud posterior.
+  La UI envía la fecha de hoy; si cruza medianoche antes de procesarse, se rechaza con 409 para sincronizar.
 - La bandera SVG accesible **Completar grupo**, con título y ayuda visible «Marca todas las actividades…»,
   pide confirmación explícita de completar el grupo entero. `completeGroup` confirma todas las
   actividades activas con un único comando/versión y una sola transacción; ignora las archivadas,
@@ -187,12 +205,15 @@ no puede recuperarse el comando incierto después de recargar.
 
 ## Pestañas, panorama y calendario
 
-- Orden fijo: **Panorama** (inicial), **Iniciar**, **Agregar y editar**. Flechas izquierda/derecha,
+- Orden fijo: **Panorama** (inicial, ojo), **Iniciar** (bandera), **Agregar y editar** (plus),
+  **Tienda** (shop, al final). Son pestañas solo-icono con nombre accesible y la ayuda descriptiva compartida.
+  Tienda muestra «Próximamente / En desarrollo»: sin productos, pagos, monedas ni backend nuevo.
+  Flechas izquierda/derecha,
   Inicio y Fin cambian y enfocan las pestañas; Tab accede al panel y sus controles.
   Los paneles se ocultan sin desmontar los componentes: ambos temporizadores, borradores,
   reintentos, recuperación y sincronización permanecen activos al cambiar de pestaña.
   **Iniciar** contiene selección, SOS opcional y temporizadores; el CRUD de grupos, actividades y
-  tareas libres está exclusivamente al final. No hay formularios de alta en Panorama.
+  tareas libres está exclusivamente en Agregar y editar. No hay formularios de alta en Panorama.
 - Totales del mes seleccionado hasta hoy: milisegundos efectivos de sesiones de actividades
   (incluye tramos parciales de sesiones en curso/en pausa al sincronizar), completitudes únicas
   por actividad/fecha y días logrados por grupo. Dos grupos logrados el mismo día cuentan dos.
@@ -219,6 +240,10 @@ no puede recuperarse el comando incierto después de recargar.
   Su pequeña carrera es únicamente decorativa, no suma tiempo ni avance y no predice logros.
   La imagen es decorativa para lectores de pantalla; `prefers-reduced-motion: reduce` elimina tanto
   su animación como la transición de posición. No se descargan imágenes nuevas.
+- En Iniciar y Panorama, un helper compartido muestra además **Progreso diario · Hoy**:
+  actividades completadas hoy / total vigente, pendientes y porcentaje. Solo todas las actividades
+  vigentes completadas dan 100%; sin actividades muestra 0/0, 0 pendientes y 0%, nunca un día completo.
+  Esta barra no depende de la fecha histórica seleccionada ni sustituye la carrera/meta acumulada.
 - Mes anterior/siguiente y **Hoy** consultan un mes agregado; seleccionar otro día del mismo mes
   no hace peticiones. El día enumera grupos activos actuales y cualquier grupo archivado con
   evidencia en esa fecha. Muestra estado completo/parcial/sin actividad, actividades evaluadas,

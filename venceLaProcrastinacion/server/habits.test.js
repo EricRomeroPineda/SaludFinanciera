@@ -22,6 +22,58 @@ function fixture(zone = 'America/Mexico_City', start = '2026-12-01T16:00:00Z') {
 }
 const activity = (activityId = 2) => ({ groupId: 1, activityId })
 
+test('uncomplete revokes only today, preserves real sessions and other snapshots, and recompletion restores one achievement', () => {
+  const f = fixture()
+  f.send('completeGroup', { groupId: 1 })
+  const yesterday = structuredClone(f.state.days[0])
+  const previousCompletions = structuredClone(f.state.completions)
+  f.advance(86400000)
+  f.send('createGroup', { title: 'Otro', goalDays: 2 })
+  f.send('addActivity', { groupId: 4, title: 'Otra', durationSeconds: 60 })
+  f.send('completeGroup', { groupId: 4 })
+  f.send('start', activity())
+  f.advance(11000)
+  f.send('completeGroup', { groupId: 1 })
+  const sessions = structuredClone(f.state.sessions)
+  const otherDay = structuredClone(f.state.days.find((item) => item.groupId === 4))
+  const undo = f.body('uncomplete', { ...activity(), date: '2026-12-02' })
+  applyHabitCommand(f.state, undo, f.now)
+  assert.equal(f.read().groups[0].activities[0].completedToday, false)
+  assert.deepEqual(f.read().groups[0].achievedDays, ['2026-12-01'])
+  assert.deepEqual(f.state.days, [yesterday, otherDay])
+  assert.deepEqual(f.state.sessions, sessions)
+  assert.deepEqual(f.state.completions.filter((item) => item.date === '2026-12-01'), previousCompletions)
+  assert.equal(f.read().report.find((item) => item.activityId === 2).elapsedMs, 11000)
+  f.send('uncomplete', activity())
+  assert.deepEqual(f.state.days, [yesterday, otherDay])
+  f.send('complete', activity())
+  f.send('complete', activity())
+  assert.deepEqual(f.read().groups[0].achievedDays, ['2026-12-01', '2026-12-02'])
+  assert.equal(f.state.days.filter((item) => item.groupId === 1 && item.date === '2026-12-02').length, 1)
+  const reloaded = JSON.parse(JSON.stringify(f.state))
+  applyHabitCommand(reloaded, undo, f.now)
+  assert.deepEqual(reloaded, f.state, 'replaying the old undo must not undo the later recompletion')
+  assert.throws(() => applyHabitCommand(reloaded, { ...undo, activityId: 3 }, f.now), { statusCode: 409 })
+  assert.throws(() => f.send('uncomplete', { ...activity(), version: 0 }), { statusCode: 409 })
+  assert.throws(() => f.send('uncomplete', { ...activity(), date: '2026-12-01' }), { statusCode: 409 })
+  f.advance(3 * 86400000)
+  applyHabitCommand(reloaded, undo, f.now)
+  assert.deepEqual(reloaded, f.state)
+})
+
+test('uncomplete leaves an unrelated running or paused timer untouched and never creates missing achievements', () => {
+  for (const paused of [false, true]) {
+    const f = fixture()
+    f.send('complete', activity())
+    f.send('start', activity(3))
+    if (paused) f.send('pause', { sessionId: 4 })
+    const sessions = structuredClone(f.state.sessions)
+    f.send('uncomplete', activity())
+    assert.deepEqual(f.state.sessions, sessions)
+    assert.equal(f.state.days.length, 0)
+  }
+})
+
 test('goals/durations/names/order/timezone and calendar dates are validated', () => {
   const f = fixture()
   for (const goalDays of [0, 3651, 1.5, '21']) {

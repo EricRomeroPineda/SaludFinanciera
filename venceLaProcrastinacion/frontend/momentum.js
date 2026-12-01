@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-helpers.js'
 import './habits.js'
-import { actionIcon, actionIconStyles } from './action-icons.js'
+import { actionIcon, actionButtonContent, actionHelpRegion, ActionHelpController, actionIconStyles } from './action-icons.js'
 
 export class AjoMomentum extends LitElement {
   static properties = {
@@ -49,6 +49,7 @@ export class AjoMomentum extends LitElement {
 
   constructor() {
     super()
+    this.actionHelp = new ActionHelpController(this)
     this.tasks = []
     this.timer = null
     this.loading = true
@@ -184,11 +185,12 @@ export class AjoMomentum extends LitElement {
       <p class="time" role="timer" aria-label="Tiempo restante">${clockLabel(remainingMs(this.timer, this.now))}</p>
       <p role="status">${this.timer.status === 'paused' ? 'En pausa' : 'En enfoque'}</p>
       <div class="actions">
-        <button class="primary" ?disabled=${this.disabled || !!this.pendingCommand}
+        <button class="primary" data-action-help aria-label=${this.timer.status === 'paused' ? 'Reanudar enfoque' : 'Pausar enfoque'}
+          title=${this.timer.status === 'paused' ? 'Reanuda el temporizador de enfoque.' : 'Pausa el temporizador sin sumar tiempo durante la pausa.'} ?disabled=${this.disabled || !!this.pendingCommand}
           @click=${() => this.sendTimer(this.timer.status === 'paused' ? 'resume' : 'pause')}>
-          ${actionIcon(this.timer.status === 'paused' ? 'play' : 'pause')}
-          ${this.timer.status === 'paused' ? 'Reanudar' : 'Pausar'}</button>
-        <button ?disabled=${this.disabled || !!this.pendingCommand} @click=${() => this.sendTimer('finish')}>${actionIcon('stop')}Finalizar enfoque</button>
+          ${actionButtonContent(this.timer.status === 'paused' ? 'play' : 'pause', this.timer.status === 'paused' ? 'Reanudar' : 'Pausar')}</button>
+        <button data-action-help aria-label="Finalizar enfoque" title="Detiene el temporizador sin marcar la tarea terminada."
+          ?disabled=${this.disabled || !!this.pendingCommand} @click=${() => this.sendTimer('finish')}>${actionButtonContent('stop', 'Finalizar enfoque')}</button>
       </div>
       <p class="muted">Puedes salir o recargar: el tiempo sigue en el servidor. Finalizar no completa la tarea automáticamente.</p>`
     return html`
@@ -199,17 +201,18 @@ export class AjoMomentum extends LitElement {
             ${pending.map((task) => html`<option value=${task.id} ?selected=${String(task.id) === this.selectedId}>${task.title}</option>`)}
           </select>
         </label>
-        <button type="button" aria-expanded=${this.sos ? 'true' : 'false'} ?disabled=${this.disabled}
-          @click=${() => { this.sos = !this.sos }}>${actionIcon('help')}Ajo SOS · Opcional</button>
+        <button type="button" data-action-help aria-label="Ajo SOS · Opcional" title="Muestra u oculta propuestas de primeros pasos; puedes elegir una o usar tu tarea."
+          aria-expanded=${this.sos ? 'true' : 'false'} ?disabled=${this.disabled}
+          @click=${() => { this.sos = !this.sos }}>${actionButtonContent('help', 'Ajo SOS · Opcional')}</button>
         ${this.sos ? html`<div class="sos">
           <strong>Elige un primer paso y adáptalo</strong>
           <p>Propuestas locales fijas, sin IA externa. No necesitas explicar cómo te sientes.</p>
           ${microactions(this.tasks.find((task) => String(task.id) === this.selectedId)?.title || '').map((action) => html`
             <button type="button" @click=${() => { this.action = action; this.sos = false }}>${actionIcon('check')}${action}</button>`)}
-          <button type="button" @click=${() => {
+          <button type="button" data-action-help aria-label="Saltar SOS y usar mi tarea" title="Usa el nombre de tu tarea como primer paso editable y cierra las propuestas SOS." @click=${() => {
             this.action = this.tasks.find((task) => String(task.id) === this.selectedId)?.title || ''
             this.sos = false
-          }}>${actionIcon('right')}Saltar SOS y usar mi tarea</button>
+          }}>${actionButtonContent('right', 'Saltar SOS y usar mi tarea')}</button>
         </div>` : ''}
         <label>Primer paso (editable, sin SOS si prefieres)
           <textarea required maxlength="240" .value=${this.action} ?disabled=${this.disabled}
@@ -220,12 +223,14 @@ export class AjoMomentum extends LitElement {
             ${[120, 300, 600, 1500].map((seconds) => html`<option value=${seconds} ?selected=${seconds === this.duration}>${seconds / 60} minutos</option>`)}
           </select>
         </label>
-        <button class="primary" type="submit" ?disabled=${this.disabled || !!this.pendingCommand || !this.action.trim()}>${actionIcon('play')}Iniciar enfoque</button>
+        <button class="primary" type="submit" data-action-help aria-label="Iniciar enfoque" title="Inicia el temporizador de la tarea con el primer paso y la duración elegidos."
+          ?disabled=${this.disabled || !!this.pendingCommand || !this.action.trim()}>${actionButtonContent('play', 'Iniciar enfoque')}</button>
       </form>` : html`<p>Crea una tarea pendiente para dar tu primer paso.</p>`}`
   }
 
   render() {
     return html`
+      ${actionHelpRegion()}
       <header>
         <img src="/Ajolote financiero mexicano sonriente.png" alt="Ajo, tu compañero de enfoque" />
         <div><h1>Ajo Momentum</h1><p>Un pendiente, un pequeño paso, a tu ritmo.</p><small>Modo local · Sin IA externa · Solo tú ves tus tareas</small></div>
@@ -233,13 +238,15 @@ export class AjoMomentum extends LitElement {
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
       ${this.pendingCommand ? html`<p class="notice">No se confirmó la respuesta del servidor.
-        <button ?disabled=${this.disabled} @click=${() => this.sendTimer()}>${actionIcon('retry')}Reintentar comando pendiente</button></p>` : ''}
+        <button data-action-help aria-label="Reintentar comando pendiente" title="Reenvía el mismo comando de enfoque cuya respuesta no se confirmó, sin duplicarlo."
+          ?disabled=${this.disabled} @click=${() => this.sendTimer()}>${actionButtonContent('retry', 'Reintentar comando pendiente')}</button></p>` : ''}
       ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
       <ajo-habits .tasks=${this.tasks} aria-busy=${this.disabled ? 'true' : 'false'}>
         <section slot="task-focus" aria-labelledby="focus-heading">
           <h2 id="focus-heading">Enfoque de tareas libres</h2>
           ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
-          <p><button ?disabled=${this.disabled} @click=${this.load}>${actionIcon('retry')}Actualizar desde el servidor</button></p>
+          <p><button data-action-help aria-label="Actualizar desde el servidor" title="Sincroniza las tareas y el temporizador con el servidor."
+            ?disabled=${this.disabled} @click=${this.load}>${actionButtonContent('retry', 'Actualizar desde el servidor')}</button></p>
         </section>
         <section slot="task-manage" aria-labelledby="tasks-heading">
           <h2 id="tasks-heading">Mis tareas libres</h2>
@@ -250,8 +257,11 @@ export class AjoMomentum extends LitElement {
                 @input=${(event) => { this.title = event.target.value }} />
             </label>
             <div class="actions"><button class=${!this.active && !this.tasks.some((task) => !task.completed) ? 'primary' : ''}
-              type="submit" ?disabled=${this.disabled || !this.title.trim()}>${actionIcon(this.editingId ? 'save' : 'plus')}${this.editingId ? 'Guardar tarea' : 'Agregar tarea'}</button>
-              ${this.editingId ? html`<button type="button" @click=${() => { this.editingId = null; this.title = '' }}>${actionIcon('x')}Cancelar edición</button>` : ''}
+              type="submit" data-action-help aria-label=${this.editingId ? 'Guardar tarea' : 'Agregar tarea'}
+              title=${this.editingId ? 'Guarda el nuevo nombre de la tarea.' : 'Crea una tarea libre con el nombre escrito.'}
+              ?disabled=${this.disabled || !this.title.trim()}>${actionButtonContent(this.editingId ? 'save' : 'plus', this.editingId ? 'Guardar tarea' : 'Agregar tarea')}</button>
+              ${this.editingId ? html`<button type="button" data-action-help aria-label="Cancelar edición" title="Descarta el borrador y sale de la edición sin guardar."
+                @click=${() => { this.editingId = null; this.title = '' }}>${actionButtonContent('x', 'Cancelar edición')}</button>` : ''}
             </div>
           </form>
           ${!this.loading && !this.tasks.length ? html`<p>Aún no hay tareas. Agrega algo pequeño para comenzar.</p>` : ''}
@@ -260,13 +270,14 @@ export class AjoMomentum extends LitElement {
             return html`<li>
               <strong class=${task.completed ? 'task-title done' : 'task-title'}>${task.title}</strong>
               <div class="actions">
-                <button ?disabled=${this.disabled || locked} aria-label=${`${task.completed ? 'Reabrir' : 'Completar'}: ${task.title}`}
-                  @click=${() => this.mutate(`/api/momentum/tasks/${task.id}`, 'PATCH', { completed: !task.completed })}>${actionIcon(task.completed ? 'retry' : 'check')}${task.completed ? 'Reabrir' : 'Completar'}</button>
-                <button class="action-edit" ?disabled=${this.disabled || locked} aria-label=${`Editar: ${task.title}`} @click=${() => {
+                <button data-action-help title=${task.completed ? 'Vuelve a marcar esta tarea como pendiente.' : 'Marca esta tarea libre como completada.'}
+                  ?disabled=${this.disabled || locked} aria-label=${`${task.completed ? 'Reabrir' : 'Completar'}: ${task.title}`}
+                  @click=${() => this.mutate(`/api/momentum/tasks/${task.id}`, 'PATCH', { completed: !task.completed })}>${actionButtonContent(task.completed ? 'retry' : 'check', task.completed ? 'Reabrir' : 'Completar')}</button>
+                <button class="action-edit" data-action-help title="Abre el nombre de esta tarea para editarlo." ?disabled=${this.disabled || locked} aria-label=${`Editar: ${task.title}`} @click=${() => {
                   this.editingId = task.id; this.title = task.title
                   this.updateComplete.then(() => this.renderRoot.querySelector('input')?.focus())
-                }}>${actionIcon('edit')}Editar</button>
-                <button class="action-delete" ?disabled=${this.disabled || locked} aria-label=${`Eliminar: ${task.title}`} @click=${() => this.deleteTask(task)}>${actionIcon('trash')}Eliminar</button>
+                }}>${actionButtonContent('edit', 'Editar')}</button>
+                <button class="action-delete" data-action-help title="Solicita confirmación antes de eliminar esta tarea." ?disabled=${this.disabled || locked} aria-label=${`Eliminar: ${task.title}`} @click=${() => this.deleteTask(task)}>${actionButtonContent('trash', 'Eliminar')}</button>
               </div>
               ${locked ? html`<small>Finaliza el enfoque para modificar esta tarea.</small>` : ''}
             </li>`

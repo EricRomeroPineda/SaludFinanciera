@@ -1,6 +1,14 @@
 import { html } from 'lit'
 
+export function dailyGroupProgress(group) {
+  const activities = group.activities.filter((item) => !item.archived)
+  const total = activities.length
+  const completed = activities.filter((item) => item.completedToday).length
+  return { total, completed, pending: total - completed, percent: total ? completed / total * 100 : 0 }
+}
+
 export function renderGroupProgress(group) {
+  const daily = dailyGroupProgress(group)
   const achieved = group.achievedDays.length
   const value = Math.min(group.goalDays, achieved)
   return html`<div class="goal">
@@ -12,5 +20,10 @@ export function renderGroupProgress(group) {
       </span>
     </div>
     <small>Meta de días acumulados · Ajo corre como animación decorativa; solo los días logrados mueven su posición.</small>
+    <p>Progreso diario · Hoy: ${daily.completed}/${daily.total} actividades completadas · ${daily.pending} pendientes · ${Math.floor(daily.percent)}%</p>
+    <progress aria-label=${`Progreso diario de ${group.title}: actividades completadas hoy`}
+      aria-valuetext=${`${daily.completed} de ${daily.total} actividades completadas hoy; ${daily.pending} pendientes`}
+      max=${daily.total || 1} value=${daily.completed}></progress>
+    ${!daily.total ? html`<small>Sin actividades vigentes; 0/0 no representa un día completo.</small>` : ''}
   </div>`
 }

@@ -398,6 +398,39 @@ test('habit routes isolate owners, persist reloads, serialize duplicate commands
   }
 })
 
+test('uncomplete persists atomically under owner scope, rolls back failures, and replays without undoing a later completion', async (t) => {
+  const db = database(t)
+  let key = 500
+  const path = '/habits?timezone=UTC'
+  const body = (command, version, fields = {}) => ({ command, version, commandId: uuid(++key), timezone: 'UTC', ...fields })
+  const post = (payload, user = 7) => route(path, 'POST', payload, user)
+  for (const user of [7, 8]) {
+    await post(body('createGroup', 0, { title: `Privado ${user}`, goalDays: 2 }), user)
+    await post(body('addActivity', 1, { groupId: 1, title: 'Leer', durationSeconds: 120 }), user)
+    await post(body('completeGroup', 2, { groupId: 1 }), user)
+  }
+  const foreign = structuredClone(db.documents.get(8))
+  const before = structuredClone(db.documents.get(7))
+  const undo = body('uncomplete', 3, { groupId: 1, activityId: 2, userId: 8 })
+  db.failHabitSave()
+  await assert.rejects(() => post(undo), /Synthetic habit write failure/)
+  assert.deepEqual(db.documents.get(7), before)
+  const attempts = await Promise.all([post(undo), post(undo)])
+  assert.deepEqual(attempts[0], attempts[1])
+  assert.equal(attempts[0].groups[0].activities[0].completedToday, false)
+  assert.equal(attempts[0].groups[0].achievedDays.length, 0)
+  assert.deepEqual(db.documents.get(8), foreign)
+  await rejects(() => post(body('uncomplete', 4, { groupId: 99, activityId: 2 })), 404)
+  await rejects(() => post(body('uncomplete', 0, { groupId: 1, activityId: 2 })), 409)
+  await post(body('complete', 4, { groupId: 1, activityId: 2 }))
+  await post(undo)
+  const reloaded = await route(path)
+  assert.equal(reloaded.groups[0].activities[0].completedToday, true)
+  assert.equal(reloaded.groups[0].achievedDays.length, 1)
+  assert.deepEqual(reloaded.overview.totals, { elapsedMs: 0, completed: 1, achieved: 1 })
+  assert.deepEqual(db.documents.get(8), foreign)
+})
+
 test('habit write failure rolls back history/idempotency and active archive races cannot orphan a timer', async (t) => {
   const db = database(t)
   let version = 0, key = 200

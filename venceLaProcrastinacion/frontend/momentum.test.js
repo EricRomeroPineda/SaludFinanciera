@@ -19,7 +19,7 @@ function component() {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
 
-test('free-task actions preserve visible/accessibility labels and distinguish editing, deletion, completion and timer controls', () => {
+test('free-task actions preserve screenreader labels and distinguish editing, deletion, completion and timer controls', () => {
   const instance = component()
   instance.tasks = tasks()
   instance.timer = idle()
@@ -27,21 +27,57 @@ test('free-task actions preserve visible/accessibility labels and distinguish ed
   const markup = flatten(instance.render())
   const buttons = markup.match(/<button\b[\s\S]*?<\/button>/g)
   const button = (label) => buttons.find((item) => item.includes(`aria-label=${label}`))
-  assert.match(button('Editar: Preparar informe'), /class="action-edit"[\s\S]*data-icon=edit[\s\S]*Editar<\/button>/)
-  assert.match(button('Eliminar: Preparar informe'), /class="action-delete"[\s\S]*data-icon=trash[\s\S]*Eliminar<\/button>/)
-  assert.match(button('Completar: Preparar informe'), /data-icon=check[\s\S]*Completar<\/button>/)
-  assert.match(button('Reabrir: Leer notas'), /data-icon=retry[\s\S]*Reabrir<\/button>/)
-  assert.match(markup, /data-icon=save[\s\S]*Guardar tarea<\/button>/)
-  assert.match(markup, /data-icon=x[\s\S]*Cancelar edición<\/button>/)
-  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Iniciar enfoque<\/button>/)
+  assert.match(button('Editar: Preparar informe'), /class="action-edit"[\s\S]*data-icon=edit[\s\S]*Editar<\/span><\/button>/)
+  assert.match(button('Eliminar: Preparar informe'), /class="action-delete"[\s\S]*data-icon=trash[\s\S]*Eliminar<\/span><\/button>/)
+  assert.match(button('Completar: Preparar informe'), /data-icon=check[\s\S]*Completar<\/span><\/button>/)
+  assert.match(button('Reabrir: Leer notas'), /data-icon=retry[\s\S]*Reabrir<\/span><\/button>/)
+  assert.match(markup, /data-icon=save[\s\S]*Guardar tarea<\/span><\/button>/)
+  assert.match(markup, /data-icon=x[\s\S]*Cancelar edición<\/span><\/button>/)
+  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Iniciar enfoque<\/span><\/button>/)
   instance.timer = { ...idle(), status: 'running', taskId: 1 }
   const running = flatten(instance.renderTimer())
-  assert.match(running, /data-icon=pause[\s\S]*Pausar<\/button>/)
-  assert.match(running, /data-icon=stop[\s\S]*Finalizar enfoque<\/button>/)
+  assert.match(running, /data-icon=pause[\s\S]*Pausar<\/span><\/button>/)
+  assert.match(running, /data-icon=stop[\s\S]*Finalizar enfoque<\/span><\/button>/)
   assert.match(running, /Finalizar no completa la tarea automáticamente/)
   instance.timer = { ...instance.timer, status: 'paused' }
-  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Reanudar<\/button>/)
+  assert.match(flatten(instance.renderTimer()), /data-icon=play[\s\S]*Reanudar<\/span><\/button>/)
   assert.match(AjoMomentum.styles.cssText, /button\.action-edit/)
+})
+
+test('all free-task actions are icon-only with names and explanations, but SOS microaction choices stay readable', () => {
+  const instance = component()
+  instance.tasks = tasks()
+  instance.timer = idle()
+  instance.selectedId = '1'
+  instance.sos = true
+  instance.pendingCommand = { commandId: 'pending' }
+  const views = [instance.render()]
+  instance.editingId = 1
+  views.push(instance.render())
+  for (const status of ['running', 'paused']) {
+    instance.timer = { ...idle(), taskId: 1, status }
+    views.push(instance.render())
+  }
+  let choices = 0
+  let actions = 0
+  for (const view of views) {
+    for (const button of flatten(view).match(/<button\b[\s\S]*?<\/button>/g)) {
+      const body = button.slice(button.indexOf('>') + 1, button.lastIndexOf('</button>'))
+      const visible = body.replace(/<svg[\s\S]*?<\/svg>|<span class="action-label">[\s\S]*?<\/span>/g, '').trim()
+      if (!button.includes('data-action-help')) {
+        assert.ok(microactions('Preparar informe').includes(visible), visible)
+        choices++
+        continue
+      }
+      actions++
+      const attrs = button.slice(0, button.indexOf('>'))
+      assert.match(attrs, /aria-label=(?:"[^"]+"|[^>\n]+)/)
+      assert.match(attrs, /title=(?:"[^"]{20,}"|[^>\n]{20,})/)
+      assert.equal(visible, '', attrs)
+    }
+  }
+  assert.equal(choices, 6)
+  assert.ok(actions > 40)
 })
 
 test('local SOS is deterministic, editable and skippable; clock never goes negative', () => {

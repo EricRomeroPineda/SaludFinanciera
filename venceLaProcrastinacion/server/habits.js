@@ -133,7 +133,7 @@ export function applyHabitCommand(state, body, now) {
   if (command === 'createGroup') {
     state.groups.push({ id: id(state), title: text(body.title, 120, 'Grupo'),
       goalDays: integer(body.goalDays, 1, 3650, 'Meta de días'), activities: [], archived: false })
-  } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'reorderActivity', 'start', 'complete', 'completeGroup'].includes(command)) {
+  } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'reorderActivity', 'start', 'complete', 'uncomplete', 'completeGroup'].includes(command)) {
     const group = groupById(state, body.groupId)
     if (command === 'editGroup') {
       group.title = text(body.title, 120, 'Grupo')
@@ -157,7 +157,21 @@ export function applyHabitCommand(state, body, now) {
       for (const activity of activities) completion(state, group, activity, now)
     } else {
       const activity = activityById(group, body.activityId)
-      if (command === 'reorderActivity') {
+      if (command === 'uncomplete') {
+        const date = localDate(now, zone)
+        if (body.date !== undefined && reportDate(body.date) !== date) {
+          throw invalid('Solo puedes reabrir actividades de hoy. Actualiza el registro.', 409)
+        }
+        const matches = (item) => item.groupId === group.id && item.activityId === activity.id && item.date === date
+        if (state.completions.some(matches)) {
+          state.completions = state.completions.filter((item) => !matches(item))
+          const required = orderedActivities(group)
+          if (!required.every((item) => state.completions.some((done) => done.activityId === item.id && done.date === date))) {
+            // Only a voluntary correction can revoke today's achievement; sessions and other dates stay intact.
+            state.days = state.days.filter((item) => item.groupId !== group.id || item.date !== date)
+          }
+        }
+      } else if (command === 'reorderActivity') {
         normalizeOrder(group, activity, integer(body.position, 1, 100000, 'Orden'))
       } else if (command === 'editActivity' || command === 'archiveActivity') {
         if (session?.activityId === activity.id) throw invalid('Finaliza el temporizador antes de modificar esta actividad.', 409)

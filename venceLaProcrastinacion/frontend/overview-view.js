@@ -1,6 +1,6 @@
 import { html, svg } from 'lit'
 import { renderGroupProgress } from './group-progress.js'
-import { actionIcon } from './action-icons.js'
+import { actionButtonContent } from './action-icons.js'
 
 export function shiftMonth(month, offset) {
   const date = new Date(`${month}-01T12:00:00Z`)
@@ -23,12 +23,13 @@ export function renderOverview(host) {
     <h2>Panorama</h2>
     <p>Zona horaria del registro: <strong>${host.data.timezone}</strong> · Hoy: ${host.data.today}</p>
     <div class="actions" aria-label="Navegar por mes">
-      <button ?disabled=${host.busy || host.syncing} aria-label="Mes anterior"
-        @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>${actionIcon('left')}Mes anterior</button>
+      <button data-action-help title="Muestra el panorama y el calendario del mes anterior." ?disabled=${host.busy || host.syncing} aria-label="Mes anterior"
+        @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>${actionButtonContent('left', 'Mes anterior')}</button>
       <strong>${overview.month}</strong>
-      <button ?disabled=${host.busy || host.syncing} aria-label="Mes siguiente"
-        @click=${() => host.selectMonth(shiftMonth(overview.month, 1))}>${actionIcon('right')}Mes siguiente</button>
-      <button ?disabled=${host.busy || host.syncing} @click=${() => host.selectDay(host.data.today)}>${actionIcon('calendar')}Hoy</button>
+      <button data-action-help title="Muestra el panorama y el calendario del mes siguiente." ?disabled=${host.busy || host.syncing} aria-label="Mes siguiente"
+        @click=${() => host.selectMonth(shiftMonth(overview.month, 1))}>${actionButtonContent('right', 'Mes siguiente')}</button>
+      <button data-action-help aria-label="Hoy" title="Selecciona la fecha actual y muestra su mes y su registro."
+        ?disabled=${host.busy || host.syncing} @click=${() => host.selectDay(host.data.today)}>${actionButtonContent('calendar', 'Hoy')}</button>
     </div>
     <h3>Datos del mes (hasta hoy)</h3>
     <dl class="metrics">
@@ -60,7 +61,7 @@ export function renderOverview(host) {
       <table><caption>Tiempo y avances por día</caption><thead><tr><th>Fecha</th><th>Tiempo efectivo</th><th>Actividades completadas</th><th>Días de grupos</th></tr></thead>
         <tbody>${overview.days.map((day) => html`<tr><th scope="row">${day.date}</th><td>${host.timeLabel(day.elapsedMs)}</td><td>${day.completed}</td><td>${day.achieved}</td></tr>`)}</tbody></table>
     </details>
-    <h3>Progreso de metas acumuladas</h3>
+    <h3>Progreso diario y metas acumuladas</h3>
     ${host.data.groups.map((group) => html`<div class="goal"><strong>${group.title}</strong>
       ${renderGroupProgress(group)}
       <details><summary>Fechas logradas · ${group.title}</summary>${group.achievedDays.join(', ') || 'Todavía ninguna.'}</details></div>`)}
