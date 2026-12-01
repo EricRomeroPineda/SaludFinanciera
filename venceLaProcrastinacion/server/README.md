@@ -207,11 +207,23 @@ no puede recuperarse el comando incierto después de recargar.
 
 - Orden fijo: **Panorama** (inicial, ojo), **Iniciar** (bandera), **Agregar y editar** (plus),
   **Tienda** (shop, al final). Son pestañas solo-icono con nombre accesible y la ayuda descriptiva compartida.
-  Tienda muestra «Próximamente / En desarrollo»: sin productos, pagos, monedas ni backend nuevo.
+  Tienda muestra grupos gratuitos publicados por Admin, con fotos circulares y actividades.
+  Requiere `server/migrations/025-momentum-store.sql` después de 023 y 024.
+  Admin gestiona borradores y publicaciones en Menú principal → Administración → Gestionar grupos.
+  `GET /api/momentum/store` devuelve solo publicaciones; `GET/POST /api/admin/momentum-store`
+  y `PUT /api/admin/momentum-store/:id` exigen rol Admin en el servidor.
+  `importGroup` en `POST /api/momentum/habits` recibe `templateId` y las claves habituales de
+  versión/idempotencia: copia actividades desde MySQL bajo el bloqueo del usuario, nunca desde
+  el cliente. No copia sesiones ni logros ni duplica plantillas activas.
+  Las fotos opcionales (JPG/PNG/WebP de hasta 5 MB) se envían como `imageData` en la misma
+  escritura del grupo y se guardan en MySQL como WebP de 512 × 512. Las copias conservan
+  una referencia a la foto del catálogo; despublicar conserva las copias y su acceso a la foto.
+  No hay cobros ni monedas.
   Flechas izquierda/derecha,
   Inicio y Fin cambian y enfocan las pestañas; Tab accede al panel y sus controles.
-  Los paneles se ocultan sin desmontar los componentes: ambos temporizadores, borradores,
+  Los paneles de hábitos se ocultan sin desmontar los componentes: ambos temporizadores, borradores,
   reintentos, recuperación y sincronización permanecen activos al cambiar de pestaña.
+  Solo el catálogo de Tienda se carga al abrir su pestaña y se vuelve a consultar al regresar.
   **Iniciar** contiene selección, SOS opcional y temporizadores; el CRUD de grupos, actividades y
   tareas libres está exclusivamente en Agregar y editar. No hay formularios de alta en Panorama.
 - **Agregar y editar** comienza con los accesos solo-icono **Nuevo grupo** y **Nueva tarea libre**;

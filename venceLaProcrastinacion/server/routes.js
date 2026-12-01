@@ -3,6 +3,7 @@ import { pool } from '../../server/db.js'
 import { expireTimer, invalid, positiveId, text, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
 import { applyHabitCommand, expireHabitSession, habitsSnapshot, initialHabits, reportDate, timezone } from './habits.js'
 import { habitsOverview, reportMonth } from './overview.js'
+import { getStoreGroup, handleMomentumStoreRoute } from './store.js'
 
 const stateSql = `SELECT id_tarea AS taskId, estado AS status, microaccion AS action,
   duracion_segundos AS durationSeconds, transcurrido_ms AS elapsedMs, inicio_ms AS startedAtMs,
@@ -40,6 +41,7 @@ async function withState(userId, operation) {
 }
 
 export async function handleMomentumRoute(request, response, url, { getUserId, readJson, sendJson }) {
+  if (await handleMomentumStoreRoute(request, response, url, { getUserId, readJson, sendJson })) return true
   if (url.pathname !== '/api/momentum' && !url.pathname.startsWith('/api/momentum/')) return false
   const userId = await getUserId(request, response)
   if (!userId) return true
@@ -56,7 +58,10 @@ export async function handleMomentumRoute(request, response, url, { getUserId, r
       const [[record]] = await connection.execute('SELECT documento FROM momentum_habitos WHERE id_usuario = ? FOR UPDATE', [userId])
       const state = record ? (typeof record.documento === 'string' ? JSON.parse(record.documento) : record.documento) : initialHabits()
       const expired = expireHabitSession(state, now)
-      if (body) applyHabitCommand(state, body, now)
+      if (body) {
+        const template = body.command === 'importGroup' ? await getStoreGroup(connection, body.templateId) : null
+        applyHabitCommand(state, body, now, template)
+      }
       if (body || expired) await connection.execute(`INSERT INTO momentum_habitos (id_usuario, documento) VALUES (?, ?)
         ON DUPLICATE KEY UPDATE documento = VALUES(documento)`, [userId, JSON.stringify(state)])
       return { ...habitsSnapshot(state, now, zone, date), storageKey: `momentum-habits:${userId}`,

@@ -5,12 +5,13 @@ import { renderOverview } from './overview-view.js'
 import { renderGroupProgress } from './group-progress.js'
 import { actionButtonContent, actionHelpRegion, ActionHelpController, actionIconStyles } from './action-icons.js'
 import { EditorDialogController, editorDialogStyles } from './editor-dialog.js'
+import './store.js'
 
 const tabs = [
   ['overview', 'Panorama', 'eye', 'Consulta el panorama, el progreso y el calendario de tus actividades.'],
   ['start', 'Iniciar', 'flag', 'Inicia actividades y consulta o corrige lo completado hoy.'],
   ['manage', 'Agregar y editar', 'plus', 'Agrega y edita tus grupos, actividades y tareas libres.'],
-  ['shop', 'Tienda', 'shop', 'Tienda: próximamente, en desarrollo.'],
+  ['shop', 'Tienda', 'shop', 'Descubre grupos gratuitos y agrégalos a tus hábitos.'],
 ]
 
 export class AjoHabits extends LitElement {
@@ -38,8 +39,9 @@ export class AjoHabits extends LitElement {
     .primary { background: var(--green); color: var(--on-accent, #fff); font-weight: 700; }
     :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .group-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     .group-heading h3 { margin: 0; min-width: 0; }
+    .group-photo { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
     .group-heading .actions { flex-shrink: 0; margin-left: auto; }
     .group-heading > button { flex-shrink: 0; margin-left: auto; }
     li { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -455,6 +457,7 @@ export class AjoHabits extends LitElement {
     const collapsed = this.collapsedGroups.includes(key)
     return html`<article>
       <div class="group-heading">
+        ${group.imageUrl ? html`<img class="group-photo" src=${group.imageUrl} alt=${`Foto de ${group.title}`} />` : ''}
         <h3>${group.title}</h3>
         <div class="actions">
         <button data-action-help aria-label=${`${collapsed ? 'Desglosar' : 'Agrupar'} grupo: ${group.title}`}
@@ -612,9 +615,9 @@ export class AjoHabits extends LitElement {
         ${this.editor === 'group' ? this.renderGroupForm() : this.data?.groups.filter((group) => group.id === this.activityDraft?.groupId).map((group) => this.renderActivityForm(group))}
       </dialog>
       <section role="tabpanel" id="panel-shop" aria-labelledby="tab-shop" tabindex="0" ?hidden=${this.tab !== 'shop'}>
-        <h2>Tienda</h2>
-        <p>Próximamente / En desarrollo</p>
-        <p>La tienda aún no está disponible.</p>
+        ${this.tab === 'shop' ? html`<momentum-store .disabled=${this.disabled}
+          .added=${this.data?.groups.filter((group) => group.templateId).map((group) => group.templateId) || []}
+          @import-group=${(event) => this.send('importGroup', event.detail)}></momentum-store>` : ''}
       </section>
       <button data-action-help aria-label="Actualizar grupos y registro" title="Sincroniza los grupos, las actividades, el temporizador y el panorama con el servidor."
         ?disabled=${this.busy || this.syncing} @click=${this.load}>${actionButtonContent('retry', 'Actualizar grupos y registro')}</button>

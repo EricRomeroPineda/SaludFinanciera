@@ -907,7 +907,11 @@ test('four accessible icon tabs default to Panorama; switching and keyboard navi
     assert.match(tabMarkup[index], /title=/)
     assert.ok(tabMarkup[index].includes(`tabindex=${index === 0 ? '0' : '-1'}`))
   }
-  assert.match(markup, /Próximamente \/ En desarrollo/)
+  assert.match(markup, /Descubre grupos gratuitos/)
+  assert.doesNotMatch(markup, /<momentum-store/)
+  instance.selectTab('shop')
+  assert.match(flatten(instance.render()), /<momentum-store/)
+  instance.selectTab('overview')
   for (const id of ['overview', 'start', 'manage', 'shop']) {
     assert.match(markup, new RegExp(`aria-controls=panel-${id}`))
     assert.match(markup, new RegExp(`id="panel-${id}" aria-labelledby="tab-${id}"`))

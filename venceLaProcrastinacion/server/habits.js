@@ -112,7 +112,7 @@ function completion(state, group, activity, now) {
   }
 }
 
-export function applyHabitCommand(state, body, now) {
+export function applyHabitCommand(state, body, now, storeGroup = null) {
   if (!body || typeof body.commandId !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.commandId)) throw invalid('Clave de comando no válida.')
   const key = body.commandId.toLowerCase()
@@ -130,7 +130,15 @@ export function applyHabitCommand(state, body, now) {
   state.timezone ||= zone
   const { command } = body
   const session = currentSession(state)
-  if (command === 'createGroup') {
+  if (command === 'importGroup') {
+    const templateId = positiveId(body.templateId)
+    if (!storeGroup || storeGroup.id !== templateId || !storeGroup.published) throw invalid('Este grupo ya no está disponible en la tienda.', 404)
+    if (state.groups.some((group) => group.templateId === templateId && !group.archived)) throw invalid('Ya agregaste este grupo a tus hábitos.', 409)
+    state.groups.push({ id: id(state), templateId, title: storeGroup.title, goalDays: storeGroup.goalDays,
+      imageUrl: storeGroup.imageUrl, archived: false,
+      activities: storeGroup.activities.map((activity, index) => ({ id: id(state), title: activity.title,
+        durationSeconds: activity.durationSeconds, position: index + 1, archived: false })) })
+  } else if (command === 'createGroup') {
     state.groups.push({ id: id(state), title: text(body.title, 120, 'Grupo'),
       goalDays: integer(body.goalDays, 1, 3650, 'Meta de días'), activities: [], archived: false })
   } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'reorderActivity', 'start', 'complete', 'uncomplete', 'completeGroup'].includes(command)) {

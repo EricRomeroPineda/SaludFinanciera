@@ -1,5 +1,13 @@
 # Salud Financiera
 
+## Tienda de grupos de Ajo Momentum
+
+Antes de desplegar, respalda MySQL y aplica una sola vez `server/migrations/025-momentum-store.sql`, con las migraciones 023 y 024 ya instaladas. Recompila el frontend y reinicia el backend (`npm run serve`).
+
+En **Menú principal → Administración → Gestionar grupos**, solo Admin puede crear y editar grupos con descripción, meta de días, entre 1 y 50 actividades y foto opcional JPG/PNG/WebP de hasta 5 MB. La imagen se recorta al centro, se convierte a WebP de 512 × 512 y se muestra circular. El catálogo y las fotos se guardan en MySQL; inclúyelos en los respaldos.
+
+Activa **Publicar en la tienda** para mostrar el grupo en **Ajo Momentum → Tienda**. Free, VIP y Admin pueden agregarlo gratis a sus hábitos: se copian nombre, meta y actividades sin sesiones ni logros. La copia se personaliza en **Agregar y editar** sin modificar el catálogo. No se duplica un grupo ya agregado; tras archivarlo puede agregarse de nuevo. Los reintentos del mismo comando son idempotentes. Despublicar no elimina copias existentes. Las fotos se comparten por referencia: sustituir una foto del catálogo actualiza también sus copias; las fotos de borradores solo son accesibles para Admin o usuarios que ya agregaron ese grupo.
+
 ## Asistente Ajo
 
 ### Consejos guardados durante 30 minutos

@@ -67,6 +67,11 @@ function database(t) {
           assert.deepEqual(params, [userId])
           return [documents.has(userId) ? [{ documento: structuredClone(documents.get(userId)) }] : []]
         }
+        if (query.includes('FROM momentum_catalogo')) {
+          assert.match(query, /WHERE id = \?$/)
+          return [params[0] === 7 ? [{ id: 7, title: 'Desde la tienda', description: '', goalDays: 21,
+            published: 1, hasPhoto: 1, activities: JSON.stringify([{ title: 'Leer', durationSeconds: 300 }]) }] : []]
+        }
         if (query.startsWith('INSERT INTO momentum_habitos')) {
           if (failNextHabitSave) { failNextHabitSave = false; throw new Error('Synthetic habit write failure') }
           assert.equal(params[0], userId)
@@ -396,6 +401,28 @@ test('habit routes isolate owners, persist reloads, serialize duplicate commands
   for (const month of ['2026-13', '2026-1', '2026-00', '']) {
     await rejects(() => route(`${path}&month=${month}`), 400)
   }
+})
+
+test('store import uses the habit transaction, survives retries and never copies another user progress', async (t) => {
+  const db = database(t)
+  const body = { command: 'importGroup', templateId: 7, version: 0, commandId: uuid(901), timezone: 'UTC' }
+  db.failHabitSave()
+  await assert.rejects(() => route('/habits', 'POST', body), /Synthetic habit write failure/)
+  assert.equal(db.documents.has(7), false)
+  const [first, duplicate] = await Promise.all([route('/habits', 'POST', body), route('/habits', 'POST', body)])
+  assert.deepEqual(first, duplicate)
+  assert.equal(first.groups.length, 1)
+  assert.equal(first.groups[0].title, 'Desde la tienda')
+  assert.equal(first.groups[0].imageUrl, '/api/momentum/store/7/photo')
+  assert.equal((await route('/habits?timezone=UTC')).groups.length, 1)
+  await rejects(() => route('/habits', 'POST', { ...body, commandId: uuid(902), version: 1 }), 409)
+  const other = await route('/habits', 'POST', body, 8)
+  assert.equal(other.groups.length, 1)
+  assert.equal(other.groups[0].activities[0].completedToday, false)
+  assert.equal(other.session, null)
+  assert.deepEqual(other.groups[0].achievedDays, [])
+  await rejects(() => route('/habits', 'POST', { ...body, templateId: 999, commandId: uuid(903), version: 1 }), 404)
+  assert.equal(db.documents.get(7).groups.length, 1)
 })
 
 test('uncomplete persists atomically under owner scope, rolls back failures, and replays without undoing a later completion', async (t) => {

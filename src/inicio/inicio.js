@@ -24,6 +24,7 @@ import { upcomingSections } from '../sections/sections.js'
 import { sectionIcon } from '../sections/icons.js'
 import '../sections/section-preview.js'
 import '../../venceLaProcrastinacion/frontend/momentum.js'
+import '../../venceLaProcrastinacion/frontend/store.js'
 
 class Inicio extends LitElement {
   static styles = [unsafeCSS(appearanceStyles), unsafeCSS(styles), unsafeCSS(responsiveStyles)]
@@ -362,6 +363,11 @@ class Inicio extends LitElement {
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
       ${keyed(this.user.id, html`<ajo-momentum></ajo-momentum>`)}
     </main>`
+    if (this.activeSection === 'momentum-store-admin') return html`${this.renderHeader()}<main class="dashboard">
+      <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
+      ${this.user.role === 'admin' ? html`<momentum-store admin></momentum-store>`
+        : html`<p class="error-message" role="alert">Solo un administrador puede gestionar estos grupos.</p>`}
+    </main>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
@@ -519,6 +525,12 @@ class Inicio extends LitElement {
             <strong>Gestión de cuentas</strong>
             <span>Consulta usuarios y asigna los roles Admin, Free o VIP.</span>
             <button class="section-menu-link" type="button" @click=${() => { this.activeSection = 'user-management' }}>Gestionar cuentas →</button>
+          </article>
+          <article class="section-menu-card">
+            <span class="section-status active">Solo Admin</span>
+            <strong>Grupos de Ajo Momentum</strong>
+            <span>Crea grupos con fotos circulares y actividades para la tienda.</span>
+            <button class="section-menu-link" type="button" @click=${() => { this.activeSection = 'momentum-store-admin' }}>Gestionar grupos →</button>
           </article></aside>` : ''}
         </div>
         <p class="menu-version">Versión ${packageInfo.version}</p>
