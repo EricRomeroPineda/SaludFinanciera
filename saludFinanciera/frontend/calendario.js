@@ -1,6 +1,6 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
-import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
+import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
 import { addIcon, editIcon } from './record-view.js'
 import './movement-evidence.js'
 import './google-calendar-sync.js'
@@ -121,12 +121,6 @@ class FinancialCalendar extends LitElement {
     this.dispatchEvent(new CustomEvent(action, { detail: movement, bubbles: true, composed: true }))
   }
 
-  movementRowType(item) {
-    if (item.archivedFamily || item.recipientUserId || item.loanId || item.planId
-      || (item.originAccountId && item.destinationAccountId)) return 'transfer'
-    return item.originAccountId ? 'expense' : 'income'
-  }
-
   renderMonthlyTable(monthTitle) {
     const filter = this.assistantFilter
     const items = (this.data?.movements || []).filter((row) => (!filter?.accountId
@@ -162,7 +156,7 @@ class FinancialCalendar extends LitElement {
                 <table>
                   <thead><tr><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Plan</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th><th>Acciones</th></tr></thead>
                   <tbody>${items.map((item) => html`
-                    <tr class=${`register-${this.movementRowType(item)}`}>
+                    <tr class=${`register-${movementRowType(item)}`}>
                       <td><button class="calendar-action" type="button" aria-label=${`Ver movimientos del ${item.date}`}
                         @click=${() => this.showMovementDate(item.date)}>${item.date}</button></td>
                       <td>${movementLabel(item)}</td>

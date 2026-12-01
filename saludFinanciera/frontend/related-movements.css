@@ -5,3 +5,11 @@ th, td { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; 
 th { background: var(--soft); color: var(--muted); }
 td { color: var(--ink); }
 .amount { white-space: nowrap; font-weight: 700; }
+.register-income { --row-background: var(--positive-bg); --row-color: var(--positive); }
+.register-expense { --row-background: var(--negative-bg); --row-color: var(--negative); }
+.register-transfer { --row-background: var(--transfer-bg); --row-color: var(--transfer); }
+tbody tr { background: var(--row-background); }
+tbody td:first-child { border-left: 4px solid var(--row-color); }
+td.operation { color: var(--row-color); font-weight: 700; }
+.register-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.register-legend span { padding: 6px 9px; border: 1px solid var(--row-color); border-radius: 6px; background: var(--row-background); color: var(--row-color); font-size: 11px; }

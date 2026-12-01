@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
+import { movementRowType } from '../movement-labels.js'
 
 registerHooks({
   load(url, context, next) {
@@ -289,7 +290,7 @@ test('general register colors income green, expenses red and card payments blue 
     { id: 7, destinationAccountId: 2, archivedFamily: 'recibida' },
   ]
   const ctx = calendarState({ data: { movements: rows } })
-  assert.deepEqual(rows.map((row) => ctx.movementRowType(row)),
+  assert.deepEqual(rows.map(movementRowType),
     ['income', 'expense', 'transfer', 'transfer', 'transfer', 'transfer', 'transfer'])
   const markup = text(ctx.renderMonthlyTable('noviembre'))
   assert.match(markup, /<tr class=register-income>[\s\S]*?<td>Ingreso<\/td>/)
@@ -300,6 +301,18 @@ test('general register colors income green, expenses red and card payments blue 
   assert.match(markup, /Transferencia \/ pago a tarjeta · Azul/)
   assert.match(markup, /<td>Ahorro<\/td>/)
   assert.match(markup, /Abono a préstamo · Ana/)
+  const related = components.get('finance-related-movements').prototype
+  for (const relation of ['account', 'plan', 'subscription', 'loan']) {
+    const detail = text(related.render.call({ relation, label: 'Detalle', items: rows }))
+    assert.match(detail, /<tr class=register-income>/)
+    assert.match(detail, /<tr class=register-expense>/)
+    assert.equal((detail.match(/<tr class=register-transfer>/g) || []).length, 5)
+    assert.match(detail, /class="operation">Transferencia<\/td>/)
+    assert.match(detail, /class="operation">Ahorro<\/td>/)
+    assert.match(detail, /Ingreso · Verde/)
+    assert.match(detail, /Gasto · Rojo/)
+    assert.match(detail, /Transferencia \/ pago a tarjeta · Azul/)
+  }
 })
 test('monthly table retains more than 250 movements and empty/error/loading states are distinct', () => {
   const ctx = calendarState()

@@ -1,6 +1,6 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
-import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
+import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
 import sharedStyles from '../../src/inicio/styles.css?inline'
 import financeStyles from './styles.css?inline'
 import styles from './related-movements.css?inline'
@@ -53,6 +53,11 @@ class RelatedMovements extends LitElement {
     return html`
       <section class="data-card" aria-label=${`Movimientos de ${this.label}`}>
         <div class="section-heading"><h2>Movimientos de ${this.label}</h2></div>
+        <div class="register-legend" aria-label="Colores del registro">
+          <span class="register-income">Ingreso · Verde</span>
+          <span class="register-expense">Gasto · Rojo</span>
+          <span class="register-transfer">Transferencia / pago a tarjeta · Azul</span>
+        </div>
         ${this.loading ? html`<p role="status">Cargando movimientos…</p>`
           : this.error ? html`
             <p class="error-message" role="alert">${this.error}</p>
@@ -62,10 +67,10 @@ class RelatedMovements extends LitElement {
               <table>
                 <thead><tr><th>ID movimiento</th><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th></tr></thead>
                 <tbody>${this.items.map((item) => html`
-                  <tr>
+                  <tr class=${`register-${movementRowType(item)}`}>
                     <td>${item.id}</td>
                     <td>${item.date || 'Sin fecha'}</td>
-                    <td>${movementLabel(item)}</td>
+                    <td class="operation">${movementLabel(item)}</td>
                     <td>${movementOrigin(item)}</td>
                     <td>${movementDestination(item)}</td>
                     <td>${item.category || 'Sin categoría'}</td>
