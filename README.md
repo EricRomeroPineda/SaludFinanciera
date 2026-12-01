@@ -1,5 +1,16 @@
 # Salud Financiera
 
+## Almacenamiento privado web
+
+La sección Almacenamiento se integra en el menú, el backend y las sesiones existentes.
+La carpeta autorizada es `<PROFILE_PHOTO_DIR>/<carpeta-del-usuario>/almacenamiento`.
+Requiere aplicar manualmente `server/migrations/026-private-storage.sql`, después
+`server/migrations/027-storage-account-removal.sql` e instalar
+las dependencias declaradas antes de usarla. No se ejecutaron pruebas, instalaciones,
+compilaciones ni SQL de esta entrega. Alcance, límites, comandos para el propietario,
+endpoints y guía manual en [almacenamiento/README.md](almacenamiento/README.md).
+Es una implementación web; no incluye Capacitor ni respaldo móvil nativo.
+
 ## Tienda de grupos de Ajo Momentum
 
 Antes de desplegar, respalda MySQL y aplica una sola vez `server/migrations/025-momentum-store.sql`, con las migraciones 023 y 024 ya instaladas. Recompila el frontend y reinicia el backend (`npm run serve`).

@@ -75,7 +75,7 @@ class AccountRemoval extends LitElement {
       <li>Se desvinculará de su familia. Si la creó, se disolverá la familia y sus invitaciones; los demás conservarán sus propios datos.</li>
       <li>Los pagos y transferencias compartidos quedarán como historial de solo lectura para el otro integrante, sin identificar la cuenta desvinculada y sin modificar su saldo. Se retirarán las evidencias del usuario que está borrando sus datos.</li>
       <li>${this.action === 'clear' ? 'Se conservarán el usuario, contraseña, correo, foto, tema y rol para empezar de nuevo.'
-        : 'También se eliminarán el perfil, foto, correo, rol y acceso. La sesión dejará de funcionar.'}</li>
+        : 'También se eliminarán el perfil, foto, correo, rol, acceso y todos los datos de la nube privada, incluyendo originales, álbumes, respaldos y papelera. Se borrará la subcarpeta almacenamiento del usuario; si el disco no está disponible, su eliminación quedará pendiente y se mostrará una advertencia. La sesión dejará de funcionar.'}</li>
       <li>No se puede deshacer desde la aplicación. No se cancelan suscripciones ni pagos reales con bancos o proveedores; los respaldos previos del servidor no se modifican.</li>
     </ul>`
   }
@@ -106,7 +106,7 @@ class AccountRemoval extends LitElement {
       <dialog id="removal-final" aria-labelledby="removal-final-title" @cancel=${this.cancel}>
         <form @submit=${this.submit}>
           <h3 id="removal-final-title">Última confirmación: ¿estás totalmente seguro?</h3>
-          <p>Eliminarás definitivamente a <strong>${this.userName}</strong> (ID ${this.userId}), su perfil, acceso y datos financieros. No podrás recuperarlos desde la aplicación.</p>
+          <p>Eliminarás definitivamente a <strong>${this.userName}</strong> (ID ${this.userId}), su perfil, acceso, datos financieros y toda su nube privada con sus archivos originales. No podrás recuperarlos desde la aplicación.</p>
           <p>La familia se desvinculará o disolverá; el historial compartido del otro integrante se conservará sin cambiar su saldo. Los respaldos anteriores no se eliminan.</p>
           <label>${this.admin ? 'Tu contraseña de administrador' : 'Tu contraseña actual'}<input name="password" type="password" autocomplete="current-password" required ?disabled=${this.busy} /></label>
           ${this.step === 2 && this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}

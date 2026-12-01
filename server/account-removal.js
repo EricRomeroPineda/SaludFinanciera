@@ -5,6 +5,7 @@ import { protectedAdminId } from '../shared/user-roles.js'
 import { requireAdministrator } from './user-roles.js'
 import { removeEvidenceFiles } from './evidence-files.js'
 import { removeProfilePhoto } from './profile-photo.js'
+import { cleanPendingStorageAccounts, queueStorageAccountRemoval } from '../almacenamiento/server/account-removal.js'
 
 const invalid = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode })
 
@@ -23,7 +24,7 @@ export async function cleanPendingAccountFiles() {
     if (files.length < 100) break
   }
   const [pending] = await pool.execute('SELECT COUNT(*) AS count FROM archivo_borrado_pendiente')
-  return Number(pending[0].count)
+  return Number(pending[0].count) + await cleanPendingStorageAccounts()
 }
 
 export async function removeAccountInformation(actorId, targetId, input, deleteAccount = false) {
@@ -80,7 +81,10 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
     await connection.execute('DELETE FROM familia WHERE id_creador = ?', [targetId])
     await connection.execute('DELETE FROM familia_integrante WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM usuario_enlace_correo WHERE id_usuario = ?', [targetId])
-    if (deleteAccount) await connection.execute('DELETE FROM usuario WHERE id = ?', [targetId])
+    if (deleteAccount) {
+      await queueStorageAccountRemoval(connection, targetId)
+      await connection.execute('DELETE FROM usuario WHERE id = ?', [targetId])
+    }
     await connection.commit()
   } catch (error) {
     await connection.rollback()

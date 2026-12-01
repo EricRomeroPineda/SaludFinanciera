@@ -25,6 +25,7 @@ import { sectionIcon } from '../sections/icons.js'
 import '../sections/section-preview.js'
 import '../../venceLaProcrastinacion/frontend/momentum.js'
 import '../../venceLaProcrastinacion/frontend/store.js'
+import '../../almacenamiento/frontend/storage.ts'
 
 class Inicio extends LitElement {
   static styles = [unsafeCSS(appearanceStyles), unsafeCSS(styles), unsafeCSS(responsiveStyles)]
@@ -367,6 +368,10 @@ class Inicio extends LitElement {
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
       ${this.user.role === 'admin' ? html`<momentum-store admin></momentum-store>`
         : html`<p class="error-message" role="alert">Solo un administrador puede gestionar estos grupos.</p>`}
+    </main>`
+    if (this.activeSection === 'storage') return html`${this.renderHeader()}<main class="dashboard">
+      <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
+      ${keyed(this.user.id, html`<private-storage></private-storage>`)}
     </main>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">
