@@ -61,6 +61,56 @@ test('Ajo data stays available when Gemini is unconfigured, out of quota, or off
   for (const body of prompts) assert.doesNotMatch(body, /1600|8000|BBVA|CLABE|Cuánto|movements|accounts/)
 })
 
+test('Gemini model configuration and provider errors preserve local answers without exposing provider bodies', async (t) => {
+  installAjoFixtures(t, pool)
+  const originalKey = process.env.GEMINI_API_KEY
+  const originalModel = process.env.GEMINI_MODEL
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = originalKey
+    if (originalModel === undefined) delete process.env.GEMINI_MODEL
+    else process.env.GEMINI_MODEL = originalModel
+  })
+  process.env.GEMINI_API_KEY = ' fictitious-test-key '
+  process.env.GEMINI_MODEL = 'models/test-model'
+  let status = 404
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests++
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent')
+    assert.equal(options.headers['x-goog-api-key'], 'fictitious-test-key')
+    return new Response(JSON.stringify(status === 200
+      ? { candidates: [{ content: { parts: [{ text: 'Orientación ficticia.' }] } }] }
+      : { error: { message: 'private-provider-details' } }), { status })
+  })
+  const ask = async () => {
+    let result
+    await handleAjoRoute({ method: 'POST' }, {}, new URL('http://localhost/api/ajo'), {
+      getUserId: async () => 7,
+      readJson: async () => ({ message: '¿Cuánto dinero tengo?', useGemini: true }),
+      sendJson: (_, code, payload) => { assert.equal(code, 200); result = payload },
+    })
+    assert.equal(result.available, 2000)
+    assert.doesNotMatch(result.gemini.message, /private-provider-details|fictitious-test-key/)
+    return result.gemini
+  }
+  for (const [code, expected] of [[404, /test-model.*HTTP 404.*GEMINI_MODEL/],
+    [401, /autenticación.*HTTP 401.*GEMINI_API_KEY/], [403, /HTTP 403.*permisos/],
+    [429, /cuota.*HTTP 429/], [503, /HTTP 503/]]) {
+    status = code
+    const result = await ask()
+    assert.equal(result.status, 'error')
+    assert.match(result.message, expected)
+    assert.match(result.message, /puedes seguir consultando/)
+  }
+  status = 200
+  assert.deepEqual(await ask(), { status: 'ready', message: 'Orientación ficticia.' })
+  process.env.GEMINI_MODEL = 'https://invalid.example/model'
+  const before = requests
+  assert.match((await ask()).message, /GEMINI_MODEL no es válido/)
+  assert.equal(requests, before)
+})
+
 test('classification route requires confirmation and rejects foreign resources using the server session', async (t) => {
   const data = installAjoFixtures(t, pool)
   const helpers = (input) => ({

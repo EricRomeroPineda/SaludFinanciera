@@ -94,12 +94,16 @@ function runLocalOcr(image) {
 }
 
 async function geminiGuidance(context) {
-  const key = process.env.GEMINI_API_KEY
+  const key = process.env.GEMINI_API_KEY?.trim()
   if (!key) {
     return { status: 'unconfigured', message: 'GEMINI_API_KEY no está configurada; Ajo respondió con el procesamiento local.' }
   }
+  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim().replace(/^models\//, '')
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
+    throw invalid('GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. Ajo respondió localmente.', 502)
+  }
   const prompt = `Da una orientación general, breve y amable para la intención "${context.intent}". Campos generales pendientes: ${context.missingFields.join(', ') || 'ninguno'}. No inventes importes ni fechas, no solicites datos personales y no des asesoría financiera personalizada.`
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
@@ -109,7 +113,13 @@ async function geminiGuidance(context) {
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) {
-    const error = new Error(`Gemini no respondió correctamente (HTTP ${response.status}); Ajo conservó la respuesta local.`)
+    const messages = {
+      401: 'Gemini rechazó la autenticación (HTTP 401). Revisa GEMINI_API_KEY en el servidor y reinicia el backend.',
+      403: 'Gemini denegó el acceso (HTTP 403). Revisa los permisos, las restricciones de la clave y la disponibilidad del servicio para tu proyecto.',
+      404: `El modelo «${model}» no se encontró o no está disponible para tu clave (HTTP 404). Configura GEMINI_MODEL con un modelo que tu clave permita usar con generateContent y reinicia el backend.`,
+      429: 'Gemini alcanzó su cuota o límite de solicitudes (HTTP 429). Revisa la cuota del proyecto o inténtalo más tarde.',
+    }
+    const error = new Error(`${messages[response.status] || `Gemini no está disponible en este momento (HTTP ${response.status}).`} Ajo conservó la respuesta local; puedes seguir consultando tus finanzas.`)
     error.statusCode = 502
     throw error
   }
