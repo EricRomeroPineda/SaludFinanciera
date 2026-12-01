@@ -2,13 +2,14 @@ import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { clockLabel, newCommandId } from './momentum-helpers.js'
 import { renderOverview } from './overview-view.js'
+import { renderGroupProgress } from './group-progress.js'
 
 export class AjoHabits extends LitElement {
   static properties = {
     data: { state: true }, busy: { state: true }, syncing: { state: true }, error: { state: true },
     notice: { state: true }, date: { state: true }, now: { state: true }, pending: { state: true },
     groupDraft: { state: true }, activityDraft: { state: true },
-    tab: { state: true }, month: { state: true }, tasks: { attribute: false },
+    tab: { state: true }, month: { state: true }, tasks: { attribute: false }, moving: { state: true },
   }
   static styles = css`
     :host { display: block; margin-top: 20px; color: var(--ink); }
@@ -54,6 +55,20 @@ export class AjoHabits extends LitElement {
     [aria-current="date"] { text-decoration: underline; }
     progress { display: block; width: 100%; accent-color: var(--green); }
     .goal { margin: 16px 0; }
+    .completion-check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; cursor: pointer; }
+    .completion-check input { width: 22px; height: 22px; accent-color: var(--green); }
+    .icon { width: 44px; padding: 10px; }
+    .icon svg { display: block; width: 22px; height: 22px; fill: currentColor; }
+    .reorder { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .race { position: relative; margin: 44px 24px 12px; }
+    .race progress { height: 14px; }
+    .runner { position: absolute; bottom: 5px; transform: translateX(-50%); transition: left .5s ease; pointer-events: none; }
+    .runner img { display: block; object-fit: contain; animation: ajo-run .55s ease-in-out infinite alternate; }
+    @keyframes ajo-run { from { transform: translateY(0) rotate(-5deg); } to { transform: translateY(-4px) rotate(5deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .runner { transition: none; }
+      .runner img { animation: none; }
+    }
   `
 
   constructor() {
@@ -73,6 +88,7 @@ export class AjoHabits extends LitElement {
     this.tab = 'overview'
     this.month = ''
     this.tasks = []
+    this.moving = null
   }
 
   connectedCallback() {
@@ -188,7 +204,9 @@ export class AjoHabits extends LitElement {
       if (['addActivity', 'editActivity'].includes(body.command)) this.activityDraft = null
       this.notice = body.command === 'complete'
         ? 'Actividad terminada. La siguiente espera a que pulses Iniciar; nunca arranca automáticamente.'
-        : body.command === 'finish' ? 'Tiempo guardado. Marca Terminada solo si completaste la actividad.' : 'Guardado.'
+        : body.command === 'completeGroup' ? 'Todas las actividades del grupo están terminadas hoy. Sin tiempo inventado ni logros duplicados.'
+          : body.command === 'finish' ? 'Tiempo guardado. Marca Terminada solo si completaste la actividad.'
+            : body.command === 'reorderActivity' ? 'Orden guardado. La siguiente actividad respeta este orden.' : 'Guardado.'
     } catch (error) {
       if (!this.isConnected) return
       this.error = error.message
@@ -203,6 +221,15 @@ export class AjoHabits extends LitElement {
   complete(group, activity) {
     if (!globalThis.confirm(`¿Marcar «${activity.title}» como Terminada hoy? Se guardará el tiempo efectivo medido, sin pausas. Sin temporizador no se añadirá tiempo.`)) return
     return this.send('complete', { groupId: group.id, activityId: activity.id })
+  }
+
+  completeGroup(group) {
+    if (!globalThis.confirm(`¿Marcar TODAS las ${group.activities.length} actividades de «${group.title}» como Terminadas hoy? La bandera completa todo el grupo y puede registrar su logro diario. Solo se guardará el tiempo efectivo del temporizador de este grupo, si existe; no se añadirá tiempo a las demás actividades. No se puede deshacer.`)) return
+    return this.send('completeGroup', { groupId: group.id })
+  }
+
+  moveActivity(group, activity, position) {
+    return this.send('reorderActivity', { groupId: group.id, activityId: activity.id, position })
   }
 
   archive(group, activity) {
@@ -242,7 +269,7 @@ export class AjoHabits extends LitElement {
       <label>Minutos asignados (1–240)<input type="number" min="1" max="240" step="1" required
         .value=${String(draft.minutes)} ?disabled=${this.disabled}
         @input=${(event) => { this.activityDraft = { ...draft, minutes: event.target.value } }} /></label>
-      ${draft.id ? html`<label>Orden (empates por creación)<input type="number" min="1" max="100000" step="1" required
+      ${draft.id ? html`<label>Posición en el grupo (desplaza las demás)<input type="number" min="1" max=${group.activities.length} step="1" required
         .value=${String(draft.position)} ?disabled=${this.disabled}
         @input=${(event) => { this.activityDraft = { ...draft, position: event.target.value } }} /></label>` : ''}
       <div class="actions"><button type="submit" ?disabled=${this.disabled}>Guardar actividad</button>
@@ -273,24 +300,56 @@ export class AjoHabits extends LitElement {
     const locked = this.data.session?.groupId === group.id
     return html`<article>
       <h3>${group.title}</h3>
+      ${!manage ? html`
+        ${renderGroupProgress(group)}
+        <div class="actions">
+          <button class="icon" aria-label="Completar grupo" title=${`Completar grupo: ${group.title}. Marca todas las actividades como terminadas hoy.`}
+            aria-describedby=${`complete-group-help-${group.id}`}
+            ?disabled=${this.disabled || !group.activities.length || !next || (!!this.data.session && !locked)}
+            @click=${() => this.completeGroup(group)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 2h2v2h14l-3 5 3 5H6v8H4zm2 4v6h10.5l-1.8-3 1.8-3z" /></svg>
+          </button>
+          <small id=${`complete-group-help-${group.id}`}>Marca todas las actividades de este grupo como terminadas hoy, con confirmación. Sin temporizador no añade tiempo.</small>
+        </div>` : ''}
       ${!manage ? html`${next ? html`<p><strong>Siguiente: ${next.title}</strong> · ${next.durationSeconds / 60} min</p>
         <button class="primary" ?disabled=${this.disabled || !!this.data.session}
           @click=${() => this.send('start', { groupId: group.id, activityId: next.id })}>Iniciar siguiente actividad</button>`
         : html`<p>${group.activities.length ? 'Todas las actividades de hoy están terminadas.' : 'Agrega actividades en Agregar y editar: un grupo vacío no suma días.'}</p>`}` : ''}
-      <ol>${group.activities.map((activity) => {
-        const activityLocked = this.data.session?.activityId === activity.id
+      <ol>${group.activities.map((activity, index) => {
+        const activityLocked = locked && this.data.session?.activityId === activity.id
+        const moving = this.moving?.groupId === group.id && this.moving?.activityId === activity.id
         return html`<li><strong>${activity.title}</strong> · ${activity.durationSeconds / 60} min · ${activity.completedToday ? 'Terminada hoy' : 'Pendiente hoy'}
           <div class="actions">
-            ${!manage ? html`<button ?disabled=${this.disabled || activity.completedToday || (!!this.data.session && !activityLocked)}
-              aria-label=${`Terminada: ${activity.title}`} @click=${() => this.complete(group, activity)}>Terminada</button>
+            ${!manage ? html`<label class="completion-check"><input type="checkbox" .checked=${activity.completedToday}
+              ?disabled=${this.disabled || activity.completedToday || (!!this.data.session && !activityLocked)}
+              aria-label=${`Terminada hoy: ${activity.title}`} @change=${(event) => {
+                event.target.checked = activity.completedToday
+                this.complete(group, activity)
+              }} />Terminada hoy</label>
             <button ?disabled=${this.disabled || !!this.data.session || activity.completedToday}
               aria-label=${`Iniciar: ${activity.title}`} @click=${() => this.send('start', { groupId: group.id, activityId: activity.id })}>Iniciar actividad</button>` : html`
+            <button class="icon" ?disabled=${this.disabled} aria-label=${`Mover actividad: ${activity.title}`}
+              title="Mover actividad dentro de su grupo" aria-expanded=${moving ? 'true' : 'false'}
+              aria-controls=${`reorder-${group.id}-${activity.id}`}
+              @click=${() => { this.moving = moving ? null : { groupId: group.id, activityId: activity.id } }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h5v5H5zm9 0h5v5h-5zM5 10h5v5H5zm9 0h5v5h-5zM5 17h5v5H5zm9 0h5v5h-5z" /></svg>
+            </button>
             <button ?disabled=${this.disabled || activityLocked} aria-label=${`Editar actividad: ${activity.title}`}
               @click=${() => { this.activityDraft = { groupId: group.id, id: activity.id, title: activity.title,
-                minutes: activity.durationSeconds / 60, position: activity.position } }}>Editar</button>
+                minutes: activity.durationSeconds / 60, position: index + 1 } }}>Editar</button>
             <button ?disabled=${this.disabled || activityLocked} aria-label=${`Eliminar actividad: ${activity.title}`}
               @click=${() => this.archive(group, activity)}>Eliminar</button>`}
-          </div></li>`
+          </div>
+          ${manage ? html`<div class="reorder" id=${`reorder-${group.id}-${activity.id}`} ?hidden=${!moving}>
+            <p>Mover «${activity.title}» dentro de «${group.title}» · Posición ${index + 1} de ${group.activities.length}</p>
+            <div class="actions">
+              <button ?disabled=${this.disabled || index === 0} aria-label=${`Subir: ${activity.title}`}
+                @click=${() => this.moveActivity(group, activity, index)}>Subir</button>
+              <button ?disabled=${this.disabled || index === group.activities.length - 1} aria-label=${`Bajar: ${activity.title}`}
+                @click=${() => this.moveActivity(group, activity, index + 2)}>Bajar</button>
+              <button @click=${() => { this.moving = null }}>Cerrar controles de orden</button>
+            </div>
+          </div>` : ''}</li>`
       })}</ol>
       ${manage ? html`<div class="actions">
         <button ?disabled=${this.disabled} @click=${() => {

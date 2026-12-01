@@ -40,6 +40,13 @@ const activityById = (group, value) => {
   if (!activity) throw invalid('Actividad no encontrada.', 404)
   return activity
 }
+const orderedActivities = (group) => group.activities.filter((item) => !item.archived)
+  .sort((a, b) => a.position - b.position || a.id - b.id)
+function normalizeOrder(group, activity, position) {
+  const items = orderedActivities(group).filter((item) => item !== activity)
+  if (activity) items.splice(Math.min(position - 1, items.length), 0, activity)
+  items.forEach((item, index) => { item.position = index + 1 })
+}
 export const sessionElapsed = (session, now) => Math.min(session.durationSeconds * 1000,
   session.elapsedMs + (session.status === 'running' ? Math.max(0, now - session.startedAtMs) : 0))
 const currentSession = (state) => state.sessions.find((session) => active(session))
@@ -97,7 +104,7 @@ function completion(state, group, activity, now) {
     state.completions.push({ activityId: activity.id, groupId: group.id, date, completedAtMs: now,
       title: activity.title, groupTitle: group.title })
   }
-  const required = group.activities.filter((item) => !item.archived)
+  const required = orderedActivities(group)
   if (required.length && required.every((item) => state.completions.some((entry) => entry.activityId === item.id && entry.date === date)) &&
       !state.days.some((item) => item.groupId === group.id && item.date === date)) {
     state.days.push({ groupId: group.id, date, achievedAtMs: now, title: group.title,
@@ -126,7 +133,7 @@ export function applyHabitCommand(state, body, now) {
   if (command === 'createGroup') {
     state.groups.push({ id: id(state), title: text(body.title, 120, 'Grupo'),
       goalDays: integer(body.goalDays, 1, 3650, 'Meta de días'), activities: [], archived: false })
-  } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'start', 'complete'].includes(command)) {
+  } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'reorderActivity', 'start', 'complete', 'completeGroup'].includes(command)) {
     const group = groupById(state, body.groupId)
     if (command === 'editGroup') {
       group.title = text(body.title, 120, 'Grupo')
@@ -135,19 +142,32 @@ export function applyHabitCommand(state, body, now) {
       if (session?.groupId === group.id) throw invalid('Finaliza el temporizador del grupo antes de eliminarlo.', 409)
       group.archived = true
     } else if (command === 'addActivity') {
+      normalizeOrder(group)
       group.activities.push({ id: id(state), title: text(body.title, 160, 'Actividad'),
         durationSeconds: integer(body.durationSeconds, 60, 14400, 'Duración en segundos'),
-        position: Math.min(100000, group.activities.reduce((max, item) => item.archived ? max : Math.max(max, item.position), 0) + 1),
+        position: orderedActivities(group).length + 1,
         archived: false })
+    } else if (command === 'completeGroup') {
+      const activities = orderedActivities(group)
+      if (!activities.length) throw invalid('Un grupo vacío no puede completarse.', 409)
+      if (session && (session.groupId !== group.id || !activities.some((item) => item.id === session.activityId))) {
+        throw invalid('Finaliza el temporizador de la otra actividad primero.', 409)
+      }
+      if (session) closeSession(state, session, now)
+      for (const activity of activities) completion(state, group, activity, now)
     } else {
       const activity = activityById(group, body.activityId)
-      if (command === 'editActivity' || command === 'archiveActivity') {
+      if (command === 'reorderActivity') {
+        normalizeOrder(group, activity, integer(body.position, 1, 100000, 'Orden'))
+      } else if (command === 'editActivity' || command === 'archiveActivity') {
         if (session?.activityId === activity.id) throw invalid('Finaliza el temporizador antes de modificar esta actividad.', 409)
-        if (command === 'archiveActivity') activity.archived = true
-        else {
+        if (command === 'archiveActivity') {
+          activity.archived = true
+          normalizeOrder(group)
+        } else {
           activity.title = text(body.title, 160, 'Actividad')
           activity.durationSeconds = integer(body.durationSeconds, 60, 14400, 'Duración en segundos')
-          activity.position = integer(body.position, 1, 100000, 'Orden')
+          normalizeOrder(group, activity, integer(body.position, 1, 100000, 'Orden'))
         }
       } else if (command === 'start') {
         if (session) throw invalid('Finaliza el temporizador actual antes de iniciar otro.', 409)
@@ -158,7 +178,7 @@ export function applyHabitCommand(state, body, now) {
           title: activity.title, groupTitle: group.title, durationSeconds: activity.durationSeconds,
           status: 'running', elapsedMs: 0, startedAtMs: now, createdAtMs: now, endedAtMs: null, date: null, spans: [] })
       } else {
-        if (session && session.activityId !== activity.id) throw invalid('Finaliza el temporizador de la otra actividad primero.', 409)
+        if (session && (session.groupId !== group.id || session.activityId !== activity.id)) throw invalid('Finaliza el temporizador de la otra actividad primero.', 409)
         if (session) closeSession(state, session, now)
         completion(state, group, activity, now)
       }
@@ -209,7 +229,7 @@ export function habitsSnapshot(state, now, zone, selectedDate) {
     session: session ? { ...session, elapsedMs: sessionElapsed(session, now) } : null,
     groups: state.groups.filter((group) => !group.archived).map((group) => ({
       ...group, achievedDays: state.days.filter((day) => day.groupId === group.id).map((day) => day.date).sort(),
-      activities: group.activities.filter((item) => !item.archived).sort((a, b) => a.position - b.position || a.id - b.id)
+      activities: orderedActivities(group)
         .map((item) => ({ ...item, completedToday: state.completions.some((done) => done.activityId === item.id && done.date === today) })),
     })),
     report: [...report.values()], achieved: state.days.filter((day) => day.date === date),

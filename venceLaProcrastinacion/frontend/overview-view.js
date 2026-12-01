@@ -1,4 +1,5 @@
 import { html, svg } from 'lit'
+import { renderGroupProgress } from './group-progress.js'
 
 export function shiftMonth(month, offset) {
   const date = new Date(`${month}-01T12:00:00Z`)
@@ -59,9 +60,8 @@ export function renderOverview(host) {
         <tbody>${overview.days.map((day) => html`<tr><th scope="row">${day.date}</th><td>${host.timeLabel(day.elapsedMs)}</td><td>${day.completed}</td><td>${day.achieved}</td></tr>`)}</tbody></table>
     </details>
     <h3>Progreso de metas acumuladas</h3>
-    ${host.data.groups.map((group) => html`<div class="goal"><strong>${group.title}</strong>:
-      ${group.achievedDays.length} días logrados de ${group.goalDays} · Faltan ${Math.max(0, group.goalDays - group.achievedDays.length)} días para tu meta de hábito
-      <progress aria-label=${`Progreso de ${group.title}`} max=${group.goalDays} value=${Math.min(group.goalDays, group.achievedDays.length)}></progress>
+    ${host.data.groups.map((group) => html`<div class="goal"><strong>${group.title}</strong>
+      ${renderGroupProgress(group)}
       <details><summary>Fechas logradas · ${group.title}</summary>${group.achievedDays.join(', ') || 'Todavía ninguna.'}</details></div>`)}
     <p class="muted">Días acumulados, no consecutivos. Un descanso no borra tu avance; la meta no garantiza formar un hábito.</p>
     <h3>Calendario mensual</h3>

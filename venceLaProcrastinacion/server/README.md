@@ -21,9 +21,18 @@ El resto de las tarjetas conserva su vista previa.
    con actualización de estado. Otra cuenta no puede ver ni modificar esas tareas.
 6. En **Agregar y editar**, crear un grupo con nombre y meta, agregar actividades
    con minutos asignados. En **Iniciar**, iniciar la siguiente. Pausar/reanudar, recargar y confirmar **Terminada**.
-   Probar también finalizar solo el temporizador y marcar una actividad sin temporizador.
-7. Completar todas las actividades del grupo: se logra un día. Seleccionar una fecha del calendario en **Panorama**,
-   editar nombres/orden/duración, eliminar con confirmación y comprobar que el histórico permanece.
+   Probar también finalizar solo el temporizador y marcar el **check Terminada hoy** sin temporizador.
+   Cancelar la confirmación no lo marca; al aceptar y recargar conserva el estado diario del servidor.
+7. Pulsar la **bandera Completar grupo** y confirmar que marca **todas** sus actividades de hoy
+   (no solo la siguiente). La ayuda visible y el título explican la acción. Un grupo vacío no se completa.
+   Si hay un temporizador de otro grupo, primero hay que finalizarlo.
+8. En **Agregar y editar**, pulsar los **cuadritos** de una actividad: aparecen **Subir/Bajar**,
+   utilizables con clic, Tab y Enter/Espacio, sin arrastrar. Recargar y verificar el orden y la siguiente
+   actividad de **Iniciar**. Seleccionar una fecha del calendario en **Panorama**, editar nombres/orden/duración,
+   eliminar con confirmación y comprobar que el histórico permanece.
+9. Comprobar la mascota sobre la barra de cada grupo en **Iniciar** y en las metas de **Panorama**:
+   su posición corresponde a días logrados/meta, no al tiempo transcurrido. Con movimiento reducido del
+   sistema no hay balanceo ni transición de posición.
 
 Pruebas sintéticas (sin conexión a MySQL ni llamadas a servicios externos):
 
@@ -83,18 +92,26 @@ Todas las rutas requieren la cookie de sesión habitual, mediante `getUserId`:
   | `archiveGroup` | `groupId` |
   | `addActivity` | `groupId`, `title`, `durationSeconds` |
   | `editActivity` | `groupId`, `activityId`, `title`, `durationSeconds`, `position` |
+  | `reorderActivity` | `groupId`, `activityId`, `position` |
   | `archiveActivity` | `groupId`, `activityId` |
   | `start`, `complete` | `groupId`, `activityId` |
+  | `completeGroup` | `groupId` |
   | `pause`, `resume`, `finish` | `sessionId` |
 
 Nombres: grupo 1–120 caracteres; actividad 1–160. Meta: entero 1–3650 días (21 inicial es solo
 un valor editable, no una promesa). Duración API: segundos enteros 60–14400; UI: minutos 1–240.
-Orden: entero 1–100000; los empates se ordenan por identificador de creación.
+Orden API: entero 1–100000, limitado a la última posición disponible si supera el tamaño del grupo.
+`editActivity` y `reorderActivity` insertan la actividad en esa posición y desplazan las demás;
+normalizan las posiciones activas a 1…N sin empates, en una sola escritura transaccional.
+También se normaliza al agregar/archivar. Los empates antiguos se resuelven por identificador antes
+de normalizar. Solo se puede mover dentro del grupo indicado; no se trasladan actividades entre grupos.
+Reordenar no modifica títulos/duraciones, temporizadores ni snapshots y está permitido durante un
+temporizador. El orden devuelto por el servidor determina la lista y la siguiente actividad pendiente.
 
 ### Qué cuenta y qué se conserva
 
 - Cada actividad admite **una completitud por fecha local**. Un grupo vacío no suma días.
-  Solo una confirmación explícita de **Terminada** puede lograr un día, cuando ya están terminadas
+  Solo una confirmación explícita de **Terminada** o **Completar grupo** puede lograr un día, cuando ya están terminadas
   todas sus actividades vigentes. Los días son **acumulados, no consecutivos**; descansar no resta.
   Se muestra «Faltan X días para tu meta de hábito», con mínimo cero y sin garantizar formación de hábitos.
 - Al lograr el día se congela fecha, título del grupo y conjunto de actividades con títulos/duraciones.
@@ -114,6 +131,18 @@ Orden: entero 1–100000; los empates se ordenan por identificador de creación.
   permite terminar antes de cero y registra la completitud. Sin temporizador no inventa tiempo: 0 ms
   nuevos. Varias sesiones legítimas de una misma actividad se suman, pero solo una completitud cuenta.
   No se añaden puntos/recompensas ni se duplican logros.
+- El check **Terminada hoy** usa `completedToday` de la fecha local actual del backend, no de la
+  fecha histórica seleccionada en Panorama ni de almacenamiento decorativo del navegador.
+  Requiere la misma confirmación que **Terminada** y se marca solo tras sincronizar la escritura.
+  Completado, queda bloqueado hasta el siguiente día local; no es un control para deshacer logros.
+- La bandera SVG accesible **Completar grupo**, con título y ayuda visible «Marca todas las actividades…»,
+  pide confirmación explícita de completar el grupo entero. `completeGroup` confirma todas las
+  actividades activas con un único comando/versión y una sola transacción; ignora las archivadas,
+  rechaza grupos vacíos y conserva una sola completitud por actividad/fecha y un solo logro de grupo/fecha.
+  Solo cierra el temporizador activo/en pausa si pertenece a una actividad de ese grupo; uno ajeno
+  provoca conflicto sin completar nada. Guarda únicamente sus tramos efectivos existentes.
+  Sin temporizador no crea sesiones ni añade tiempo a ninguna actividad. Repetir el mismo comando
+  incluso otro día no vuelve a ejecutarlo; una nueva confirmación requiere UUID y versión nuevos.
 - Todos los timestamps vienen del reloj MySQL. Pausar congela el acumulado; reanudar inicia otro tramo.
   El campo diario `report` conserva sesiones ya cerradas, con tiempo efectivo (no la duración asignada), sin pausas.
   `overview`, usado por Panorama, agrega también los tramos efectivos de sesiones en curso o en pausa.
@@ -171,6 +200,11 @@ no puede recuperarse el comando incierto después de recargar.
   independientemente del mes seleccionado. Las tareas libres muestran sus cantidades actuales,
   separadas: 023 solo conserva el último temporizador y no tiene histórico de completitudes;
   no se inventan sus minutos históricos ni se mezclan con los de grupos.
+- La barra de cada grupo reutiliza `/Ajolote financiero mexicano sonriente.png`: Ajo se sitúa según
+  `min(días logrados / meta, 1)`, con etiqueta explícita de días acumulados y valores nativos de progreso.
+  Su pequeña carrera es únicamente decorativa, no suma tiempo ni avance y no predice logros.
+  La imagen es decorativa para lectores de pantalla; `prefers-reduced-motion: reduce` elimina tanto
+  su animación como la transición de posición. No se descargan imágenes nuevas.
 - Mes anterior/siguiente y **Hoy** consultan un mes agregado; seleccionar otro día del mismo mes
   no hace peticiones. El día enumera grupos activos actuales y cualquier grupo archivado con
   evidencia en esa fecha. Muestra estado completo/parcial/sin actividad, actividades evaluadas,

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { habitsOverview } from '../server/overview.js'
 import { initialHabits } from '../server/habits.js'
 import { calendarOffset, shiftMonth } from './overview-view.js'
+import { renderGroupProgress } from './group-progress.js'
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
@@ -48,6 +49,19 @@ function confirmation(t, accept) {
     if (original) globalThis.confirm = original
     else delete globalThis.confirm
   })
+}
+function bindings(value) {
+  if (Array.isArray(value)) return value.flatMap(bindings)
+  if (!value?.strings) return []
+  const found = value.values.flatMap(bindings)
+  value.values.forEach((handler, index) => {
+    const event = value.strings[index].match(/@(\w+)=$/)?.[1]
+    if (!event || typeof handler !== 'function') return
+    const prefix = value.strings.slice(0, index + 1)
+      .reduce((output, part, i) => output + (i ? flatten(value.values[i - 1]) : '') + part, '')
+    found.push({ event, element: prefix.slice(prefix.lastIndexOf('<')), handler })
+  })
+  return found
 }
 
 test('group UI exposes configurable forms, progress semantics and date-selected local reports', async (t) => {
@@ -108,6 +122,140 @@ test('early Terminada confirms and sends just one completion, next activity wait
   assert.equal(instance.data.session, null)
   assert.match(flatten(instance.render()), /Siguiente: Caminar/)
   assert.match(instance.notice, /nunca arranca automáticamente/)
+})
+
+test('daily checkbox confirms intent, restores cancelled state and only checks after backend synchronization', async (t) => {
+  storage(t)
+  let accept = false
+  confirmation(t, () => accept)
+  const saved = data(), posts = []
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method === 'POST') {
+      posts.push(JSON.parse(options.body))
+      saved.version++
+      saved.groups[0].activities[0].completedToday = true
+    }
+    return json(saved)
+  })
+  const instance = component()
+  await instance.load()
+  const check = () => bindings(instance.renderGroup(instance.data.groups[0]))
+    .find((item) => item.event === 'change' && item.element.includes('Terminada hoy: Leer'))
+  assert.match(check().element, /type="checkbox" .checked=false/)
+  const target = { checked: true }
+  check().handler({ target })
+  assert.equal(target.checked, false)
+  assert.equal(posts.length, 0)
+  assert.equal(instance.data.groups[0].activities[0].completedToday, false)
+  accept = true
+  check().handler({ target })
+  // The confirmation handler returns immediately; send must finish and refresh first.
+  while (instance.busy) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].command, 'complete')
+  assert.match(check().element, /.checked=true\s+\?disabled=true/)
+  const reload = component()
+  await reload.load()
+  assert.equal(reload.data.groups[0].activities[0].completedToday, true)
+  assert.match(flatten(reload.renderGroup(reload.data.groups[0])), /Siguiente: Caminar/)
+})
+
+test('group flag has accessible SVG, visible help, explicit confirmation and a single group command', async (t) => {
+  storage(t)
+  let accept = false, question = ''
+  confirmation(t, (message) => { question = message; return accept })
+  const saved = data(), posts = []
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method === 'POST') {
+      posts.push(JSON.parse(options.body))
+      saved.version++
+      saved.groups[0].activities.forEach((item) => { item.completedToday = true })
+      saved.groups[0].achievedDays.push(saved.today)
+    }
+    return json(saved)
+  })
+  const instance = component()
+  await instance.load()
+  let view = instance.renderGroup(instance.data.groups[0])
+  const markup = flatten(view)
+  assert.match(markup, /aria-label="Completar grupo"/)
+  assert.match(markup, /title=Completar grupo: Mi mañana/)
+  assert.match(markup, /aria-describedby=complete-group-help-1/)
+  assert.match(markup, /id=complete-group-help-1>Marca todas las actividades de este grupo/)
+  assert.match(markup, /<svg viewBox="0 0 24 24" aria-hidden="true"/)
+  const flag = bindings(view).find((item) => item.element.includes('aria-label="Completar grupo"'))
+  await flag.handler()
+  assert.equal(posts.length, 0)
+  assert.match(question, /TODAS las 2 actividades/)
+  assert.match(question, /no se añadirá tiempo a las demás/)
+  accept = true
+  await flag.handler()
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].command, 'completeGroup')
+  assert.equal(posts[0].groupId, 1)
+  assert.equal('activityId' in posts[0], false)
+  assert.match(instance.notice, /Sin tiempo inventado/)
+  view = instance.renderGroup(instance.data.groups[0])
+  assert.match(bindings(view).find((item) => item.element.includes('aria-label="Completar grupo"')).element, /\?disabled=true/)
+  assert.match(flatten(view), /Todas las actividades de hoy están terminadas/)
+  instance.data.session = { groupId: 99, activityId: 100 }
+  instance.data.groups[0].activities[0].completedToday = false
+  assert.match(bindings(instance.renderGroup(instance.data.groups[0]))
+    .find((item) => item.element.includes('aria-label="Completar grupo"')).element, /\?disabled=true/)
+})
+
+test('clickable grip reveals keyboard-operable same-group move controls and next activity follows saved order', async (t) => {
+  storage(t)
+  const saved = data(), posts = []
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) => {
+    if (options.method === 'POST') {
+      posts.push(JSON.parse(options.body))
+      saved.version++
+      saved.groups[0].activities.reverse()
+      saved.groups[0].activities.forEach((item, index) => { item.position = index + 1 })
+    }
+    return json(saved)
+  })
+  const instance = component()
+  await instance.load()
+  const view = () => instance.renderGroup(instance.data.groups[0], true)
+  const grip = bindings(view()).find((item) => item.element.includes('Mover actividad: Caminar'))
+  assert.match(grip.element, /aria-expanded=false/)
+  grip.handler()
+  assert.deepEqual(instance.moving, { groupId: 1, activityId: 3 })
+  assert.match(bindings(view()).find((item) => item.element.includes('Mover actividad: Caminar')).element, /aria-expanded=true/)
+  assert.match(flatten(view()), /Mover «Caminar» dentro de «Mi mañana» · Posición 2 de 2/)
+  await bindings(view()).find((item) => item.element.includes('Subir: Caminar')).handler()
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].command, 'reorderActivity')
+  assert.equal(posts[0].groupId, 1)
+  assert.equal(posts[0].activityId, 3)
+  assert.equal(posts[0].position, 1)
+  assert.match(instance.notice, /Orden guardado/)
+  assert.match(bindings(view()).find((item) => item.element.includes('Subir: Caminar')).element, /\?disabled=true/)
+  assert.match(flatten(instance.renderGroup(instance.data.groups[0])), /Siguiente: Caminar/)
+  const reload = component()
+  await reload.load()
+  assert.equal(reload.data.groups[0].activities[0].id, 3)
+  // Old documents may have gapped positions; editing uses the visible ordinal.
+  instance.data.groups[0].activities[0].position = 100
+  bindings(view()).find((item) => item.element.includes('Editar actividad: Caminar')).handler()
+  assert.equal(instance.activityDraft.position, 1)
+})
+
+test('race uses existing mascot and real achieved days, bounds position and disables all motion on reduced motion', () => {
+  const group = data().groups[0]
+  for (const [days, position] of [[0, 0], [15, 50], [30, 100], [35, 100]]) {
+    group.achievedDays = Array(days).fill('2026-12-01')
+    const markup = flatten(renderGroupProgress(group))
+    assert.match(markup, new RegExp(`left: ${position}%`))
+    assert.match(markup, new RegExp(`max=30 value=${Math.min(days, 30)}`))
+    assert.match(markup, /Ajolote financiero mexicano sonriente.png/)
+    assert.match(markup, /aria-hidden="true"/)
+    assert.match(markup, /días logrados acumulados/)
+    assert.match(markup, /animación decorativa/)
+  }
+  assert.match(AjoHabits.styles.cssText, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.runner \{ transition: none; \}\s*\.runner img \{ animation: none;/)
 })
 
 test('lost response survives reload under the same owner key and retries UUID/version exactly', async (t) => {
