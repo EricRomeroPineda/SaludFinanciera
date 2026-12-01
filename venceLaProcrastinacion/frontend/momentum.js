@@ -235,7 +235,7 @@ export class AjoMomentum extends LitElement {
       ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
       <div class="layout" aria-busy=${this.disabled ? 'true' : 'false'}>
         <section aria-labelledby="focus-heading">
-          <h2 id="focus-heading">Tu siguiente paso</h2>
+          <h2 id="focus-heading">Enfoque de tareas libres</h2>
           ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
           <p><button ?disabled=${this.disabled} @click=${this.load}>Actualizar desde el servidor</button></p>
         </section>

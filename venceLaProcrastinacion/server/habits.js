@@ -137,7 +137,8 @@ export function applyHabitCommand(state, body, now) {
     } else if (command === 'addActivity') {
       group.activities.push({ id: id(state), title: text(body.title, 160, 'Actividad'),
         durationSeconds: integer(body.durationSeconds, 60, 14400, 'Duración en segundos'),
-        position: group.activities.filter((item) => !item.archived).length + 1, archived: false })
+        position: Math.min(100000, group.activities.reduce((max, item) => item.archived ? max : Math.max(max, item.position), 0) + 1),
+        archived: false })
     } else {
       const activity = activityById(group, body.activityId)
       if (command === 'editActivity' || command === 'archiveActivity') {

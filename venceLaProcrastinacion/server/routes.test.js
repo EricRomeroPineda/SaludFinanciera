@@ -23,6 +23,7 @@ function database(t) {
   let releases = 0
   let rollbacks = 0
   let failNextSave = false
+  let failNextHabitSave = false
   t.mock.method(pool, 'getConnection', async () => {
     let userId, unlock, previousState, previousTasks, previousDocument
     const releaseLock = () => { unlock?.(); unlock = null }
@@ -67,6 +68,7 @@ function database(t) {
           return [documents.has(userId) ? [{ documento: structuredClone(documents.get(userId)) }] : []]
         }
         if (query.startsWith('INSERT INTO momentum_habitos')) {
+          if (failNextHabitSave) { failNextHabitSave = false; throw new Error('Synthetic habit write failure') }
           assert.equal(params[0], userId)
           documents.set(userId, JSON.parse(params[1]))
           return [{ affectedRows: 1 }]
@@ -118,6 +120,7 @@ function database(t) {
   })
   return {
     states, tasks, documents, advance: (ms) => { now += ms }, failSave: () => { failNextSave = true },
+    failHabitSave: () => { failNextHabitSave = true },
     get releases() { return releases }, get rollbacks() { return rollbacks },
   }
 }
@@ -382,4 +385,45 @@ test('habit routes isolate owners, persist reloads, serialize duplicate commands
   assert.equal((await route(`${path}&date=1970-01-01`)).report.length, 0)
   assert.equal(db.documents.get(7).groups[0].title, 'Mañana')
   assert.equal(db.documents.has(8), false)
+})
+
+test('habit write failure rolls back history/idempotency and active archive races cannot orphan a timer', async (t) => {
+  const db = database(t)
+  let version = 0, key = 200
+  const send = async (command, fields = {}) => {
+    const result = await route('/habits', 'POST', { command, timezone: 'UTC', version,
+      commandId: uuid(++key), ...fields })
+    version = result.version
+    return result
+  }
+  const create = { commandId: uuid(199) }
+  db.failHabitSave()
+  await assert.rejects(() => send('createGroup', { title: 'Grupo', goalDays: 2, ...create }), /Synthetic habit write failure/)
+  assert.equal(db.documents.has(7), false)
+  await send('createGroup', { title: 'Grupo', goalDays: 2, ...create })
+  await send('addActivity', { groupId: 1, title: 'Leer', durationSeconds: 120 })
+  const groupActivity = { groupId: 1, activityId: 2 }
+  const attempts = await Promise.allSettled([
+    send('start', groupActivity), send('archiveActivity', groupActivity),
+  ])
+  assert.equal(attempts[0].status, 'fulfilled')
+  assert.equal(attempts[1].status, 'rejected')
+  assert.equal(attempts[1].reason.statusCode, 409)
+  assert.equal(db.documents.get(7).groups[0].activities[0].archived, false)
+  db.advance(10000)
+  await send('pause', { sessionId: 3 })
+  db.advance(50000)
+  assert.equal((await route('/habits?timezone=UTC')).session.elapsedMs, 10000)
+  await rejects(() => send('archiveGroup', { groupId: 1 }), 409)
+  await send('resume', { sessionId: 3 })
+  db.advance(5000)
+  await send('complete', groupActivity)
+  await send('archiveGroup', { groupId: 1 })
+  const result = await route('/habits?timezone=UTC')
+  assert.equal(result.groups.length, 0)
+  assert.equal(result.session, null)
+  assert.equal(result.report[0].elapsedMs, 15000)
+  assert.equal(result.report[0].completed, true)
+  assert.equal(result.achieved.length, 1)
+  assert.equal(db.tasks.get(1).completed, 0)
 })
