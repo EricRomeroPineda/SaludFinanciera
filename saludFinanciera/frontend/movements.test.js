@@ -464,6 +464,36 @@ for (const fails of [false, true]) {
   })
 }
 
+test('category icon sits beside the selector and opens a separate modal without clearing the movement', () => {
+  const ctx = financeState({ showMovementForm: true, newMovementDefaults: { amount: '150', description: 'Cena' } })
+  const markup = text(ctx.renderMovementForm())
+  assert.match(markup, /class="movement-category-controls"[\s\S]*name="categoryId"[\s\S]*class="quiet-button category-create-button"/)
+  assert.match(markup, /aria-label="Registrar nuevas categorías"/)
+  assert.match(markup, /role="tooltip">Registrar nuevas categorías/)
+  assert.doesNotMatch(text(ctx.renderMovementDialog()), /category-panel|Cerrar categorías/)
+  ctx.openCategoryDialog()
+  assert.equal(ctx.showCategoryForm, true)
+  assert.equal(ctx.showMovementForm, true)
+  assert.deepEqual(ctx.newMovementDefaults, { amount: '150', description: 'Cena' })
+  const dialog = { open: false, showModal() { this.open = true }, close() { this.open = false } }
+  ctx.renderRoot = { querySelector: (selector) => selector === '#category-dialog' ? dialog : null }
+  ctx.updated(new Map([['showCategoryForm', false]]))
+  assert.equal(dialog.open, true)
+  assert.match(text(ctx.renderCategoryDialog()), /<dialog id="category-dialog"/)
+  assert.match(text(ctx.renderCategoryDialog()), /Nombre de categoría/)
+  ctx.submitting = true
+  ctx.closeCategoryDialog()
+  assert.equal(ctx.showCategoryForm, true)
+  ctx.submitting = false
+  ctx.closeCategoryDialog()
+  ctx.updated(new Map([['showCategoryForm', true]]))
+  assert.equal(dialog.open, false)
+  assert.equal(ctx.showMovementForm, true)
+  ctx.familyView = true
+  ctx.openCategoryDialog()
+  assert.equal(ctx.showCategoryForm, false)
+})
+
 test('category creation adds a private category first and selects it for matching operations', async (t) => {
   t.mock.method(globalThis, 'FormData', function () { return new Map([['name', 'Comida'], ['type', 'gasto']]) })
   t.mock.method(globalThis, 'fetch', async (path, options) => {
@@ -471,12 +501,14 @@ test('category creation adds a private category first and selects it for matchin
     assert.deepEqual(JSON.parse(options.body), { name: 'Comida', type: 'gasto' })
     return new Response(JSON.stringify({ category: { id: 22, name: 'Comida', type: 'gasto', isPersonal: true } }))
   })
-  const ctx = financeState()
+  const ctx = financeState({ showCategoryForm: true, showMovementForm: true })
   let reset = false
   await ctx.handleCreateCategory({ preventDefault() {}, currentTarget: { reset() { reset = true } } })
   assert.equal(ctx.dashboard.categories.length, 2)
   assert.equal(ctx.createdCategory.id, 22)
   assert.equal(reset, true)
+  assert.equal(ctx.showCategoryForm, false)
+  assert.equal(ctx.showMovementForm, true)
   assert.match(text(ctx.renderMovementForm()), /name="categoryId" .value=22/)
   assert.match(text(ctx.renderCategoryForm()), /privadas de tu cuenta/)
   ctx.movementOperation = 'income'
@@ -486,9 +518,10 @@ test('category creation adds a private category first and selects it for matchin
 test('category errors retain the form and surface the API error', async (t) => {
   t.mock.method(globalThis, 'FormData', function () { return new Map([['name', 'Comida'], ['type', 'gasto']]) })
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ error: 'Ya existe' }), { status: 409 }))
-  const ctx = financeState()
+  const ctx = financeState({ showCategoryForm: true })
   await ctx.handleCreateCategory({ preventDefault() {}, currentTarget: { reset() { assert.fail() } } })
   assert.equal(ctx.categoryError, 'Ya existe')
   assert.equal(ctx.dashboard.categories.length, 1)
   assert.equal(ctx.submitting, false)
+  assert.equal(ctx.showCategoryForm, true)
 })

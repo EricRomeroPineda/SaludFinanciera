@@ -159,6 +159,11 @@ class SaludFinanciera extends LitElement {
       if (this.showMovementForm && dialog && !dialog.open) dialog.showModal()
       else if (!this.showMovementForm && dialog?.open) dialog.close()
     }
+    if (changed.has('showCategoryForm')) {
+      const dialog = this.renderRoot.querySelector('#category-dialog')
+      if (this.showCategoryForm && dialog && !dialog.open) dialog.showModal()
+      else if (!this.showCategoryForm && dialog?.open) dialog.close()
+    }
   }
 
   async loadDashboard() {
@@ -279,6 +284,7 @@ class SaludFinanciera extends LitElement {
             `}
         ${this.renderPlanDeleteDialog()}
         ${this.dashboard ? this.renderMovementDialog() : ''}
+        ${this.dashboard ? this.renderCategoryDialog() : ''}
       </main>
     `
   }
@@ -1347,18 +1353,14 @@ class SaludFinanciera extends LitElement {
         <div class="section-heading">
           <div><p class="eyebrow">ACTIVIDAD MENSUAL</p><h2>Registro de movimientos</h2></div>
           <div class="movement-toolbar" ?hidden=${this.familyView}>
-            <button class="quiet-button compact-button" type="button" @click=${() => {
-              this.showCategoryForm = !this.showCategoryForm
-              this.categoryError = ''
-              this.categoryNotice = ''
-            }}>${this.showCategoryForm ? 'Cerrar categorías' : html`${addIcon()}Registrar categoría`}</button>
+            <button class="quiet-button compact-button" type="button"
+              @click=${this.openCategoryDialog}>${addIcon()}Registrar categoría</button>
             <button class="primary-button compact-button" type="button"
               @click=${() => this.openCalendarMovement({ date: localDateInput() })}>${addIcon()}Nuevo movimiento</button>
             ${this.familyAvailable ? html`<button class="quiet-button compact-button" type="button"
               @click=${this.startFamilyMovement}>${addIcon()}Movimiento familiar</button>` : ''}
           </div>
         </div>
-        ${this.showCategoryForm && !this.showMovementForm ? this.renderCategoryForm() : ''}
         <financial-calendar .familyView=${this.familyView} .revision=${this.dashboard}
           @register-movement=${(event) => this.openCalendarMovement(event.detail)}
           @edit-movement=${(event) => this.startMovementEdit(event.detail)}
@@ -1444,12 +1446,35 @@ class SaludFinanciera extends LitElement {
         </div>
         ${this.error ? html`<p class="error-message" role="alert">${this.error}</p>` : ''}
         ${this.showMovementForm ? keyed(this.editingMovement?.id ?? this.newMovementDefaults ?? 'new', this.renderMovementForm()) : ''}
-        ${(!this.movementMode || this.movementMode === 'normal') ? html`<button class="text-button" type="button" @click=${() => {
-          this.showCategoryForm = !this.showCategoryForm
-          this.categoryError = ''
-          this.categoryNotice = ''
-        }}>${this.showCategoryForm ? 'Cerrar categorías' : html`${addIcon()}Registrar categoría`}</button>
-        ${this.showCategoryForm ? this.renderCategoryForm() : ''}` : ''}
+      </dialog>
+    `
+  }
+
+  openCategoryDialog() {
+    if (this.familyView || this.submitting) return
+    this.categoryError = ''
+    this.categoryNotice = ''
+    this.showCategoryForm = true
+  }
+
+  closeCategoryDialog() {
+    if (this.submitting) return
+    this.showCategoryForm = false
+  }
+
+  renderCategoryDialog() {
+    return html`
+      <dialog id="category-dialog" class="movement-dialog category-dialog" aria-labelledby="category-dialog-title"
+        @cancel=${(event) => {
+          event.preventDefault()
+          this.closeCategoryDialog()
+        }}>
+        <div class="section-heading">
+          <h2 id="category-dialog-title">Registrar categoría</h2>
+          <button class="quiet-button compact-button" type="button" ?disabled=${this.submitting}
+            @click=${this.closeCategoryDialog}>Cerrar</button>
+        </div>
+        ${this.showCategoryForm ? this.renderCategoryForm() : ''}
       </dialog>
     `
   }
@@ -1473,6 +1498,7 @@ class SaludFinanciera extends LitElement {
       this.movementCategoryId = undefined
       this.categoryNotice = `Categoría «${category.name}» registrada.`
       form.reset()
+      this.showCategoryForm = false
     } catch (error) {
       this.categoryError = error.message
     } finally {
@@ -1483,7 +1509,6 @@ class SaludFinanciera extends LitElement {
   renderCategoryForm() {
     return html`
       <section class="category-panel">
-        <h3>Registrar categoría</h3>
         <p class="form-hint">Tus categorías son privadas de tu cuenta. Las más recientes aparecen primero; las categorías existentes siguen disponibles.</p>
         ${this.categoryError ? html`<p class="error-message" role="alert">${this.categoryError}</p>` : ''}
         ${this.categoryNotice ? html`<p class="success-message" role="status">${this.categoryNotice}</p>` : ''}
@@ -1797,8 +1822,11 @@ class SaludFinanciera extends LitElement {
         ${mode !== 'family' && this.movementOperation === 'transfer' && !selectedOrigin
           ? html`<p class="form-hint">Selecciona primero una cuenta de origen para elegir el destino.</p>` : ''}
         ${mode === 'normal' && this.movementOperation !== 'transfer' ? html`
-          <label>Categoría
+          <div class="movement-category-field">
+          <label for="movement-category">Categoría</label>
+          <div class="movement-category-controls">
             <select name="categoryId" .value=${String(categoryId || '')}
+              id="movement-category"
               @change=${(event) => {
                 this.movementCategoryId = event.currentTarget.value
                 this.movementBudgetAmount = event.currentTarget.form.elements.amount.value
@@ -1806,7 +1834,15 @@ class SaludFinanciera extends LitElement {
               <option value="" ?selected=${!categoryId}>Sin categoría</option>
               ${categories.map((category) => html`<option value=${category.id} ?selected=${Number(categoryId) === Number(category.id)}>${category.name}</option>`)}
             </select>
-          </label>
+            <span class="category-create-action">
+              <button class="quiet-button category-create-button" type="button"
+                aria-label="Registrar nuevas categorías" aria-describedby="category-create-tooltip"
+                aria-haspopup="dialog" ?disabled=${this.submitting}
+                @click=${this.openCategoryDialog}>${addIcon()}</button>
+              <span id="category-create-tooltip" class="category-create-tooltip" role="tooltip">Registrar nuevas categorías</span>
+            </span>
+          </div>
+          </div>
         ` : ''}
         ${mode === 'normal' && this.movementOperation === 'income' &&
           isSalaryCategory(categories.find((category) => Number(category.id) === Number(categoryId))?.name)
