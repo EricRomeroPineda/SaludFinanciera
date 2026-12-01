@@ -4,6 +4,8 @@
 
 ### Calificación mensual
 
+El indicador se muestra en un bloque propio debajo del encabezado, con la imagen de Ajo y los ingresos y gastos guardados que sustentan la puntuación del mes, para evitar que quede recortado entre los controles de apariencia. Conserva la evaluación original, no los totales modificados después de evaluarla.
+
 Aplica una sola vez **`server/migrations/021-ajo-monthly-rating.sql`**, con respaldo previo. Crea `ajo_evaluacion_mensual`, con clave única usuario/mes, puntuación opcional, ingresos, gastos y fecha de evaluación. En Salud Financiera, junto a Noche, se consulta la evaluación del mes el último día, o del mes anterior en una visita posterior. Si ya existe, no se consultan movimientos ni se recalcula. Se guarda incluso «Datos insuficientes» si no hay ingresos positivos; completar registros después no cambia esa evaluación.
 
 La regla acordada es `max(0, min(100, redondear(100 × (ingresos − gastos) / ingresos)))`. Verde desde 20, naranja desde 10 y rojo por debajo. Excluye transferencias, pagos de tarjetas, aportaciones y préstamos; incluye compras con crédito. Solo usa datos propios, no familiares ni Gemini. La fecha y los días hasta el siguiente fin de mes se calculan con el calendario del servidor. Es una instantánea de registros, no un diagnóstico integral; si se genera el último día, los movimientos posteriores de ese día no la cambian. Borrar la información financiera elimina también estas evaluaciones.

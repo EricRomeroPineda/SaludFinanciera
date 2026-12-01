@@ -32,7 +32,7 @@ function state(changes = {}) {
 }
 
 test('monthly rating displays the evaluated month, score color, saved date and next evaluation', () => {
-  const rating = { month: '2026-11', score: 20, evaluatedAt: '2026-11-30 12:00:00',
+  const rating = { month: '2026-11', score: 20, income: '1000', expenses: '800', evaluatedAt: '2026-11-30 12:00:00',
     nextEvaluation: '2026-12-31', days: 31 }
   for (const [score, color] of [[20, 'green'], [10, 'orange'], [0, 'red']]) {
     const markup = flatten(AjoRating.prototype.render.call({ rating: { ...rating, score } }))
@@ -41,6 +41,10 @@ test('monthly rating displays the evaluated month, score color, saved date and n
     assert.match(markup, /2026-11-30 12:00:00/)
     assert.match(markup, /2026-12-31 \(31 días\)/)
     assert.ok(markup.includes(`value=${score}`))
+    assert.match(markup, /alt="Ajo, tu asistente financiero"/)
+    assert.match(markup, /Tus datos registrados de noviembre de 2026/)
+    assert.match(markup, /\$1,000\.00/)
+    assert.match(markup, /\$800\.00/)
   }
   const missing = flatten(AjoRating.prototype.render.call({ rating: { ...rating, score: null } }))
   assert.match(missing, /Datos insuficientes/)

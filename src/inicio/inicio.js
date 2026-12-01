@@ -403,7 +403,6 @@ class Inicio extends LitElement {
           ${this.activeSection === 'menu' ? html`lifekit<span>.work</span>` : html`Salud <span>Financiera</span>`}
         </a>
         <div class="user-actions">
-          ${this.activeSection === 'finance' && this.activeTab !== 'profile' ? html`<ajo-rating></ajo-rating>` : ''}
           ${this.renderAppearanceToggle()}
           ${this.renderThemeToggle()}
           <button class="user-profile-button" type="button" aria-label=${`Abrir perfil de ${this.user.name}`}
@@ -422,6 +421,7 @@ class Inicio extends LitElement {
           <button class="quiet-button" type="button" @click=${this.handleLogout}>Cerrar sesión</button>
         </div>
       </header>
+      ${this.activeSection === 'finance' && this.activeTab !== 'profile' ? html`<div class="ajo-rating-space"><ajo-rating></ajo-rating></div>` : ''}
       ${this.styleError && !this.showThemePicker ? html`<p class="error-message style-error" role="alert">${this.styleError}</p>` : ''}
       ${this.renderThemePicker()}
     `
