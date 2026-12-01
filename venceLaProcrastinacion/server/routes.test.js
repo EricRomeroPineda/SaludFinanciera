@@ -411,7 +411,7 @@ test('uncomplete persists atomically under owner scope, rolls back failures, and
   }
   const foreign = structuredClone(db.documents.get(8))
   const before = structuredClone(db.documents.get(7))
-  const undo = body('uncomplete', 3, { groupId: 1, activityId: 2, userId: 8 })
+  const undo = body('uncomplete', 3, { groupId: 1, activityId: 2, date: '1970-01-01', userId: 8 })
   db.failHabitSave()
   await assert.rejects(() => post(undo), /Synthetic habit write failure/)
   assert.deepEqual(db.documents.get(7), before)

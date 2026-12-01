@@ -77,6 +77,9 @@ export class AjoHabits extends LitElement {
     .drop-label { position: absolute; bottom: 8px; left: 0; font-weight: bold; color: var(--green); }
     .race { position: relative; margin: 44px 24px 12px; }
     .race progress { height: 14px; }
+    .daily-race progress { accent-color: #248348; }
+    .daily-race progress::-webkit-progress-value { background: #248348; }
+    .daily-race progress::-moz-progress-bar { background: #248348; }
     .runner { position: absolute; bottom: 5px; transform: translateX(-50%); transition: left .5s ease; pointer-events: none; }
     .runner img { display: block; object-fit: contain; animation: ajo-run .55s ease-in-out infinite alternate; }
     @keyframes ajo-run { from { transform: translateY(0) rotate(-5deg); } to { transform: translateY(-4px) rotate(5deg); } }
@@ -232,6 +235,8 @@ export class AjoHabits extends LitElement {
       if (!this.isConnected) return
       this.error = body.command === 'reorderActivity'
         ? `No se pudo confirmar el orden. Se descartó la vista previa y se consulta el orden del servidor. ${error.message}`
+        : body.command === 'uncomplete' && error.status === 400 && /comando.*no v[aá]lid/i.test(error.message)
+          ? 'El backend no reconoce la acción de desmarcar. Actualiza también venceLaProcrastinacion/server/habits.js, reinicia el backend y recarga la página. No se modificaron tus registros.'
         : error.message
       if (error.status && error.status < 500) this.clearPending()
     } finally {

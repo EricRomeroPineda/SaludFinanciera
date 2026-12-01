@@ -75,6 +75,9 @@ test('daily progress counts only current activities and stays distinct from accu
     for (const markup of views) {
       assert.ok(markup.includes(`Hoy: ${count}/2 actividades completadas · ${2 - count} pendientes · ${count * 50}%`))
       assert.match(markup, /días logrados acumulados/)
+      assert.match(markup, /class="race daily-race"/)
+      assert.match(markup, new RegExp(`left: ${count * 50}%`))
+      assert.equal((flatten(renderGroupProgress(group)).match(/<img /g) || []).length, 2)
     }
   }
   group.activities.push({ archived: true, completedToday: false })
@@ -83,6 +86,7 @@ test('daily progress counts only current activities and stays distinct from accu
   assert.deepEqual(dailyGroupProgress(group), { completed: 0, total: 0, pending: 0, percent: 0 })
   assert.match(flatten(renderGroupProgress(group)), /Hoy: 0\/0 actividades completadas · 0 pendientes · 0%/)
   assert.doesNotMatch(flatten(renderGroupProgress(group)), /100%/)
+  assert.match(AjoHabits.styles.cssText, /\.daily-race progress \{ accent-color: #248348;/)
 })
 
 test('unchecking today confirms an achievement correction, keeps cancellation checked, persists and refreshes undo', async (t) => {
@@ -126,6 +130,21 @@ test('unchecking today confirms an achievement correction, keeps cancellation ch
   assert.equal(reload.data.groups[0].activities[0].completedToday, false)
   assert.deepEqual(reload.data.groups[0].achievedDays, ['2026-11-28'])
   assert.match(instance.notice, /Tiempo conservado/)
+})
+
+test('unsupported uncheck on an old backend reports the update needed without changing completion', async (t) => {
+  storage(t)
+  confirmation(t, () => true)
+  const saved = data()
+  saved.groups[0].activities[0].completedToday = true
+  t.mock.method(globalThis, 'fetch', async (_path, options = {}) =>
+    options.method === 'POST' ? json({ error: 'Comando de hábitos no válido.' }, 400) : json(saved))
+  const instance = component()
+  await instance.load()
+  await instance.uncomplete(instance.data.groups[0], instance.data.groups[0].activities[0])
+  assert.match(instance.error, /reinicia el backend/)
+  assert.equal(instance.data.groups[0].activities[0].completedToday, true)
+  assert.equal(instance.pending, null)
 })
 
 test('group actions keep accessible names and use semantic icons without replacing the flag, grip or tabs', () => {

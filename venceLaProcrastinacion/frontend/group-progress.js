@@ -21,9 +21,14 @@ export function renderGroupProgress(group) {
     </div>
     <small>Meta de días acumulados · Ajo corre como animación decorativa; solo los días logrados mueven su posición.</small>
     <p>Progreso diario · Hoy: ${daily.completed}/${daily.total} actividades completadas · ${daily.pending} pendientes · ${Math.floor(daily.percent)}%</p>
-    <progress aria-label=${`Progreso diario de ${group.title}: actividades completadas hoy`}
-      aria-valuetext=${`${daily.completed} de ${daily.total} actividades completadas hoy; ${daily.pending} pendientes`}
-      max=${daily.total || 1} value=${daily.completed}></progress>
+    <div class="race daily-race">
+      <progress aria-label=${`Progreso diario de ${group.title}: actividades completadas hoy`}
+        aria-valuetext=${`${daily.completed} de ${daily.total} actividades completadas hoy; ${daily.pending} pendientes`}
+        max=${daily.total || 1} value=${daily.completed}></progress>
+      <span class="runner" style=${`left: ${daily.percent}%`} aria-hidden="true">
+        <img src="/Ajolote financiero mexicano sonriente.png" alt="" width="44" height="44" />
+      </span>
+    </div>
     ${!daily.total ? html`<small>Sin actividades vigentes; 0/0 no representa un día completo.</small>` : ''}
   </div>`
 }
