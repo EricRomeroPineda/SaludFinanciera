@@ -6,7 +6,7 @@ import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus, ca
 import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
 import { calculatePlanProjection } from '../plan-calculations.js'
 import { isSalaryCategory, calculateSalaryBudget } from '../salary-budget.js'
-import { addIcon, editIcon, sortByDue, viewToggle } from './record-view.js'
+import { addIcon, editIcon, trashIcon, movementActionStyles, sortByDue, viewToggle } from './record-view.js'
 import { accountThemeStyle } from './account-theme.js'
 import { renderCardImage } from './card-catalog-image.js'
 import sharedStyles from '../../src/inicio/styles.css?inline'
@@ -49,7 +49,7 @@ function isCardAccount(account) {
 }
 
 class SaludFinanciera extends LitElement {
-  static styles = [unsafeCSS(sharedStyles), unsafeCSS(styles), unsafeCSS(responsiveStyles), depositStyles]
+  static styles = [unsafeCSS(sharedStyles), unsafeCSS(styles), unsafeCSS(responsiveStyles), depositStyles, movementActionStyles]
   static properties = {
     dashboard: { state: true },
     familyView: { state: true },
@@ -2083,8 +2083,9 @@ class SaludFinanciera extends LitElement {
           </span>
           ${actions && !this.familyView && item.canEdit !== false ? html`
             <span class="movement-actions">
-              <button class="edit-button" type="button" aria-label=${`Editar movimiento ${item.id}`} title="Editar movimiento" @click=${() => this.startMovementEdit(item)}>${editIcon()}</button>
-              <button class="text-button delete-button" type="button" @click=${() => this.handleDeleteMovement(item.id)} aria-label="Eliminar movimiento">×</button>
+              <button class="movement-icon-button" type="button" aria-label=${`Editar movimiento ${item.id}`} title="Editar movimiento" @click=${() => this.startMovementEdit(item)}>${editIcon()}</button>
+              <button class="movement-icon-button danger" type="button" @click=${() => this.handleDeleteMovement(item.id)}
+                aria-label=${`Eliminar movimiento ${item.id}`} title="Eliminar movimiento">${trashIcon()}</button>
             </span>
           ` : ''}
           <movement-evidence .movementId=${item.id} .hasEvidence=${Boolean(item.hasEvidence)}

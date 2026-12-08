@@ -257,6 +257,6 @@ td strong { color: var(--ink); }
 .movement-amount { flex: 0 0 auto; text-align: right; }
 .movement-amount strong { font-size: 12px; font-variant-numeric: tabular-nums; }
 .movement-amount small { margin-top: 4px; color: var(--muted); font-size: 10px; }
-.movement-actions { display: flex; align-items: center; gap: 9px; }
+.movement-actions { display: flex; align-items: center; gap: 8px; }
 .delete-button { color: var(--negative); font-size: 17px; }
 .empty-state { margin: 0; padding: 28px 16px; color: var(--muted); text-align: center; font-size: 12px; line-height: 1.6; }

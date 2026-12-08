@@ -1,7 +1,7 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
-import { addIcon, editIcon } from './record-view.js'
+import { addIcon, editIcon, trashIcon, movementActionStyles } from './record-view.js'
 import './movement-evidence.js'
 import './google-calendar-sync.js'
 import calendarStyles from './calendario.css?inline'
@@ -19,7 +19,7 @@ function localDateString(date) {
 }
 
 class FinancialCalendar extends LitElement {
-  static styles = unsafeCSS(calendarStyles)
+  static styles = [unsafeCSS(calendarStyles), movementActionStyles]
   static properties = {
     month: { state: true },
     data: { state: true },
@@ -167,8 +167,9 @@ class FinancialCalendar extends LitElement {
                         .readOnly=${this.familyView || item.canEdit === false}></movement-evidence></td>
                       <td><div class="monthly-actions">
                         ${!this.familyView && item.canEdit !== false && item.loanKind !== 'desembolso' ? html`
-                          <button class="calendar-action" type="button" aria-label=${`Editar movimiento ${item.id}`} title="Editar movimiento" @click=${() => this.movementAction('edit-movement', item)}>${editIcon()}</button>
-                          <button class="calendar-action danger" type="button" @click=${() => this.movementAction('delete-movement', item)}>Eliminar</button>
+                          <button class="movement-icon-button" type="button" aria-label=${`Editar movimiento ${item.id}`} title="Editar movimiento" @click=${() => this.movementAction('edit-movement', item)}>${editIcon()}</button>
+                          <button class="movement-icon-button danger" type="button" aria-label=${`Eliminar movimiento ${item.id}`} title="Eliminar movimiento"
+                            @click=${() => this.movementAction('delete-movement', item)}>${trashIcon()}</button>
                         ` : item.loanKind === 'desembolso' ? 'Desembolso fijo' : 'Solo consulta'}
                       </div></td>
                     </tr>

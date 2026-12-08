@@ -331,6 +331,25 @@ test('all related histories offer editing and deletion only for editable movemen
   }
 })
 
+test('all movement histories use matching edit and trash icon buttons with accessible labels', () => {
+  const related = components.get('finance-related-movements').prototype
+  const ctx = financeState()
+  const histories = [
+    text(ctx.renderMovementList([movement], true)),
+    text(calendarState().renderMonthlyTable('noviembre')),
+    text(related.render.call({ label: 'Detalle', items: [movement] })),
+  ]
+  for (const markup of histories) {
+    assert.match(markup, /class="movement-icon-button"/)
+    assert.match(markup, /class="movement-icon-button danger"/)
+    assert.match(markup, /aria-label=Editar movimiento 11/)
+    assert.match(markup, /aria-label=Eliminar movimiento 11/)
+    assert.match(markup, /title="Eliminar movimiento"/)
+    assert.match(markup, /M3 6h18M9 6V3h6v3/)
+    assert.doesNotMatch(markup, />Eliminar<\/button>|>×<\/button>/)
+  }
+})
+
 test('related movement actions bubble across module shadow roots and preserve the full record', () => {
   const related = components.get('finance-related-movements').prototype
   const events = []

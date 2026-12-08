@@ -1,4 +1,20 @@
-import { html, svg } from 'lit'
+import { css, html, svg } from 'lit'
+
+export const movementActionStyles = css`
+  .movement-icon-button {
+    display: inline-grid; place-items: center; flex: 0 0 36px;
+    width: 36px; height: 36px; box-sizing: border-box; padding: 8px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--soft); color: var(--green); cursor: pointer;
+  }
+  .movement-icon-button svg { display: block; width: 18px; height: 18px; }
+  .movement-icon-button:hover { border-color: currentColor; }
+  .movement-icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  .movement-icon-button.danger {
+    border-color: var(--negative-line); background: var(--negative-bg); color: var(--negative);
+  }
+  .movement-icon-button.danger:hover { border-color: currentColor; }
+`
 
 export function addIcon() {
   return html`<svg class="add-icon" width="16" height="16" viewBox="0 0 24 24"
@@ -10,6 +26,12 @@ export function editIcon() {
   return html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
     aria-hidden="true" focusable="false"><path d="m16 3 5 5L8 21H3v-5L16 3Zm-3 3 5 5" /></svg>`
+}
+
+export function trashIcon() {
+  return html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+    aria-hidden="true" focusable="false"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></svg>`
 }
 
 export function sortByDue(items, dueValue) {

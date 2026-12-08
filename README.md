@@ -457,6 +457,8 @@ Debajo aparece **Registro general**, por defecto con todos los movimientos del u
 
 Los detalles de movimientos al seleccionar **Tarjetas, Planes futuros, Suscripciones y Deudores** también incluyen **Editar** y **Eliminar**. Editar abre el mismo modal, sin salir del visor, con fecha, monto, descripción, cuentas, categoría y relación actuales; los ingresos de nómina conservan su distribución de presupuesto. Eliminar solicita confirmación y revierte los saldos mediante la operación existente. Al guardar o eliminar se actualizan el historial y los resúmenes relacionados, conservando la selección. La vista familiar y los movimientos recibidos o archivados siguen siendo de solo consulta; el desembolso inicial de préstamos permanece fijo, pero sus abonos se pueden editar o eliminar. Esta mejora no requiere migraciones ni SQL adicional en MySQL.
 
+Las acciones de movimientos usan botones alineados de 36 × 36 px: lápiz para editar y bote de basura para eliminar, con etiquetas accesibles y descripción al pasar el cursor. El registro general y los detalles de cada visor comparten el mismo estilo.
+
 **Registrar categoría**, tanto en Movimiento como dentro del modal, solicita nombre y tipo ingreso/gasto. Usa `POST /api/categories` autenticado y las columnas existentes `id`, `id_ahorros`, `nombre`, `tipo`, insertando `id_ahorros = NULL`. Las categorías son **compartidas**, como el catálogo existente; no se presume una columna de usuario que la tabla no tiene. Se rechazan nombres vacíos, tipos inválidos y duplicados con el mismo nombre/tipo en el catálogo sin ahorro. Las nuevas categorías se incorporan al selector del formulario (filtrado por operación); no requieren migración.
 
 ## Planes futuros

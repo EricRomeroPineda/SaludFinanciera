@@ -1,7 +1,7 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
-import { editIcon } from './record-view.js'
+import { editIcon, trashIcon, movementActionStyles } from './record-view.js'
 import sharedStyles from '../../src/inicio/styles.css?inline'
 import financeStyles from './styles.css?inline'
 import styles from './related-movements.css?inline'
@@ -10,7 +10,7 @@ import './movement-evidence.js'
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 
 class RelatedMovements extends LitElement {
-  static styles = [unsafeCSS(sharedStyles), unsafeCSS(financeStyles), unsafeCSS(styles)]
+  static styles = [unsafeCSS(sharedStyles), unsafeCSS(financeStyles), unsafeCSS(styles), movementActionStyles]
   static properties = {
     relation: { type: String },
     familyView: { type: Boolean },
@@ -87,10 +87,10 @@ class RelatedMovements extends LitElement {
                       .readOnly=${this.familyView || item.canEdit === false}></movement-evidence></td>
                     <td><div class="related-movement-actions">
                       ${!this.familyView && item.canEdit !== false && item.loanKind !== 'desembolso' ? html`
-                        <button class="edit-button" type="button" aria-label=${`Editar movimiento ${item.id}`}
+                        <button class="movement-icon-button" type="button" aria-label=${`Editar movimiento ${item.id}`}
                           title="Editar movimiento" @click=${() => this.movementAction('edit-movement', item)}>${editIcon()}</button>
-                        <button class="text-button delete-button" type="button" aria-label=${`Eliminar movimiento ${item.id}`}
-                          @click=${() => this.movementAction('delete-movement', item)}>Eliminar</button>
+                        <button class="movement-icon-button danger" type="button" aria-label=${`Eliminar movimiento ${item.id}`} title="Eliminar movimiento"
+                          @click=${() => this.movementAction('delete-movement', item)}>${trashIcon()}</button>
                       ` : item.loanKind === 'desembolso' ? 'Desembolso fijo' : 'Solo consulta'}
                     </div></td>
                   </tr>
