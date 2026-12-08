@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { backgroundModes } from '../../shared/background.js'
 
 registerHooks({
@@ -39,7 +40,21 @@ test('background controls offer the three presentation modes and restrict upload
   assert.match(text(inicio.renderBackgroundControls.call(values)), /Verifica tu correo en Mi perfil/)
   assert.equal(backgroundModes.mosaic.repeat, 'repeat')
   assert.equal(backgroundModes.centered.size, 'auto')
-  assert.equal(backgroundModes.stretched.size, '100% 100%')
+  assert.equal(backgroundModes.stretched.size, 'cover')
+})
+
+test('extended background uses the live viewport instead of the full scrollable page', async () => {
+  const styles = await readFile(new URL('../../src/inicio/appearance.css', import.meta.url), 'utf8')
+  assert.match(styles, /isolation: isolate/)
+  const layer = styles.match(/:host::before \{([^}]+)\}/)[1]
+  assert.match(layer, /position: fixed/)
+  assert.match(layer, /inset: 0/)
+  assert.match(layer, /height: 100dvh/)
+  assert.match(layer, /pointer-events: none/)
+  assert.match(layer, /background-size: var\(--user-background-size, auto\)/)
+  assert.equal(backgroundModes.stretched.size, 'cover')
+  assert.equal(backgroundModes.stretched.position, 'center')
+  assert.equal(backgroundModes.stretched.repeat, 'no-repeat')
 })
 
 test('background uploads save the raw file, mode changes reuse it and delete restores the color', async (t) => {
@@ -99,6 +114,9 @@ test('saved background modes are applied to the actual page and removing the pho
   const properties = new Map()
   const values = state()
   values.style = { setProperty: (key, value) => properties.set(key, value), removeProperty: (key) => properties.delete(key) }
+  let photoBackground = false
+  values.setAttribute = (name) => { if (name === 'data-photo-background') photoBackground = true }
+  values.removeAttribute = (name) => { if (name === 'data-photo-background') photoBackground = false }
   for (const [mode, settings] of Object.entries(backgroundModes)) {
     values.background = { photo, mode }
     inicio.updated.call(values, new Map([['background', null]]))
@@ -106,8 +124,23 @@ test('saved background modes are applied to the actual page and removing the pho
     assert.equal(properties.get('--user-background-size'), settings.size)
     assert.equal(properties.get('--user-background-repeat'), settings.repeat)
     assert.equal(properties.get('--user-background-position'), settings.position)
+    assert.equal(photoBackground, true)
   }
   values.background.photo = null
   inicio.updated.call(values, new Map([['background', null]]))
   assert.equal(properties.size, 0)
+  assert.equal(photoBackground, false)
+})
+
+test('photo backgrounds protect text with a veil and translucent panel backgrounds, not element opacity', async () => {
+  const appearance = await readFile(new URL('../../src/inicio/appearance.css', import.meta.url), 'utf8')
+  const styles = await readFile(new URL('../../src/inicio/styles.css', import.meta.url), 'utf8')
+  assert.match(appearance, /var\(--page\) 80%, transparent/)
+  assert.match(appearance, /prefers-reduced-transparency: reduce/)
+  assert.match(styles, /:host-context\(\[data-photo-background\]\)/)
+  assert.match(styles, /var\(--surface\) var\(--photo-panel-opacity, 92%\), transparent/)
+  assert.match(styles, /backdrop-filter: var\(--photo-panel-blur/)
+  const scopedStyles = styles.slice(styles.indexOf(':host([data-photo-background])'))
+  assert.doesNotMatch(scopedStyles, /(?:^|\s)opacity\s*:/)
+  assert.match(scopedStyles, /dialog, .period-popup/)
 })

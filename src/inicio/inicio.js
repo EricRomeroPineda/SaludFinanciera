@@ -126,11 +126,13 @@ class Inicio extends LitElement {
       const photo = this.background?.photo
       const mode = backgroundModes[this.background?.mode]
       if (this.user && isBackgroundPhoto(photo) && mode) {
+        this.setAttribute('data-photo-background', '')
         this.style.setProperty('--user-background-image', `url("${photo}")`)
         this.style.setProperty('--user-background-size', mode.size)
         this.style.setProperty('--user-background-repeat', mode.repeat)
         this.style.setProperty('--user-background-position', mode.position)
       } else {
+        this.removeAttribute('data-photo-background')
         for (const property of ['image', 'size', 'repeat', 'position']) this.style.removeProperty(`--user-background-${property}`)
       }
     }
@@ -498,6 +500,7 @@ class Inicio extends LitElement {
       ${this.background?.photo ? html`<img class="background-probe" src=${this.background.photo} alt="" @error=${() => {
         this.backgroundError = 'No se pudo cargar el fondo guardado. Abre la paleta para reemplazarlo o quitarlo.'
         this.style.removeProperty('--user-background-image')
+        this.removeAttribute('data-photo-background')
       }} />` : ''}
       ${this.renderThemePicker()}
       ${this.renderNotificationsDialog()}
@@ -651,14 +654,17 @@ class Inicio extends LitElement {
       </select></label>
       <p>${this.backgroundMode === 'mosaic' ? 'La imagen se repite en mosaico.'
         : this.backgroundMode === 'centered' ? 'La imagen conserva su tamaño y queda centrada, sin repetirse.'
-          : 'La imagen se estira para ocupar todo el fondo; puede cambiar su proporción.'}</p>
+          : 'La imagen se adapta automáticamente a la pantalla vertical u horizontal, sin deformarse. Puede recortar los bordes para cubrir todo el fondo.'}</p>
       ${this.backgroundPreview ? html`<div class="background-preview" role="img" aria-label=${`Vista previa del fondo: ${mode.label}`}
         style=${styleMap({ backgroundImage: `url("${this.backgroundPreview}")`, backgroundSize: mode.size,
           backgroundRepeat: mode.repeat, backgroundPosition: mode.position })}>
         <span class="background-preview-panel">Vista previa de tus paneles</span>
         <img class="background-probe" src=${this.backgroundPreview} alt="" @error=${() => {
           this.backgroundError = 'No se pudo cargar la imagen. Selecciona otra foto o quita el fondo guardado.'
-          if (!this.backgroundFile) this.style.removeProperty('--user-background-image')
+          if (!this.backgroundFile) {
+            this.style.removeProperty('--user-background-image')
+            this.removeAttribute('data-photo-background')
+          }
         }} />
       </div>` : ''}
       ${this.backgroundError ? html`<p class="error-message" role="alert">${this.backgroundError}</p>
