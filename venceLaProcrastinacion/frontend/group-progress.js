@@ -1,5 +1,13 @@
 import { html } from 'lit'
 
+export function groupDurationLabel(group) {
+  const seconds = group.activities.filter((activity) => !activity.archived)
+    .reduce((total, activity) => total + activity.durationSeconds, 0)
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds % 3600 / 60)
+  return hours ? `${hours} h${minutes ? ` ${minutes} min` : ''}` : `${minutes} min`
+}
+
 export function dailyGroupProgress(group) {
   const activities = group.activities.filter((item) => !item.archived)
   const total = activities.length

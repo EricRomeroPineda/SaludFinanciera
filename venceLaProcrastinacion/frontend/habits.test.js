@@ -3,7 +3,19 @@ import { test } from 'node:test'
 import { habitsOverview } from '../server/overview.js'
 import { initialHabits } from '../server/habits.js'
 import { calendarOffset, shiftMonth, routineDayStatus } from './overview-view.js'
-import { dailyGroupProgress, renderGroupProgress } from './group-progress.js'
+import { dailyGroupProgress, renderGroupProgress, groupDurationLabel } from './group-progress.js'
+
+test('group estimate sums active activity durations and formats minutes or hours without counting archived items', () => {
+  assert.equal(groupDurationLabel({ activities: [] }), '0 min')
+  const group = { activities: [
+    { durationSeconds: 120, completedToday: true }, { durationSeconds: 300 },
+    { durationSeconds: 14400, archived: true },
+  ] }
+  assert.equal(groupDurationLabel(group), '7 min')
+  group.activities.push({ durationSeconds: 3600 })
+  assert.equal(groupDurationLabel(group), '1 h 7 min')
+  assert.equal(groupDurationLabel({ activities: [{ durationSeconds: 7200 }] }), '2 h')
+})
 
 test('calendar outcomes count required completions, not time or additional archived evidence', () => {
   const day = { date: '2026-12-01', elapsedMs: 90000, groups: [
@@ -182,6 +194,9 @@ test('daily progress counts only current activities and stays distinct from accu
   const instance = component()
   instance.data = data()
   const group = instance.data.groups[0]
+  assert.match(flatten(instance.renderGroup(group)), /Tiempo estimado: 7 min/)
+  assert.match(flatten(instance.renderGroup(group, true)), /Tiempo estimado: 7 min/)
+  assert.match(flatten(instance.render()), /Tiempo estimado: 7 min/)
   for (let count = 0; count <= 2; count++) {
     group.activities.forEach((item, index) => { item.completedToday = index < count })
     assert.deepEqual(dailyGroupProgress(group), { completed: count, total: 2, pending: 2 - count, percent: count * 50 })

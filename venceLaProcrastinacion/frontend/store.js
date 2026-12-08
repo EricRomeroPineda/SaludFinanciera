@@ -1,6 +1,7 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { actionIcon, actionIconStyles } from './action-icons.js'
+import { groupDurationLabel } from './group-progress.js'
 
 const emptyDraft = () => ({ title: '', description: '', goalDays: 21, published: false,
   activities: [{ title: '', durationSeconds: 300 }] })
@@ -167,6 +168,9 @@ export class MomentumStore extends LitElement {
       <span class="badge">${this.admin ? (group.published ? 'Publicado' : 'Borrador') : 'Gratis'}</span>
       <p>${group.description}</p>
       <p class="muted">${group.activities.length} actividades · Meta de ${group.goalDays} días</p>
+      <p title="Suma de las duraciones configuradas; no incluye pausas ni descansos.">
+        <strong>Tiempo estimado: ${groupDurationLabel(group)}</strong>
+      </p>
       <details><summary>Conoce las actividades</summary><ol class="store-activities">${group.activities.map((activity) =>
         html`<li>${actionIcon('check')}${activity.title} · ${activity.durationSeconds / 60} min</li>`)}</ol></details>
       ${this.admin ? html`<button ?disabled=${this.busy} @click=${() => this.edit(group)}>${actionIcon('edit')}Editar grupo</button>`

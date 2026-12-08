@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { clockLabel, newCommandId } from './momentum-helpers.js'
 import { renderOverview } from './overview-view.js'
-import { renderGroupProgress } from './group-progress.js'
+import { renderGroupProgress, groupDurationLabel } from './group-progress.js'
 import { actionButtonContent, actionHelpRegion, ActionHelpController, actionIconStyles } from './action-icons.js'
 import { EditorDialogController, editorDialogStyles } from './editor-dialog.js'
 import { routineFrequencies, routineWeekdays, routineScheduledOn, routineScheduleLabel, validRoutineSchedule } from '../../shared/routine-schedule.js'
@@ -613,6 +613,9 @@ export class AjoHabits extends LitElement {
         </div>
       </div>
       <p class="muted">${routineScheduleLabel(group.schedule)}${unavailableToday ? ' · No corresponde hoy' : ''}</p>
+      <p title="Suma de las duraciones configuradas de las actividades vigentes; no incluye pausas ni descansos.">
+        <strong>Tiempo estimado: ${groupDurationLabel(group)}</strong>
+      </p>
       ${collapsed ? renderGroupProgress(group, true) : ''}
       ${!manage && collapsed ? html`<button class="primary shortcut-button"
         ?disabled=${this.disabled || unavailableToday || !!this.data.session || !next} @click=${() => this.startRoutine(group)}>

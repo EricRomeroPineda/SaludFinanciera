@@ -1,5 +1,5 @@
 import { html, svg } from 'lit'
-import { renderGroupProgress } from './group-progress.js'
+import { renderGroupProgress, groupDurationLabel } from './group-progress.js'
 import { actionButtonContent } from './action-icons.js'
 import { routineScheduledOn, routineScheduleLabel } from '../../shared/routine-schedule.js'
 
@@ -39,6 +39,9 @@ export function renderOverview(host) {
       <div class="group-heading">${group.imageUrl ? html`<img class="group-photo" src=${group.imageUrl} alt="" />` : ''}
         <h4>${group.title}</h4></div>
       <p class="muted">${routineScheduleLabel(group.schedule)}</p>
+      <p title="Suma de las duraciones configuradas; no incluye pausas ni descansos.">
+        <strong>Tiempo estimado: ${groupDurationLabel(group)}</strong>
+      </p>
       <p>${group.activities.filter((activity) => !activity.archived && !activity.completedToday).length} actividades pendientes hoy</p>
       <button class="primary shortcut-button" ?disabled=${host.disabled || !!host.data.session ||
         !group.activities.some((activity) => !activity.archived && !activity.completedToday)}
