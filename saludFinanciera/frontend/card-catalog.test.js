@@ -317,6 +317,7 @@ test('header shows account role independently of the greeting and management is 
     const state = {
       user: { id: 7, name: 'Ana', role }, activeSection: 'menu',
       renderHeader: () => '', renderAppearanceToggle: () => '', renderThemeToggle: () => '', renderThemePicker: () => '',
+      renderNotificationsToggle: () => '', renderNotificationsDialog: () => '',
     }
     const header = text(inicio.renderHeader.call(state))
     assert.ok(header.includes(`aria-label=Tipo de cuenta: ${label}`))

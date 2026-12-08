@@ -130,7 +130,7 @@ test('all available themes persist independently of an existing profile photo', 
     return [[{ id: 7, name: 'Ana', photo: null, theme: savedTheme }]]
   })
 
-  assert.equal(themes.length, 9)
+  assert.equal(themes.length, 14)
   for (const { id } of themes) assert.equal((await updateTheme(7, id)).theme, id)
   await assert.rejects(updateTheme(7, 'invalid'), { statusCode: 400 })
 })

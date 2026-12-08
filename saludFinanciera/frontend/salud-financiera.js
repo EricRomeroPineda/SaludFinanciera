@@ -8,6 +8,7 @@ import { calculatePlanProjection } from '../plan-calculations.js'
 import { isSalaryCategory, calculateSalaryBudget } from '../salary-budget.js'
 import { addIcon, editIcon, trashIcon, movementActionStyles, sortByDue, viewToggle } from './record-view.js'
 import { accountThemeStyle } from './account-theme.js'
+import { financeNotifications } from '../notifications.js'
 import { renderCardImage } from './card-catalog-image.js'
 import sharedStyles from '../../src/inicio/styles.css?inline'
 import styles from './styles.css?inline'
@@ -99,6 +100,7 @@ class SaludFinanciera extends LitElement {
     familyTransferData: { state: true },
     familyTransferLoading: { state: true },
     movementAmountError: { state: true },
+    dashboardError: { state: true },
   }
 
   constructor() {
@@ -146,6 +148,7 @@ class SaludFinanciera extends LitElement {
     this.createdCategory = null
     this.familyTransferData = null
     this.familyTransferLoading = false
+    this.dashboardError = ''
   }
 
   connectedCallback() {
@@ -161,6 +164,15 @@ class SaludFinanciera extends LitElement {
   }
 
   updated(changed) {
+    if (['dashboard', 'today', 'familyView', 'loading', 'dashboardError'].some((key) => changed.has(key))) {
+      this.dispatchEvent(new CustomEvent('finance-notifications-changed', {
+        bubbles: true, composed: true,
+        detail: {
+          items: financeNotifications(this.dashboard, this.today, this.familyView),
+          loading: this.loading, error: this.dashboardError, familyView: this.familyView,
+        },
+      }))
+    }
     if (changed.has('paymentAmountCard')) {
       const dialog = this.renderRoot.querySelector('#payment-amount-dialog')
       if (this.paymentAmountCard && dialog && !dialog.open) dialog.showModal()
@@ -661,11 +673,59 @@ class SaludFinanciera extends LitElement {
 
   async refreshDashboard() {
     const version = this.dashboardRequestVersion = (this.dashboardRequestVersion || 0) + 1
-    const data = await apiRequest(`/api/dashboard${this.familyView ? '?view=family' : ''}`)
-    if (version === this.dashboardRequestVersion) {
-      this.dashboard = data
-      this.dispatchEvent?.(new CustomEvent('finance-data-changed', { bubbles: true, composed: true }))
+    this.dashboardError = ''
+    try {
+      const data = await apiRequest(`/api/dashboard${this.familyView ? '?view=family' : ''}`)
+      if (version === this.dashboardRequestVersion) {
+        this.dashboard = data
+        this.dispatchEvent?.(new CustomEvent('finance-data-changed', { bubbles: true, composed: true }))
+      }
+    } catch (error) {
+      if (version === this.dashboardRequestVersion) this.dashboardError = error.message
+      throw error
     }
+  }
+
+  async navigateFromNotification(notification) {
+    if (this.loading || !this.dashboard) throw new Error('Espera a que termine la carga de Salud Financiera.')
+    if (Boolean(notification.familyView) !== Boolean(this.familyView)) throw new Error('La notificación pertenece a otra vista. Actualiza las notificaciones.')
+    const targets = {
+      account: ['accounts', 'cards'], plan: ['plans', 'plans'],
+      loan: ['loans', 'debtors'], subscription: ['subscriptions', 'subscriptions'],
+    }
+    const target = targets[notification.kind]
+    if (!target) throw new Error('El apartado de esta notificación no está disponible.')
+    const item = this.dashboard[target[0]]?.find((row) => Number(row.id) === Number(notification.recordId))
+    if (!item) throw new Error('El registro de esta notificación ya no está disponible.')
+    this.activeTab = target[1]
+    this.error = ''
+    if (notification.kind === 'account') this.selectedCard = item
+    if (notification.kind === 'plan') this.selectedPlan = item
+    await this.updateComplete
+    const loans = this.renderRoot.querySelector('finance-loans')
+    const subscriptions = this.renderRoot.querySelector('finance-subscriptions')
+    if (notification.kind === 'loan') {
+      if (!loans) throw new Error('No se pudo abrir Deudores.')
+      loans.selectedId = item.id
+      await loans.updateComplete
+    }
+    if (notification.kind === 'subscription') {
+      if (!subscriptions) throw new Error('No se pudo abrir Suscripciones.')
+      await subscriptions.refresh()
+      const subscription = subscriptions.items.find((row) => Number(row.id) === Number(item.id))
+      if (!subscription) throw new Error('La suscripción ya no está disponible.')
+      subscriptions.selectedSubscription = subscription
+      await subscriptions.updateComplete
+    }
+    const root = notification.kind === 'loan' ? loans?.renderRoot
+      : notification.kind === 'subscription' ? subscriptions?.renderRoot : this.renderRoot
+    const record = notification.kind === 'subscription' ? root.querySelector(`[data-record-id="${item.id}"]`)
+      : root.querySelector('article.selected')
+    const destination = record || this.renderRoot.querySelector('.data-card')
+    destination?.scrollIntoView({
+      block: 'start', behavior: 'smooth',
+    })
+    record?.focus({ preventScroll: true })
   }
 
   async navigateFromAjo(action) {

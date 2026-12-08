@@ -47,6 +47,9 @@ class Inicio extends LitElement {
     showThemePicker: { state: true },
     styleError: { state: true },
     emailLink: { state: true },
+    showNotifications: { state: true },
+    financeNotificationsState: { state: true },
+    notificationError: { state: true },
   }
 
   constructor() {
@@ -65,6 +68,9 @@ class Inicio extends LitElement {
     this.appearance = null
     this.showThemePicker = false
     this.styleError = ''
+    this.showNotifications = false
+    this.financeNotificationsState = null
+    this.notificationError = ''
   }
 
   get effectiveAppearance() {
@@ -94,6 +100,18 @@ class Inicio extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('activeSection') || changed.has('activeTab') ||
+      (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
+      this.showNotifications = false
+      this.notificationError = ''
+      if (this.activeSection !== 'finance' || this.activeTab === 'profile' ||
+        (changed.has('user') && changed.get('user')?.id !== this.user?.id)) this.financeNotificationsState = null
+    }
+    if (changed.has('showNotifications')) {
+      const dialog = this.renderRoot.querySelector('#notifications-dialog')
+      if (this.showNotifications && dialog && !dialog.open) dialog.showModal()
+      else if (!this.showNotifications && dialog?.open) dialog.close()
+    }
     if (changed.has('showThemePicker')) {
       const dialog = this.renderRoot.querySelector('#theme-picker')
       if (this.showThemePicker && dialog && !dialog.open) dialog.showModal()
@@ -419,8 +437,8 @@ class Inicio extends LitElement {
           ${this.activeSection === 'menu' ? html`lifekit<span>.work</span>` : html`Salud <span>Financiera</span>`}
         </a>
         <div class="user-actions">
-          ${this.renderAppearanceToggle()}
           ${this.renderThemeToggle()}
+          ${this.renderNotificationsToggle()}
           <button class="user-profile-button" type="button" aria-label=${`Abrir perfil de ${this.user.name}`}
             title="Mi perfil" @click=${() => this.openFinancialSection('profile')}>
             <img class="profile-photo"
@@ -440,6 +458,7 @@ class Inicio extends LitElement {
       ${this.activeSection === 'finance' && this.activeTab !== 'profile' ? html`<div class="ajo-rating-space"><ajo-rating></ajo-rating></div>` : ''}
       ${this.styleError && !this.showThemePicker ? html`<p class="error-message style-error" role="alert">${this.styleError}</p>` : ''}
       ${this.renderThemePicker()}
+      ${this.renderNotificationsDialog()}
     `
   }
 
@@ -476,6 +495,8 @@ class Inicio extends LitElement {
         <button class="quiet-button" type="button" ?disabled=${this.savingTheme}
           @click=${() => { this.showThemePicker = false }}>Cerrar</button></div>
       <p>El color se aplica al fondo, paneles y controles. Día y noche se guardan por separado del color.</p>
+      <div class="palette-appearance"><span>Vista actual: ${this.effectiveAppearance === 'night' ? 'Noche' : 'Día'}</span>
+        ${this.renderAppearanceToggle()}</div>
       <div class="theme-options">${themes.map(({ id, label }) => html`
         <button class="theme-option" data-color=${id} type="button" value=${id}
           aria-pressed=${String(this.user?.theme === id)} ?disabled=${this.savingTheme || this.submitting}
@@ -483,6 +504,83 @@ class Inicio extends LitElement {
       `)}</div>
       ${this.savingTheme ? html`<p role="status">Guardando apariencia…</p>` : ''}
       ${this.styleError ? html`<p class="error-message" role="alert">${this.styleError}</p>` : ''}
+    </dialog>`
+  }
+
+  get sectionNotifications() {
+    if (this.activeSection === 'finance' && this.activeTab !== 'profile') {
+      const state = this.financeNotificationsState
+      return state && state.userId === this.user?.id && !state.loading && !state.error ? state.items : []
+    }
+    if ((this.activeSection === 'menu' || (this.activeSection === 'finance' && this.activeTab === 'profile')) &&
+      this.user?.email && !Number(this.user.emailVerified)) {
+      return [{ id: 'verify-email', kind: 'profile', title: 'Verifica tu correo',
+        message: 'Verifica tu correo para recuperar el acceso y usar imágenes personales.' }]
+    }
+    return []
+  }
+
+  handleFinanceNotifications(event) {
+    if (this.activeSection !== 'finance' || this.activeTab === 'profile' ||
+      event.composedPath()[0] !== this.renderRoot.querySelector('salud-financiera')) return
+    this.financeNotificationsState = { ...event.detail, userId: this.user.id }
+  }
+
+  renderNotificationsToggle() {
+    const count = this.sectionNotifications.length
+    return html`<button class="quiet-button appearance-toggle notifications-toggle" type="button"
+      aria-label=${`Notificaciones del apartado: ${count}`} title="Notificaciones del apartado"
+      aria-haspopup="dialog" @click=${() => { this.notificationError = ''; this.showNotifications = true }}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4M12 2V1" /></svg>
+      ${count ? html`<span class="notification-count" aria-hidden="true">${count}</span>` : ''}
+    </button>`
+  }
+
+  async navigateFromNotification(notification) {
+    this.notificationError = ''
+    this.showNotifications = false
+    if (notification.kind === 'profile') {
+      this.openFinancialSection('profile')
+      return
+    }
+    try {
+      await this.updateComplete
+      const finance = this.renderRoot.querySelector('salud-financiera')
+      if (!finance) throw new Error('Entra a Salud Financiera para consultar esta notificación.')
+      await finance.navigateFromNotification(notification)
+    } catch (error) {
+      this.notificationError = error.message
+      this.showNotifications = true
+    }
+  }
+
+  renderNotificationsDialog() {
+    const financial = this.activeSection === 'finance' && this.activeTab !== 'profile'
+    const state = financial && this.financeNotificationsState?.userId === this.user?.id ? this.financeNotificationsState : null
+    const notifications = this.sectionNotifications
+    const names = { account: 'Tarjetas', loan: 'Deudores', plan: 'Planes futuros', subscription: 'Suscripciones', profile: 'Mi perfil' }
+    return html`<dialog id="notifications-dialog" class="notifications-dialog" aria-labelledby="notifications-title"
+      @cancel=${() => { this.showNotifications = false }} @close=${() => { this.showNotifications = false }}>
+      <div class="section-heading"><h2 id="notifications-title">Notificaciones · ${financial ? 'Salud Financiera' : 'Este apartado'}</h2>
+        <button class="quiet-button" type="button" @click=${() => { this.showNotifications = false }}>Cerrar</button></div>
+      ${financial ? html`<p class="notification-scope">${state?.familyView ? 'Vista familiar · Solo consulta.' : 'Mis datos.'}
+        Solo vencimientos pendientes, compromisos de hoy y próximos dos días.</p>` : ''}
+      ${this.notificationError ? html`<p class="error-message" role="alert">${this.notificationError}</p>` : ''}
+      ${financial && (!state || state.loading) ? html`<p role="status">Cargando notificaciones de Salud Financiera…</p>`
+        : state?.error ? html`<p class="error-message" role="alert">No se pudo actualizar la información: ${state.error}</p>
+          <button class="quiet-button" type="button" @click=${() => this.renderRoot.querySelector('salud-financiera')?.loadDashboard()}>Actualizar información</button>`
+        : notifications.length ? html`<ul class="notification-list">${notifications.map((item) => html`
+          <li class=${item.days < 0 ? 'overdue' : ''}>
+            <strong>${item.title}</strong><p>${item.message}</p>
+            <div class="notification-links">
+              <button class="text-button" type="button" @click=${() => this.navigateFromNotification(item)}>Ir a ${names[item.kind]} →</button>
+              ${item.whatsAppUrl ? html`<a class="notification-whatsapp" href=${item.whatsAppUrl} target="_blank" rel="noopener noreferrer">
+                Enviar mensaje por WhatsApp ↗</a>` : ''}
+            </div>
+          </li>`)}</ul>`
+          : html`<p class="empty-state">${financial ? 'No tienes notificaciones importantes en Salud Financiera.'
+            : 'No hay notificaciones disponibles para este apartado.'}</p>`}
+      ${notifications.some((item) => item.whatsAppUrl) ? html`<p class="notification-scope">WhatsApp abre el mensaje preparado; revísalo y pulsa Enviar. No se envía automáticamente.</p>` : ''}
     </dialog>`
   }
 
@@ -644,7 +742,8 @@ class Inicio extends LitElement {
         </main>
       ` : html`
         ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : ''}
-        <salud-financiera @back-to-menu=${() => { this.activeSection = 'menu' }}></salud-financiera>
+        <salud-financiera @back-to-menu=${() => { this.activeSection = 'menu' }}
+          @finance-notifications-changed=${this.handleFinanceNotifications}></salud-financiera>
       `}
       <ajo-chat .sessionId=${Number(this.user?.id)} .analysisEnabled=${this.activeSection === 'finance' && this.activeTab !== 'profile'}></ajo-chat>
     `

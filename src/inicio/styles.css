@@ -204,7 +204,28 @@ a { color: inherit; text-decoration: none; }
 .theme-option[data-color="naranja"] .theme-swatch { background: #cb661b; }
 .theme-option[data-color="rojo"] .theme-swatch { background: #c43b3b; }
 .theme-option[data-color="dorado"] .theme-swatch { background: #a88017; }
+.theme-option[data-color="cian"] .theme-swatch { background: #187b9c; }
+.theme-option[data-color="lima"] .theme-swatch { background: #618122; }
+.theme-option[data-color="coral"] .theme-swatch { background: #c45b41; }
+.theme-option[data-color="indigo"] .theme-swatch { background: #5546b6; }
+.theme-option[data-color="cafe"] .theme-swatch { background: #896746; }
 .theme-option[data-color="oscuro"] .theme-swatch { background: #555b66; }
+.palette-appearance { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  margin-bottom: 18px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); font-size: 13px; }
+.notifications-toggle { position: relative; min-width: 38px; min-height: 36px; }
+.notification-count { position: absolute; top: -7px; right: -7px; min-width: 19px; padding: 2px 5px;
+  border-radius: 99px; background: var(--negative); color: var(--surface); font-size: 10px; font-weight: 750; }
+.notifications-dialog { box-sizing: border-box; width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
+  overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); }
+.notifications-dialog::backdrop { background: #0009; }
+.notification-scope { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.notification-list { display: grid; gap: 12px; padding: 0; margin: 16px 0; list-style: none; }
+.notification-list li { padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.notification-list li.overdue { border-color: var(--negative-line); }
+.notification-list strong { font-size: 14px; }
+.notification-list p { margin: 8px 0 12px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.notification-links { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 12px; }
+.notification-whatsapp { color: var(--green); font-weight: 700; text-decoration: underline; }
 .style-error { margin: 12px 18px; }
 .edit-button { display: inline-grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); color: var(--green); }
 .edit-button:hover { border-color: var(--green); }

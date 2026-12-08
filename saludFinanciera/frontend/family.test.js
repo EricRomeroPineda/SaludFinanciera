@@ -33,12 +33,14 @@ test('main menu keeps the finance section, shows the package version and uses th
   const header = text(inicio.renderHeader.call({
     activeSection: 'menu', user: { name: 'Ana' }, renderAppearanceToggle: () => '',
     renderThemeToggle: () => '', renderThemePicker: () => '',
+    renderNotificationsToggle: () => '', renderNotificationsDialog: () => '',
   }))
   assert.match(header, /aria-label=lifekit.work/)
   assert.doesNotMatch(header, /Salud <span>Financiera/)
   const financeHeader = text(inicio.renderHeader.call({
     activeSection: 'finance', activeTab: 'overview', user: { name: 'Ana' },
     renderAppearanceToggle: () => '', renderThemeToggle: () => '', renderThemePicker: () => '',
+    renderNotificationsToggle: () => '', renderNotificationsDialog: () => '',
   }))
   assert.match(financeHeader, /aria-label=Salud Financiera/)
   assert.match(financeHeader, /Salud <span>Financiera<\/span>/)

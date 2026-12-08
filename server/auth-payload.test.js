@@ -201,7 +201,8 @@ test('restored sessions land on the menu', async (t) => {
 })
 
 test('the shared header uses the saved photo or a default image instead of an initial', () => {
-  const state = { user: { name: 'Eric', photo }, brokenPhoto: false, renderAppearanceToggle: () => '', renderThemeToggle: () => '', renderThemePicker: () => '' }
+  const state = { user: { name: 'Eric', photo }, brokenPhoto: false, renderThemeToggle: () => '', renderThemePicker: () => '',
+    renderNotificationsToggle: () => '', renderNotificationsDialog: () => '' }
   const header = handlers.renderHeader.call(state)
   assert.ok(header.values.includes(photo))
   assert.ok(header.strings.join('').includes('<img class="profile-photo"'))
@@ -221,7 +222,8 @@ test('the profile beside logout displays the current user name and corresponding
     { name: 'Eric', photo: 'https://example.com/eric.jpg' },
     { name: 'Ana', photo: 'https://example.com/ana.jpg' },
   ]) {
-    const header = handlers.renderHeader.call({ user, brokenPhoto: false, renderAppearanceToggle: () => '', renderThemeToggle: () => '', renderThemePicker: () => '' })
+    const header = handlers.renderHeader.call({ user, brokenPhoto: false, renderThemeToggle: () => '', renderThemePicker: () => '',
+      renderNotificationsToggle: () => '', renderNotificationsDialog: () => '' })
     const markup = header.strings.join('')
     assert.ok(header.values.includes(user.photo))
     assert.ok(header.values.includes(user.name))
@@ -278,7 +280,7 @@ test('the color selector lives in a header dialog, not the profile form', () => 
   const toggle = flatten(handlers.renderThemeToggle.call({}))
   assert.match(toggle, /aria-label="Elegir color del tema"/)
   assert.match(toggle, /aria-haspopup="dialog"/)
-  const picker = flatten(handlers.renderThemePicker.call({ user: { theme: 'azul' } }))
+  const picker = flatten(handlers.renderThemePicker.call({ user: { theme: 'azul' }, renderAppearanceToggle: () => '' }))
   assert.match(picker, /<dialog id="theme-picker"/)
   for (const color of ['Verde', 'Azul', 'Violeta', 'Oscuro']) assert.ok(picker.includes(color))
   const profile = flatten(handlers.renderProfile.call({ user: { name: 'Ana' }, renderPhotoFields: () => '' }))

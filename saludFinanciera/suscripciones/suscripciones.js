@@ -294,7 +294,7 @@ class Subscriptions extends LitElement {
           : this.items.length ? html`
             <div class=${this.listView ? 'record-list' : 'subscription-grid'}>
               ${items.map((item) => html`
-                <article class="subscription-card" tabindex="0" aria-label=${`${item.name}. Ver movimientos`}
+                <article class="subscription-card" tabindex="0" data-record-id=${item.id} aria-label=${`${item.name}. Ver movimientos`}
                   @keydown=${(event) => {
                     if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
                       event.preventDefault()

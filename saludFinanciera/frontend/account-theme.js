@@ -1,8 +1,8 @@
-const hues = { verde: 156, azul: 218, violeta: 277, turquesa: 181, rosa: 330, naranja: 25, rojo: 0, dorado: 44, oscuro: 220 }
+import { themeHues } from '../../shared/profile.js'
 
 export function accountThemeStyle(account) {
-  if (!Object.hasOwn(hues, account.ownerTheme)) return ''
-  const hue = hues[account.ownerTheme]
+  if (!Object.hasOwn(themeHues, account.ownerTheme)) return ''
+  const hue = themeHues[account.ownerTheme]
   const night = account.ownerAppearance === 'night'
   if (account.ownerTheme === 'oscuro') {
     return night

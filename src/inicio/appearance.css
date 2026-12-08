@@ -42,6 +42,11 @@
 :host([data-theme="naranja"]) { --palette-hue: 25; --accent-saturation: 70%; }
 :host([data-theme="rojo"]) { --palette-hue: 0; --accent-saturation: 62%; }
 :host([data-theme="dorado"]) { --palette-hue: 44; --accent-saturation: 70%; }
+:host([data-theme="cian"]) { --palette-hue: 195; --accent-saturation: 66%; }
+:host([data-theme="lima"]) { --palette-hue: 85; --accent-saturation: 58%; }
+:host([data-theme="coral"]) { --palette-hue: 12; --accent-saturation: 62%; }
+:host([data-theme="indigo"]) { --palette-hue: 245; --accent-saturation: 55%; }
+:host([data-theme="cafe"]) { --palette-hue: 30; --accent-saturation: 35%; }
 
 :host([data-theme="oscuro"]) {
   --palette-hue: 220;
