@@ -20,6 +20,7 @@ export class AjoHabits extends LitElement {
     notice: { state: true }, date: { state: true }, now: { state: true }, pending: { state: true },
     groupDraft: { state: true }, activityDraft: { state: true },
     tab: { state: true }, month: { state: true }, tasks: { attribute: false }, moving: { state: true },
+    taskStartDisabled: { type: Boolean },
     collapsedGroups: { state: true }, editor: { state: true },
     drag: { state: true },
   }
@@ -68,6 +69,26 @@ export class AjoHabits extends LitElement {
     .calendar th { text-align: center; }
     .calendar td { padding: 2px; }
     .calendar button { width: 100%; padding: 5px 0; }
+    .calendar button.day-complete { background: #dcfce7; color: #14532d; border-color: #15803d; }
+    .calendar button.day-partial { background: #fef3c7; color: #713f12; border-color: #a16207; }
+    .calendar button.day-none { background: #fee2e2; color: #7f1d1d; border-color: #b91c1c; }
+    .calendar button[aria-current="date"] { outline: 3px solid var(--green); outline-offset: -3px; font-weight: 800; }
+    .calendar button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+    .today-highlight { padding: 14px; border: 2px solid var(--green); border-radius: 12px; background: var(--soft); }
+    .routine-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+    .routine-grid > article { margin: 0; }
+    .routine-shortcut { margin-bottom: 16px; }
+    .activity-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; padding: 0; list-style: none; }
+    .activity-cards > li { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+    .activity-order.activity-cards { display: flex; flex-direction: column; }
+    .shortcut-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    .create-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin: 18px 0; }
+    .create-options > button { display: flex; gap: 12px; align-items: center; padding: 22px; text-align: left; }
+    :host-context([data-photo-background]) :is(section, article) {
+      background: color-mix(in srgb, var(--surface) var(--photo-panel-opacity, 92%), transparent);
+      -webkit-backdrop-filter: var(--photo-panel-blur, blur(12px));
+      backdrop-filter: var(--photo-panel-blur, blur(12px));
+    }
     .calendar small { display: block; font-size: 11px; }
     [aria-current="date"] { text-decoration: underline; }
     progress { display: block; width: 100%; accent-color: var(--green); }
@@ -96,6 +117,12 @@ export class AjoHabits extends LitElement {
       .runner img { animation: none; }
     }
     ${actionIconStyles}
+    .shortcut-button, button.shortcut-button[data-action-help], .create-options > button {
+      width: auto; height: auto; min-height: 44px; padding: 14px; display: inline-flex; gap: 8px;
+    }
+    .shortcut-button .action-label, .create-options .action-label {
+      position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal;
+    }
     ${editorDialogStyles}
   `
 
@@ -118,6 +145,7 @@ export class AjoHabits extends LitElement {
     this.generation = 0
     this.tab = 'overview'
     this.collapsedGroups = []
+    this.knownGroups = []
     this.month = ''
     this.tasks = []
     this.moving = null
@@ -162,6 +190,9 @@ export class AjoHabits extends LitElement {
       ...(this.month || this.date ? { month: this.month || this.date.slice(0, 7) } : {}) })
     const data = await apiRequest(`/api/momentum/habits?${query}`)
     if (!this.isConnected || generation !== this.generation) return
+    const addedGroups = data.groups.filter((group) => !this.knownGroups.includes(group.id))
+    this.collapsedGroups = [...this.collapsedGroups, ...addedGroups.flatMap((group) => [group.id, `manage:${group.id}`])]
+    this.knownGroups = data.groups.map((group) => group.id)
     this.data = data
     this.date ||= data.today
     this.month ||= data.overview?.month || this.date.slice(0, 7)
@@ -213,6 +244,38 @@ export class AjoHabits extends LitElement {
       if (this.month !== date.slice(0, 7)) return
     }
     this.date = date
+  }
+
+  async goToday() {
+    await this.selectDay(this.data.today)
+    if (this.date !== this.data.today) return
+    await this.updateComplete
+    const heading = this.renderRoot.querySelector('#selected-day-heading')
+    heading?.scrollIntoView({ block: 'start' })
+    heading?.focus({ preventScroll: true })
+  }
+
+  async startRoutine(group) {
+    if (this.disabled || this.data.session) return
+    await this.selectDay(this.data.today)
+    if (this.date !== this.data.today || this.disabled || this.data.session) return
+    group = this.data.groups.find((item) => item.id === group.id)
+    if (!group) { this.error = 'La rutina ya no está disponible. Actualiza los datos.'; return }
+    const activity = group.activities.find((item) => !item.archived && !item.completedToday)
+    if (!activity) return
+    this.selectTab('start')
+    this.collapsedGroups = [...this.collapsedGroups.filter((key) => typeof key === 'string'),
+      ...this.data.groups.filter((item) => item.id !== group.id).map((item) => item.id)]
+    await this.updateComplete
+    this.renderRoot.querySelector(`[data-group-id="${group.id}"]`)?.scrollIntoView({ block: 'start' })
+    await this.send('start', { groupId: group.id, activityId: activity.id })
+  }
+
+  async startFreeTask(task) {
+    if (this.taskStartDisabled) return
+    this.selectTab('start')
+    await this.updateComplete
+    this.dispatchEvent(new CustomEvent('start-free-task', { detail: { id: task.id }, bubbles: true, composed: true }))
   }
 
   clearPending() {
@@ -451,11 +514,11 @@ export class AjoHabits extends LitElement {
       preview.splice(preview.indexOf(drag.activityId), 1)
       preview.splice(drag.position - 1, 0, drag.activityId)
     }
-    const next = group.activities.find((item) => !item.completedToday)
+    const next = activities.find((item) => !item.completedToday)
     const locked = this.data.session?.groupId === group.id
     const key = manage ? `manage:${group.id}` : group.id
     const collapsed = this.collapsedGroups.includes(key)
-    return html`<article>
+    return html`<article class="routine-card" data-group-id=${group.id}>
       <div class="group-heading">
         ${group.imageUrl ? html`<img class="group-photo" src=${group.imageUrl} alt=${`Foto de ${group.title}`} />` : ''}
         <h3>${group.title}</h3>
@@ -484,6 +547,9 @@ export class AjoHabits extends LitElement {
         </div>
       </div>
       ${collapsed ? renderGroupProgress(group, true) : ''}
+      ${!manage && collapsed ? html`<button class="primary shortcut-button"
+        ?disabled=${this.disabled || !!this.data.session || !next} @click=${() => this.startRoutine(group)}>
+        ${actionButtonContent('play', next ? 'Iniciar rutina' : 'Rutina completada')}</button>` : ''}
       <div id=${`group-details-${manage ? 'manage-' : ''}${group.id}`} ?hidden=${collapsed}>
       ${!manage ? html`
         ${renderGroupProgress(group)}
@@ -503,7 +569,7 @@ export class AjoHabits extends LitElement {
         : html`<p>${group.activities.length ? 'Todas las actividades de hoy están terminadas.' : 'Agrega actividades en Agregar y editar: un grupo vacío no suma días.'}</p>`}` : ''}
       ${manage ? html`<p id=${`reorder-help-${group.id}`}>Mantén presionado y arrastra los cuadritos arriba o abajo dentro del grupo.
         También puedes pulsarlos con clic o Enter/Espacio y usar Subir/Bajar. Escape cancela el arrastre.</p>` : ''}
-      <ol class=${manage ? 'activity-order' : ''}>${activities.map((activity, index) => {
+      <ol class=${manage ? 'activity-order activity-cards' : 'activity-cards'}>${activities.map((activity, index) => {
         const activityLocked = locked && this.data.session?.activityId === activity.id
         const moving = this.moving?.groupId === group.id && this.moving?.activityId === activity.id
         return html`<li data-activity-id=${activity.id} value=${preview.indexOf(activity.id) + 1} style=${`order: ${preview.indexOf(activity.id)}`}
@@ -559,7 +625,7 @@ export class AjoHabits extends LitElement {
   render() {
     return html`
       ${this.editorDialog.active ? '' : actionHelpRegion()}
-      <div role="tablist" aria-label="Secciones de Ajo Momentum" @keydown=${this.tabKeydown}>
+      <div role="tablist" aria-label="Secciones de Rutinas" @keydown=${this.tabKeydown}>
         ${tabs.map(([id, label, icon, description]) => html`
           <button role="tab" id=${`tab-${id}`} aria-selected=${this.tab === id ? 'true' : 'false'}
             data-action-help aria-label=${label} title=${description}
@@ -581,23 +647,23 @@ export class AjoHabits extends LitElement {
         <p class="muted">El temporizador de grupos es independiente del de tareas libres.
           Llegar a cero guarda tiempo, pero no confirma Terminada. Cambiar de pestaña no detiene los temporizadores.</p>
         ${this.renderSession()}
-        ${this.data?.groups.map((group) => this.renderGroup(group))}
+        <div class="routine-grid">${this.data?.groups.map((group) => this.renderGroup(group))}</div>
         ${this.data && !this.data.groups.length ? html`<p>Crea grupos y actividades en Agregar y editar.</p>` : ''}
         <slot name="task-focus"></slot>
       </section>
       <section role="tabpanel" id="panel-manage" aria-labelledby="tab-manage" tabindex="0" ?hidden=${this.tab !== 'manage'}>
         <h2>Agregar y editar</h2>
         <p>Crea o modifica tus grupos, actividades y tareas libres.</p>
-        <div class="actions">
+        <div class="create-options">
           <button data-action-help aria-label="Nuevo grupo" title="Abre el formulario para crear un nuevo grupo." ?disabled=${this.disabled}
             @click=${(event) => {
               if (this.groupDraft.id) this.groupDraft = { title: '', goalDays: 21 }
               this.editor = 'group'; this.editorDialog.open(event)
-            }}>${actionButtonContent('plus', 'Nuevo grupo')}</button>
+            }}>${actionButtonContent('flag', 'Nueva rutina / grupo')}</button>
           <slot name="task-create"></slot>
         </div>
         <slot name="task-manage"></slot>
-        ${this.data?.groups.map((group) => this.renderGroup(group, true))}
+        <div class="routine-grid">${this.data?.groups.map((group) => this.renderGroup(group, true))}</div>
       </section>
       <dialog id="editor-dialog" aria-labelledby="editor-heading"
         @cancel=${(event) => this.editorDialog.close(event)} @close=${() => { if (this.editorDialog.active) this.editorDialog.close() }}>

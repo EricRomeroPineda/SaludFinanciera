@@ -2,11 +2,69 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { habitsOverview } from '../server/overview.js'
 import { initialHabits } from '../server/habits.js'
-import { calendarOffset, shiftMonth } from './overview-view.js'
+import { calendarOffset, shiftMonth, routineDayStatus } from './overview-view.js'
 import { dailyGroupProgress, renderGroupProgress } from './group-progress.js'
+
+test('calendar outcomes count required completions, not time or additional archived evidence', () => {
+  const day = { date: '2026-12-01', elapsedMs: 90000, groups: [
+    { activities: [{ required: true, completed: false }, { required: false, completed: true }] },
+    { activities: [{ required: true, completed: false }] },
+  ] }
+  assert.equal(routineDayStatus(day, '2026-12-01'), 'none')
+  day.groups[0].activities[0].completed = true
+  assert.equal(routineDayStatus(day, '2026-12-01'), 'partial')
+  day.groups[1].activities[0].completed = true
+  assert.equal(routineDayStatus(day, '2026-12-01'), 'complete')
+  assert.equal(routineDayStatus(day, '2026-11-30'), 'future')
+  assert.equal(routineDayStatus({ date: day.date, groups: [] }, day.date), 'empty')
+})
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
+test('starting a routine selects today, expands its card and starts its first active pending activity', async () => {
+  const saved = { today: '2026-12-01', session: null, groups: [
+    { id: 1, activities: [
+      { id: 2, archived: true }, { id: 3, completedToday: true }, { id: 4, completedToday: false },
+    ] }, { id: 5, activities: [] },
+  ] }
+  let command, scrollTarget
+  const host = {
+    data: saved, disabled: false, date: '2026-11-28', collapsedGroups: [1, 'manage:1'],
+    selectDay: async function (date) { this.date = date },
+    selectTab: function (tab) { this.tab = tab },
+    renderRoot: { querySelector: (selector) => ({ scrollIntoView: () => { scrollTarget = selector } }) },
+    send: async (...args) => { command = args },
+  }
+  await AjoHabits.prototype.startRoutine.call(host, saved.groups[0])
+  assert.equal(host.date, saved.today)
+  assert.equal(host.tab, 'start')
+  assert.deepEqual(host.collapsedGroups, ['manage:1', 5])
+  assert.equal(scrollTarget, '[data-group-id="1"]')
+  assert.deepEqual(command, ['start', { groupId: 1, activityId: 4 }])
+  command = null
+  saved.session = { id: 8 }
+  await AjoHabits.prototype.startRoutine.call(host, saved.groups[0])
+  assert.equal(command, null)
+})
+
+test('Today scrolls and focuses the selected-day record only after successful date navigation', async () => {
+  let scrolls = 0, focused = false
+  const host = { data: { today: '2026-12-01' }, date: '2026-11-28',
+    selectDay: async function (date) { this.date = date },
+    renderRoot: { querySelector: () => ({
+      scrollIntoView: () => { scrolls++ }, focus: () => { focused = true },
+    }) },
+  }
+  await AjoHabits.prototype.goToday.call(host)
+  assert.equal(host.date, host.data.today)
+  assert.equal(scrolls, 1)
+  assert.equal(focused, true)
+  host.date = '2026-11-28'
+  host.selectDay = async () => {}
+  await AjoHabits.prototype.goToday.call(host)
+  assert.equal(scrolls, 1)
+})
+
 const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
   : value?.strings ? value.strings.reduce((output, part, index) => output + part + flatten(value.values[index]), '')
     : value == null || typeof value === 'function' ? '' : String(value)
@@ -294,7 +352,7 @@ test('group actions keep accessible names and use semantic icons without replaci
   const rendered = flatten(instance.render())
   assert.match(rendered, /aria-label="Mes anterior"[\s\S]*data-icon=left[\s\S]*Mes anterior<\/span><\/button>/)
   assert.match(rendered, /aria-label="Mes siguiente"[\s\S]*data-icon=right[\s\S]*Mes siguiente<\/span><\/button>/)
-  assert.match(rendered, /data-icon=calendar[\s\S]*Hoy<\/span><\/button>/)
+  assert.match(rendered, /data-icon=calendar[\s\S]*Ir a hoy<\/span><\/button>/)
   assert.match(rendered, /data-icon=retry[\s\S]*Actualizar grupos y registro<\/span><\/button>/)
   const tabs = rendered.match(/<button role="tab"[\s\S]*?<\/button>/g)
   assert.equal(tabs.length, 4)
@@ -305,7 +363,7 @@ test('group actions keep accessible names and use semantic icons without replaci
   assert.match(AjoHabits.styles.cssText, /button\.action-delete/)
 })
 
-test('all actions and tabs are icon-only with descriptive accessible help; calendar keeps text', () => {
+test('compact actions retain accessible help; calendar and shortcuts keep visible labels', () => {
   const instance = component()
   instance.data = data()
   instance.date = instance.data.date
@@ -321,6 +379,10 @@ test('all actions and tabs are icon-only with descriptive accessible help; calen
   for (const view of views) {
     for (const button of flatten(view).match(/<button\b[\s\S]*?<\/button>/g)) {
       const body = button.slice(button.indexOf('>') + 1, button.lastIndexOf('</button>'))
+      if (/shortcut-button/.test(button)) {
+        assert.match(body, /action-label/)
+        continue
+      }
       if (/aria-pressed=/.test(button)) {
         assert.doesNotMatch(button, /data-action-help|action-label/)
         assert.ok(body.replace(/<[^>]*>/g, '').trim(), 'navigation keeps visible text')

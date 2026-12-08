@@ -11,6 +11,16 @@ export function shiftMonth(month, offset) {
 export const calendarOffset = (month) => (new Date(`${month}-01T12:00:00Z`).getUTCDay() + 6) % 7
 const statusLabel = { complete: 'Completo · día logrado', partial: 'Parcial', none: 'Sin actividad' }
 const sessionLabel = { running: 'En actividad', paused: 'En pausa', finished: 'Finalizada', expired: 'Cuenta regresiva agotada' }
+const dayStatusLabel = { complete: 'Todas completadas', partial: 'Algunas completadas', none: 'Ninguna completada',
+  future: 'Fecha futura', empty: 'Sin actividades para evaluar' }
+
+export function routineDayStatus(day, today) {
+  if (day.date > today) return 'future'
+  const activities = day.groups.flatMap((group) => group.activities.filter((activity) => activity.required))
+  if (!activities.length) return 'empty'
+  const completed = activities.filter((activity) => activity.completed).length
+  return completed === activities.length ? 'complete' : completed > 0 ? 'partial' : 'none'
+}
 
 export function renderOverview(host) {
   const overview = host.data?.overview
@@ -21,7 +31,22 @@ export function renderOverview(host) {
   while (cells.length % 7) cells.push(null)
   return html`
     <h2>Panorama</h2>
-    <p>Zona horaria del registro: <strong>${host.data.timezone}</strong> · Hoy: ${host.data.today}</p>
+    <p class="today-highlight">Zona horaria del registro: <strong>${host.data.timezone}</strong> · Hoy: <strong>${host.data.today}</strong></p>
+    <h3>Rutinas para hoy</h3>
+    <div class="routine-grid">${host.data.groups.map((group) => html`<article class="routine-shortcut">
+      <div class="group-heading">${group.imageUrl ? html`<img class="group-photo" src=${group.imageUrl} alt="" />` : ''}
+        <h4>${group.title}</h4></div>
+      <p>${group.activities.filter((activity) => !activity.archived && !activity.completedToday).length} actividades pendientes hoy</p>
+      <button class="primary shortcut-button" ?disabled=${host.disabled || !!host.data.session ||
+        !group.activities.some((activity) => !activity.archived && !activity.completedToday)}
+        @click=${() => host.startRoutine(group)}>${actionButtonContent('play', 'Iniciar rutina')}</button>
+    </article>`)}</div>
+    <div class="routine-grid">${host.tasks.filter((task) => !task.completed).map((task) => html`<article class="routine-shortcut">
+      <h4>${task.title}</h4><p>Tarea libre pendiente</p>
+      <button class="shortcut-button" ?disabled=${host.taskStartDisabled}
+        @click=${() => host.startFreeTask(task)}>${actionButtonContent('play', 'Iniciar tarea')}</button>
+    </article>`)}</div>
+    ${!host.data.groups.length && !host.tasks.some((task) => !task.completed) ? html`<p>Agrega una rutina o una tarea para comenzar.</p>` : ''}
     <div class="actions" aria-label="Navegar por mes">
       <button data-action-help title="Muestra el panorama y el calendario del mes anterior." ?disabled=${host.busy || host.syncing} aria-label="Mes anterior"
         @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>${actionButtonContent('left', 'Mes anterior')}</button>
@@ -29,7 +54,7 @@ export function renderOverview(host) {
       <button data-action-help title="Muestra el panorama y el calendario del mes siguiente." ?disabled=${host.busy || host.syncing} aria-label="Mes siguiente"
         @click=${() => host.selectMonth(shiftMonth(overview.month, 1))}>${actionButtonContent('right', 'Mes siguiente')}</button>
       <button data-action-help aria-label="Hoy" title="Selecciona la fecha actual y muestra su mes y su registro."
-        ?disabled=${host.busy || host.syncing} @click=${() => host.selectDay(host.data.today)}>${actionButtonContent('calendar', 'Hoy')}</button>
+        class="shortcut-button" ?disabled=${host.busy || host.syncing} @click=${() => host.goToday()}>${actionButtonContent('calendar', 'Ir a hoy')}</button>
     </div>
     <h3>Datos del mes (hasta hoy)</h3>
     <dl class="metrics">
@@ -73,16 +98,18 @@ export function renderOverview(host) {
       <tbody>${Array.from({ length: cells.length / 7 }, (_, index) => html`<tr>
         ${cells.slice(index * 7, index * 7 + 7).map((day) => html`<td>${day ? html`
           <button aria-pressed=${day.date === host.date ? 'true' : 'false'}
+            class=${`day-${routineDayStatus(day, host.data.today)}`}
             aria-current=${day.date === host.data.today ? 'date' : 'false'}
-            aria-label=${`${day.date}: ${day.achieved} grupos logrados, ${day.completed} actividades completadas, ${host.timeLabel(day.elapsedMs)}`}
+            aria-label=${`${day.date}: ${dayStatusLabel[routineDayStatus(day, host.data.today)]}, ${day.achieved} grupos logrados, ${day.completed} actividades completadas, ${host.timeLabel(day.elapsedMs)}`}
             @click=${() => host.selectDay(day.date)}>
-            ${Number(day.date.slice(-2))}<small>${day.achieved ? `${day.achieved} ✓` : day.completed || day.elapsedMs ? '●' : '—'}</small>
+            ${Number(day.date.slice(-2))}<small>${({ complete: '✓', partial: '●', none: '✕', future: '—', empty: '—' })[routineDayStatus(day, host.data.today)]}</small>
           </button>` : ''}</td>`)}
       </tr>`)}</tbody>
     </table>
-    <p class="muted">✓ grupos logrados · ● registros parciales · — sin registros. No son rachas ni obligaciones históricas.</p>
+    <p class="muted">Verde: todas las actividades evaluadas completadas. Amarillo: algunas completadas. Rojo: ninguna completada.
+      Días futuros o sin actividades: sin color. Sin snapshot se compara con la configuración actual, no con obligaciones históricas.</p>
     <section aria-labelledby="selected-day-heading" aria-live="polite">
-      <h3 id="selected-day-heading">Registro del ${host.date || 'día seleccionado'}</h3>
+      <h3 id="selected-day-heading" tabindex="-1">Registro del ${host.date || 'día seleccionado'}</h3>
       ${selected ? html`
         <p>${selected.completed} actividades completadas · ${selected.achieved} grupos logrados · ${host.timeLabel(selected.elapsedMs)} efectivos</p>
         ${host.date > host.data.today ? html`<p>Fecha futura: no se asignan obligaciones.</p>` : ''}

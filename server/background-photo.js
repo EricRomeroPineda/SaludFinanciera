@@ -6,7 +6,7 @@ import { pool } from './db.js'
 import { normalizeEvidence } from './evidence-files.js'
 import { readImage } from './evidence.js'
 import { ensureUserStorage, userFolder, userStoragePath } from './user-storage.js'
-import { backgroundModes, backgroundSections } from '../shared/background.js'
+import { backgroundModes, backgroundSections, backgroundOpacity } from '../shared/background.js'
 import { invalid } from '../saludFinanciera/server/validation.js'
 
 const pattern = /^\/api\/background-photo\/([1-9]\d*)\/([^/]+)\/([a-f0-9-]{36}\.webp)$/
@@ -55,12 +55,13 @@ function validateSection(section) {
 
 export async function getBackground(userId, section = 'menu') {
   validateSection(section)
-  const [rows] = await pool.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ? AND apartado = ?', [userId, section])
-  return rows[0] || { photo: null, mode: 'stretched' }
+  const [rows] = await pool.execute('SELECT foto AS photo, modo AS mode, opacidad AS opacity FROM usuario_fondo WHERE id_usuario = ? AND apartado = ?', [userId, section])
+  return rows[0] || { photo: null, mode: 'stretched', opacity: 92 }
 }
 
-export async function saveBackground(userId, mode, buffer = null, remove = false, section = 'menu') {
+export async function saveBackground(userId, mode, buffer = null, remove = false, section = 'menu', opacity = 92) {
   validateSection(section)
+  if (!backgroundOpacity(opacity)) throw invalid('La opacidad debe ser un entero entre 60 y 100.')
   if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
   await verifiedUser(pool, userId)
   const image = buffer === null ? null : await sharp(await normalizeEvidence(buffer))
@@ -91,9 +92,9 @@ export async function saveBackground(userId, mode, buffer = null, remove = false
       await connection.execute('DELETE FROM usuario_fondo WHERE id_usuario = ? AND apartado = ?', [userId, section])
     } else {
       await connection.execute(
-        `INSERT INTO usuario_fondo (id_usuario, foto, modo, apartado) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE foto = VALUES(foto), modo = VALUES(modo)`,
-        [userId, photo || previous, mode, section],
+        `INSERT INTO usuario_fondo (id_usuario, foto, modo, apartado, opacidad) VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE foto = VALUES(foto), modo = VALUES(modo), opacidad = VALUES(opacidad)`,
+        [userId, photo || previous, mode, section, opacity],
       )
     }
     await connection.commit()
@@ -115,7 +116,7 @@ export async function saveBackground(userId, mode, buffer = null, remove = false
       }
     } else warning = 'El fondo se guardó, pero la imagen anterior quedó pendiente de limpieza.'
   }
-  return { photo: remove ? null : photo || previous, mode: remove ? 'stretched' : mode, warning }
+  return { photo: remove ? null : photo || previous, mode: remove ? 'stretched' : mode, opacity: remove ? 92 : opacity, warning }
 }
 
 export async function handleBackgroundRoute(request, response, url, { getUserId, readJson, sendJson }) {
@@ -132,11 +133,13 @@ export async function handleBackgroundRoute(request, response, url, { getUserId,
       else {
         await verifiedUser(pool, userId)
         const remove = request.method === 'DELETE'
-        const mode = request.method === 'POST' ? url.searchParams.get('mode')
-          : remove ? null : (await readJson(request))?.mode
+        const settings = request.method === 'PUT' ? await readJson(request) : null
+        const mode = request.method === 'POST' ? url.searchParams.get('mode') : remove ? null : settings?.mode
+        const opacity = request.method === 'POST' ? Number(url.searchParams.get('opacity') ?? 92) : settings?.opacity ?? 92
+        if (!backgroundOpacity(opacity)) throw invalid('La opacidad debe ser un entero entre 60 y 100.')
         if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
         const buffer = request.method === 'POST' ? await readImage(request) : null
-        sendJson(response, 200, await saveBackground(userId, mode, buffer, remove, section))
+        sendJson(response, 200, await saveBackground(userId, mode, buffer, remove, section, opacity))
       }
     } else {
       if (Number(match[1]) !== Number(userId)) throw invalid('Solo puedes consultar tu propio fondo.', 403)

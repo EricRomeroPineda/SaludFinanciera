@@ -113,7 +113,7 @@
 @media (prefers-reduced-transparency: reduce) {
   :host([data-photo-background]) {
     --photo-background-veil: var(--page);
-    --photo-panel-opacity: 100%;
+    --photo-panel-opacity: 100% !important;
     --photo-panel-blur: none;
   }
 }

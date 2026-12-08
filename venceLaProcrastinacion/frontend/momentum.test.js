@@ -5,6 +5,28 @@ import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-
 
 globalThis.customElements = { define() {} }
 const { AjoMomentum } = await import('./momentum.js')
+test('Panorama task shortcut uses the existing timer and refuses completed tasks or an active focus', async () => {
+  let command, scrolled = false
+  const host = {
+    tasks: [{ id: 1, title: 'Leer', completed: false }, { id: 2, title: 'Dormir', completed: true }],
+    disabled: false, active: false, selectTask: AjoMomentum.prototype.selectTask,
+    renderRoot: { querySelector: () => ({ scrollIntoView: () => { scrolled = true } }) },
+    sendTimer: async (value) => { command = value },
+  }
+  await AjoMomentum.prototype.startFreeTask.call(host, 1)
+  assert.equal(host.selectedId, '1')
+  assert.equal(host.action, 'Leer')
+  assert.equal(command, 'start')
+  assert.equal(scrolled, true)
+  for (const [id, active, pendingCommand] of [[2, false, null], [1, true, null], [1, false, { commandId: 'pending' }]]) {
+    command = null
+    Object.assign(host, { active, pendingCommand })
+    await AjoMomentum.prototype.startFreeTask.call(host, id)
+    assert.equal(command, null)
+    assert.match(host.error, /No se puede iniciar/)
+  }
+})
+
 const flatten = (value) => Array.isArray(value) ? value.map(flatten).join('')
   : value?.strings ? value.strings.reduce((output, part, index) => output + part + flatten(value.values[index]), '')
     : value == null || typeof value === 'function' ? '' : String(value)
@@ -86,7 +108,7 @@ test('free-task actions preserve screenreader labels and distinguish editing, de
   assert.match(AjoMomentum.styles.cssText, /button\.action-edit/)
 })
 
-test('all free-task actions are icon-only with names and explanations, but SOS microaction choices stay readable', () => {
+test('free-task actions retain names and explanations; creation cards and SOS choices stay readable', () => {
   const instance = component()
   instance.tasks = tasks()
   instance.timer = idle()

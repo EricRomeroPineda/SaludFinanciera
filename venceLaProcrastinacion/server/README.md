@@ -1,6 +1,6 @@
-# Ajo Momentum · Tareas libres y grupos de actividades
+# Rutinas · Tareas libres y grupos de actividades
 
-Acceso: menú principal → **Ajo Momentum**. Usa la sesión y la base MySQL existentes.
+Acceso: menú principal → **Rutinas**. Usa la sesión y la base MySQL existentes. El cambio de nombre es visual: se conservan `/api/momentum`, componentes y datos. Panorama permite iniciar grupos o tareas desde tarjetas; iniciar un grupo desglosa su primera actividad pendiente. El calendario usa verde para todas las actividades evaluadas completadas, amarillo para algunas y rojo para ninguna, sin colorear futuros ni grupos vacíos. Sin snapshot sigue siendo una evaluación con la configuración actual, no una obligación histórica. **Ir a hoy** cambia al mes actual y lleva al registro del día.
 El resto de las tarjetas conserva su vista previa.
 
 Los botones de acción muestran solo un icono: lápiz amarillo para **Editar** (oscuro en claro, luminoso en noche),

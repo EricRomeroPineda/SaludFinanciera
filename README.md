@@ -11,13 +11,17 @@ compilaciones ni SQL de esta entrega. Alcance, límites, comandos para el propie
 endpoints y guía manual en [almacenamiento/README.md](almacenamiento/README.md).
 Es una implementación web; no incluye Capacitor ni respaldo móvil nativo.
 
-## Tienda de grupos de Ajo Momentum
+## Rutinas y tienda de grupos
+
+El apartado antes llamado Ajo Momentum ahora se muestra como **Rutinas**, conservando sus datos y rutas. Panorama incluye tarjetas para iniciar los grupos propios o agregados desde la tienda y las tareas libres pendientes. Iniciar una rutina selecciona hoy, abre Iniciar, desglosa su tarjeta y comienza la primera actividad pendiente no archivada. Las tareas libres usan su temporizador existente. Iniciar y Agregar y editar muestran grupos y actividades como tarjetas; se conservan edición, confirmaciones y reordenamiento.
+
+El calendario distingue **verde: todas las actividades evaluadas completadas; amarillo: algunas; rojo: ninguna**. Los días futuros y los días sin actividades quedan sin color. El tiempo de enfoque por sí solo no cuenta como una actividad completada. Se respetan los snapshots de logros; sin snapshot, se compara con las actividades actuales sin inventar obligaciones históricas. Las tareas libres no tienen historial diario y no alteran esos colores. Hoy se destaca y **Ir a hoy** cambia al mes actual y desplaza al registro de esa fecha.
 
 Antes de desplegar, respalda MySQL y aplica una sola vez `server/migrations/025-momentum-store.sql`, con las migraciones 023 y 024 ya instaladas. Recompila el frontend y reinicia el backend (`npm run serve`).
 
 En **Menú principal → Administración → Gestionar grupos**, solo Admin puede crear y editar grupos con descripción, meta de días, entre 1 y 50 actividades y foto opcional JPG/PNG/WebP de hasta 5 MB. La imagen se recorta al centro, se convierte a WebP de 512 × 512 y se muestra circular. El catálogo y las fotos se guardan en MySQL; inclúyelos en los respaldos.
 
-Activa **Publicar en la tienda** para mostrar el grupo en **Ajo Momentum → Tienda**. Free, VIP y Admin pueden agregarlo gratis a sus hábitos: se copian nombre, meta y actividades sin sesiones ni logros. La copia se personaliza en **Agregar y editar** sin modificar el catálogo. No se duplica un grupo ya agregado; tras archivarlo puede agregarse de nuevo. Los reintentos del mismo comando son idempotentes. Despublicar no elimina copias existentes. Las fotos se comparten por referencia: sustituir una foto del catálogo actualiza también sus copias; las fotos de borradores solo son accesibles para Admin o usuarios que ya agregaron ese grupo.
+Activa **Publicar en la tienda** para mostrar el grupo en **Rutinas → Tienda**. Free, VIP y Admin pueden agregarlo gratis a sus hábitos: se copian nombre, meta y actividades sin sesiones ni logros. La copia se personaliza en **Agregar y editar** sin modificar el catálogo. No se duplica un grupo ya agregado; tras archivarlo puede agregarse de nuevo. Los reintentos del mismo comando son idempotentes. Despublicar no elimina copias existentes. Las fotos se comparten por referencia: sustituir una foto del catálogo actualiza también sus copias; las fotos de borradores solo son accesibles para Admin o usuarios que ya agregaron ese grupo.
 
 ## Asistente Ajo
 
@@ -235,7 +239,18 @@ La imagen se optimiza como WebP, sin recorte y conservando su proporción, hasta
 
 Con foto de fondo se aplica un velo del color del tema y tarjetas ligeramente translúcidas con desenfoque, sin reducir la opacidad de letras, iconos o imágenes. Encabezados y navegación llevan un fondo de apoyo; formularios y modales conservan fondos sólidos para facilitar la lectura. Los ajustes se aplican en Día/Noche y en lista/cuadrícula, y se retiran al quitar la foto. Si el dispositivo solicita reducir transparencias, se usan fondos sólidos.
 
-**Fondos independientes por apartado:** la paleta indica el espacio actual y guarda su imagen y presentación únicamente para ese espacio: Menú principal, Salud Financiera, Mi perfil, Almacenamiento, Ajo Momentum y los demás apartados, incluidos los administrativos. Las pestañas internas de Salud Financiera comparten su fondo; Mi perfil tiene uno independiente. Al cambiar de apartado se descarta el borrador sin guardar y se carga únicamente su fondo, sin usar la foto de otro apartado como respaldo. La imagen anterior a esta mejora queda solo en **Menú principal**; los demás empiezan con el color del tema. Los archivos siguen en la carpeta `perfil` del usuario, con referencias distintas.
+**Fondos independientes por apartado:** la paleta indica el espacio actual y guarda su imagen y presentación únicamente para ese espacio: Menú principal, Salud Financiera, Mi perfil, Almacenamiento, Rutinas y los demás apartados, incluidos los administrativos. Las pestañas internas de Salud Financiera comparten su fondo; Mi perfil tiene uno independiente. Al cambiar de apartado se descarta el borrador sin guardar y se carga únicamente su fondo, sin usar la foto de otro apartado como respaldo. La imagen anterior a esta mejora queda solo en **Menú principal**; los demás empiezan con el color del tema. Los archivos siguen en la carpeta `perfil` del usuario, con referencias distintas.
+
+**Opacidad por apartado:** la paleta incluye una barra entre **60% y 100%**, con vista previa en el panel y en las tarjetas de la imagen ya guardada. Menos opacidad deja ver más la foto; 100% da fondos sólidos. Guardar fondo conserva el valor en MySQL sin volver a subir la imagen. Cerrar sin guardar restaura la opacidad anterior; las letras y controles permanecen legibles y se respeta la preferencia de reducir transparencias.
+
+Con las migraciones 031 y 032 ya aplicadas, ejecuta una sola vez **`server/migrations/033-background-opacity.sql`** en Workbench, con tu base seleccionada, antes de desplegar el backend. SQL completo:
+
+```sql
+ALTER TABLE usuario_fondo
+  ADD COLUMN opacidad TINYINT UNSIGNED NOT NULL DEFAULT 92;
+```
+
+El valor inicial conserva la presentación anterior. No repitas el SQL si la columna ya existe.
 
 Con la migración 031 ya aplicada, ejecuta una sola vez **`server/migrations/032-section-backgrounds.sql`** en Workbench, con tu base seleccionada. Conserva las imágenes existentes como `menu`:
 

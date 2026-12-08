@@ -43,9 +43,21 @@ export class AjoMomentum extends LitElement {
     .error { padding: 12px; border: 1px solid var(--negative-line, var(--line)); background: var(--negative-bg, var(--soft)); color: var(--negative, var(--ink)); border-radius: 8px; }
     .notice { padding: 12px; background: var(--soft); border-radius: 8px; }
     .active-action { overflow-wrap: anywhere; }
+    .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
+    .task-grid li { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+    button[slot="task-create"] { display: flex; gap: 12px; align-items: center; padding: 22px; text-align: left; }
+    :host-context([data-photo-background]) :is(header, section) {
+      background: color-mix(in srgb, var(--surface) var(--photo-panel-opacity, 92%), transparent);
+      -webkit-backdrop-filter: var(--photo-panel-blur, blur(12px));
+      backdrop-filter: var(--photo-panel-blur, blur(12px));
+    }
     @media (max-width: 760px) { header { align-items: flex-start; } img { width: 60px; height: 60px; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
     ${actionIconStyles}
+    button[slot="task-create"] { width: auto; height: auto; min-height: 44px; padding: 22px; }
+    button[slot="task-create"] .action-label {
+      position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal;
+    }
     ${editorDialogStyles}
   `
 
@@ -215,6 +227,18 @@ export class AjoMomentum extends LitElement {
     return this.mutate('/api/momentum/timer', 'POST', body, true)
   }
 
+  async startFreeTask(id) {
+    const task = this.tasks.find((item) => item.id === id && !item.completed)
+    if (!task || this.disabled || this.active || this.pendingCommand) {
+      this.error = 'No se puede iniciar esta tarea: actualiza los datos o finaliza el enfoque activo.'
+      return
+    }
+    this.selectTask(String(task.id))
+    await this.updateComplete
+    this.renderRoot.querySelector('#focus-heading')?.scrollIntoView({ block: 'start' })
+    await this.sendTimer('start')
+  }
+
   renderTimer() {
     const pending = this.tasks.filter((task) => !task.completed)
     if (this.active) return html`
@@ -271,7 +295,7 @@ export class AjoMomentum extends LitElement {
       ${this.editorDialog.active ? '' : actionHelpRegion()}
       <header>
         <img src="/Ajolote financiero mexicano sonriente.png" alt="Ajo, tu compañero de enfoque" />
-        <div><h1>Ajo Momentum</h1><p>Un pendiente, un pequeño paso, a tu ritmo.</p><small>Modo local · Sin IA externa · Solo tú ves tus tareas</small></div>
+        <div><h1>Rutinas</h1><p>Un pendiente, un pequeño paso, a tu ritmo.</p><small>Modo local · Sin IA externa · Solo tú ves tus tareas</small></div>
       </header>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
@@ -279,9 +303,11 @@ export class AjoMomentum extends LitElement {
         <button data-action-help aria-label="Reintentar comando pendiente" title="Reenvía el mismo comando de enfoque cuya respuesta no se confirmó, sin duplicarlo."
           ?disabled=${this.disabled} @click=${() => this.sendTimer()}>${actionButtonContent('retry', 'Reintentar comando pendiente')}</button></p>` : ''}
       ${this.loading ? html`<p role="status">Cargando tus tareas y enfoque…</p>` : ''}
-      <ajo-habits .tasks=${this.tasks} aria-busy=${this.disabled ? 'true' : 'false'}>
+      <ajo-habits .tasks=${this.tasks} .taskStartDisabled=${this.disabled || this.active || !!this.pendingCommand}
+        aria-busy=${this.disabled ? 'true' : 'false'}
+        @start-free-task=${(event) => this.startFreeTask(event.detail.id)}>
         <button slot="task-create" data-action-help aria-label="Nueva tarea libre" title="Abre el formulario para crear una nueva tarea libre."
-          ?disabled=${this.disabled} @click=${(event) => this.openTask(event)}>${actionButtonContent('plus', 'Nueva tarea libre')}</button>
+          ?disabled=${this.disabled} @click=${(event) => this.openTask(event)}>${actionButtonContent('check', 'Nueva tarea libre')}</button>
         <section slot="task-focus" aria-labelledby="focus-heading">
           <h2 id="focus-heading">Enfoque de tareas libres</h2>
           ${this.timer ? this.renderTimer() : html`<p>Sincroniza para comenzar.</p>`}
@@ -292,7 +318,7 @@ export class AjoMomentum extends LitElement {
           <h2 id="tasks-heading">Mis tareas libres</h2>
           <p class="muted">${this.tasks.filter((task) => !task.completed).length} pendientes · ${this.tasks.filter((task) => task.completed).length} completadas</p>
           ${!this.loading && !this.tasks.length ? html`<p>Aún no hay tareas. Agrega algo pequeño para comenzar.</p>` : ''}
-          <ul>${this.tasks.map((task) => {
+          <ul class="task-grid">${this.tasks.map((task) => {
             const locked = this.active && Number(this.timer.taskId) === task.id
             return html`<li>
               <strong class=${task.completed ? 'task-title done' : 'task-title'}>${task.title}</strong>

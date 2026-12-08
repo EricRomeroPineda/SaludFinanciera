@@ -57,6 +57,28 @@ test('extended background uses the live viewport instead of the full scrollable 
   assert.equal(backgroundModes.stretched.repeat, 'no-repeat')
 })
 
+test('opacity has a bounded slider, live preview and persists without uploading a new photo', async (t) => {
+  const values = state()
+  values.background = { photo, mode: 'centered', opacity: 92 }
+  values.backgroundPreview = photo
+  values.backgroundMode = 'centered'
+  values.backgroundOpacity = 75
+  const markup = text(inicio.renderBackgroundControls.call(values))
+  assert.match(markup, /Opacidad de las tarjetas · 75%/)
+  assert.match(markup, /type="range" min="60" max="100"/)
+  const properties = new Map()
+  values.style = { setProperty: (key, value) => properties.set(key, value) }
+  inicio.updated.call(values, new Map([['backgroundOpacity', 92]]))
+  assert.equal(properties.get('--photo-panel-opacity'), '75%')
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(options.method, 'PUT')
+    assert.deepEqual(JSON.parse(options.body), { mode: 'centered', opacity: 75 })
+    return new Response(JSON.stringify({ photo, mode: 'centered', opacity: 75 }))
+  })
+  await inicio.saveBackground.call(values)
+  assert.equal(values.background.opacity, 75)
+})
+
 test('background uploads save the raw file, mode changes reuse it and delete restores the color', async (t) => {
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -67,14 +89,14 @@ test('background uploads save the raw file, mode changes reuse it and delete res
   values.backgroundFile = new File(['image'], 'background.png', { type: 'image/png' })
   values.backgroundMode = 'centered'
   await inicio.saveBackground.call(values)
-  assert.equal(calls[0].url, '/api/auth/background?section=menu&mode=centered')
+  assert.equal(calls[0].url, '/api/auth/background?section=menu&mode=centered&opacity=92')
   assert.equal(calls[0].options.method, 'POST')
   assert.ok(calls[0].options.body instanceof File)
   assert.equal(values.background.photo, photo)
   assert.equal(values.backgroundFile, null)
   await inicio.saveBackground.call(values)
   assert.equal(calls[1].options.method, 'PUT')
-  assert.deepEqual(JSON.parse(calls[1].options.body), { mode: 'centered' })
+  assert.deepEqual(JSON.parse(calls[1].options.body), { mode: 'centered', opacity: 92 })
   await inicio.saveBackground.call(values, true)
   assert.equal(calls[2].options.method, 'DELETE')
   assert.equal(values.background.photo, null)

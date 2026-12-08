@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
+import { actionIcon, actionIconStyles } from './action-icons.js'
 
 const emptyDraft = () => ({ title: '', description: '', goalDays: 21, published: false,
   activities: [{ title: '', durationSeconds: 300 }] })
@@ -43,11 +44,21 @@ export class MomentumStore extends LitElement {
     .check { display: flex; align-items: center; } .check input { width: 22px; height: 22px; }
     fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
     .activity { border-top: 1px solid var(--line); padding: 8px 0 16px; }
+    .activity { padding: 16px; margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+    .store-activities { display: grid; gap: 10px; list-style: none; padding: 0; }
+    .store-activities li { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+    button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    :host-context([data-photo-background]) :is(.card, .hero) {
+      background: color-mix(in srgb, var(--surface) var(--photo-panel-opacity, 92%), transparent);
+      -webkit-backdrop-filter: var(--photo-panel-blur, blur(12px));
+      backdrop-filter: var(--photo-panel-blur, blur(12px));
+    }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
     .error { color: var(--negative, var(--ink)); padding: 14px; background: var(--negative-bg, var(--soft)); border-radius: 12px; }
     .notice { padding: 14px; background: var(--soft); border-radius: 12px; }
     :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
     @media (max-width: 850px) { .layout.admin { grid-template-columns: 1fr; } }
+    ${actionIconStyles}
   `
   constructor() {
     super()
@@ -155,12 +166,12 @@ export class MomentumStore extends LitElement {
       <span class="badge">${this.admin ? (group.published ? 'Publicado' : 'Borrador') : 'Gratis'}</span>
       <p>${group.description}</p>
       <p class="muted">${group.activities.length} actividades · Meta de ${group.goalDays} días</p>
-      <details><summary>Conoce las actividades</summary><ol>${group.activities.map((activity) =>
-        html`<li>${activity.title} · ${activity.durationSeconds / 60} min</li>`)}</ol></details>
-      ${this.admin ? html`<button ?disabled=${this.busy} @click=${() => this.edit(group)}>Editar grupo</button>`
+      <details><summary>Conoce las actividades</summary><ol class="store-activities">${group.activities.map((activity) =>
+        html`<li>${actionIcon('check')}${activity.title} · ${activity.durationSeconds / 60} min</li>`)}</ol></details>
+      ${this.admin ? html`<button ?disabled=${this.busy} @click=${() => this.edit(group)}>${actionIcon('edit')}Editar grupo</button>`
         : html`<button class="primary" ?disabled=${this.disabled || added}
           @click=${() => this.dispatchEvent(new CustomEvent('import-group', { detail: { templateId: group.id }, bubbles: true, composed: true }))}>
-          ${added ? 'Ya está en tus hábitos' : 'Agregar a mis hábitos'}</button>`}
+          ${actionIcon(added ? 'check' : 'plus')}${added ? 'Ya está en tus rutinas' : 'Agregar a mis rutinas'}</button>`}
     </article>`
   }
   renderForm() {
@@ -183,14 +194,14 @@ export class MomentumStore extends LitElement {
           <label>Duración en minutos<input required type="number" min="1" max="240" step="1" .value=${String(activity.durationSeconds / 60)}
             @input=${(event) => this.activity(index, { durationSeconds: Number(event.target.value) * 60 })} /></label>
           <button type="button" ?disabled=${draft.activities.length === 1} aria-label=${`Quitar actividad ${index + 1}`}
-            @click=${() => this.change({ activities: draft.activities.filter((_, i) => i !== index) })}>Quitar actividad</button>
+            @click=${() => this.change({ activities: draft.activities.filter((_, i) => i !== index) })}>${actionIcon('trash')}Quitar actividad</button>
         </div>`)}
         <button type="button" ?disabled=${draft.activities.length >= 50}
-          @click=${() => this.change({ activities: [...draft.activities, { title: '', durationSeconds: 300 }] })}>Agregar actividad</button>
+          @click=${() => this.change({ activities: [...draft.activities, { title: '', durationSeconds: 300 }] })}>${actionIcon('plus')}Agregar actividad</button>
         <label class="check"><input type="checkbox" .checked=${draft.published}
           @change=${(event) => this.change({ published: event.target.checked })} />Publicar en la tienda</label>
         <small>Desmarca para ocultarlo. Los hábitos que los usuarios ya agregaron no se eliminan.</small>
-        <div class="actions"><button class="primary" type="submit">Guardar grupo</button></div>
+        <div class="actions"><button class="primary" type="submit">${actionIcon('save')}Guardar grupo</button></div>
       </fieldset>
       <div class="actions"><button type="button" ?disabled=${this.busy} @click=${() => this.edit()}>Nuevo grupo / Descartar</button></div>
     </form>`
@@ -198,7 +209,7 @@ export class MomentumStore extends LitElement {
   render() {
     return html`<header class="hero">
       <span class="eyebrow">${this.admin ? 'Solo administración' : 'Pequeños pasos, grandes cambios'}</span>
-      <h1>${this.admin ? 'Grupos para Ajo Momentum' : 'Encuentra tu próximo comienzo'}</h1>
+      <h1>${this.admin ? 'Grupos para Rutinas' : 'Encuentra tu próxima rutina'}</h1>
       <p>${this.admin ? 'Diseña grupos con fotos y actividades para acompañar a tu comunidad.'
         : 'Elige un grupo gratuito y hazlo tuyo. Sin prisa, a tu ritmo.'}</p>
     </header>
@@ -215,7 +226,7 @@ export class MomentumStore extends LitElement {
         ${!this.loading && !this.groups.length ? html`<p>${this.admin ? 'Tu primer grupo puede empezar aquí.' : 'Pronto habrá nuevos grupos para ti. Mientras tanto, puedes crear los tuyos en Agregar y editar.'}</p>` : ''}
       </div>` : ''}
     </div>
-    <div class="actions"><button ?disabled=${this.loading || this.busy} @click=${this.load}>Actualizar catálogo</button></div>`
+    <div class="actions"><button ?disabled=${this.loading || this.busy} @click=${this.load}>${actionIcon('retry')}Actualizar catálogo</button></div>`
   }
 }
 customElements.define('momentum-store', MomentumStore)

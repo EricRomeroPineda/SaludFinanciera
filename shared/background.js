@@ -7,9 +7,13 @@ export const backgroundModes = {
 export const backgroundSections = {
   menu: 'Menú principal', finance: 'Salud Financiera', profile: 'Mi perfil',
   'time-capsule': 'Caja del tiempo', storage: 'Almacenamiento', music: 'Spoty de Temu',
-  botany: 'Botánica', business: 'Gestionar tu negocio', procrastination: 'Ajo Momentum',
+  botany: 'Botánica', business: 'Gestionar tu negocio', procrastination: 'Rutinas',
   'user-management': 'Gestión de cuentas', 'card-catalog': 'Catálogo de tarjetas',
-  'momentum-store-admin': 'Administración de Ajo Momentum',
+  'momentum-store-admin': 'Administración de Rutinas',
+}
+
+export function backgroundOpacity(value = 92) {
+  return Number.isInteger(value) && value >= 60 && value <= 100
 }
 
 export function isBackgroundPhoto(photo) {

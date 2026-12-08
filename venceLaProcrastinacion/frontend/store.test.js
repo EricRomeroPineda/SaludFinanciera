@@ -25,7 +25,7 @@ test('shop loads only the public catalog and emits a template id rather than cli
   await instance.load()
   assert.deepEqual(paths, ['/api/momentum/store'])
   const markup = flatten(instance.render())
-  assert.match(markup, /Agregar a mis hábitos/)
+  assert.match(markup, /Agregar a mis rutinas/)
   assert.match(markup, /Gratis/)
   assert.match(markup, /Foto de Mi mañana/)
   assert.doesNotMatch(markup, /<form|Publicar en la tienda|Editar grupo/)
@@ -35,7 +35,7 @@ test('shop loads only the public catalog and emits a template id rather than cli
   assert.equal(events[0].type, 'import-group')
   assert.deepEqual(events[0].detail, { templateId: 7 })
   instance.added = [7]
-  assert.match(flatten(instance.renderCard(group())), /disabled=true[\s\S]*Ya está en tus hábitos/)
+  assert.match(flatten(instance.renderCard(group())), /disabled=true[\s\S]*Ya está en tus rutinas/)
   assert.match(MomentumStore.styles.cssText, /border-radius: 50%/)
   assert.match(MomentumStore.styles.cssText, /object-fit: cover/)
 })
