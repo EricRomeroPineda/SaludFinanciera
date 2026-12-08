@@ -888,7 +888,7 @@ class SaludFinanciera extends LitElement {
         ${payments.length ? html`<ul class="payment-list">
           ${payments.map(({ account, status }) => html`<li>
             <div class="payment-description"><strong>${account.name}</strong>
-              ${renderCardImage(account.catalogName || account.name, account.type)}
+              ${renderCardImage(account.catalogName || account.name, account.type, 'account', account.id, this.familyView)}
               <span>Límite: ${this.formatDate(account.paymentDueDate)} · Importe: ${this.formatMoney(status.required)}</span>
               <span>Abonos detectados: ${this.formatMoney(status.paid)} · Pendiente: ${this.formatMoney(status.remaining)}</span>
               ${this.renderCardPaymentCountdown(account)}
@@ -911,7 +911,7 @@ class SaludFinanciera extends LitElement {
           </div>
           ${accounts.length
             ? html`<ul class="compact-list">${accounts.slice(0, 4).map((account) => html`
-                <li><span><strong>${account.name}</strong>${renderCardImage(account.catalogName || account.name, account.type)}<small>${account.type}</small></span><b>${this.formatMoney(account.available)}</b></li>
+                <li><span><strong>${account.name}</strong>${renderCardImage(account.catalogName || account.name, account.type, 'account', account.id, this.familyView)}<small>${account.type}</small></span><b>${this.formatMoney(account.available)}</b></li>
               `)}</ul>`
             : this.emptyMessage('Aún no tienes cuentas. Puedes registrar una desde la pestaña Cuentas.')}
         </section>
@@ -942,7 +942,7 @@ class SaludFinanciera extends LitElement {
                       this.activeTab = 'plans'
                       this.selectedPlan = plan
                     }}>${plan.name}</button>
-                    ${renderCardImage(plan.catalogName || plan.name, 'plan')}
+                    ${renderCardImage(plan.catalogName || plan.name, 'plan', 'plan', plan.id, this.familyView)}
                     <span>${this.formatMoney(plan.saved)} / ${this.formatMoney(plan.goal)}</span>
                   </div>
                   <div class="overview-plan-progress">
@@ -1301,7 +1301,7 @@ class SaludFinanciera extends LitElement {
                     <span>${card.type}</span>
                   </div>
                   <h3>${card.name}</h3>
-                  ${renderCardImage(card.catalogName || card.name, card.type)}
+                  ${renderCardImage(card.catalogName || card.name, card.type, 'account', card.id, this.familyView)}
                   <div class="card-balances">
                     <div class="card-main-balance"><span>Saldo disponible</span><strong>${this.formatMoney(card.available)}</strong></div>
                     ${isCreditAccount(card.type) ? html`
@@ -1479,7 +1479,7 @@ class SaludFinanciera extends LitElement {
           <span class="status-tag ${projection.completed ? '' : 'pending'}">${projection.completed ? 'Meta completada' : 'En progreso'}</span>
         </div>
         <h3>${plan.name}</h3>
-        ${renderCardImage(plan.catalogName || plan.name, 'plan')}
+        ${renderCardImage(plan.catalogName || plan.name, 'plan', 'plan', plan.id, this.familyView)}
         ${this.renderPlanCountdown(projection)}
         <div class="card-balances">
           <div class="card-main-balance"><span>Ahorrado</span><strong>${this.formatMoney(plan.saved)}</strong></div>
@@ -1827,7 +1827,7 @@ class SaludFinanciera extends LitElement {
           @change=${this.selectMovementAccount}
           .checked=${Number(selectedId) === Number(account.id)} required />
         <span><strong>${account.name}</strong><small>${account.ownerName ? `${account.ownerName} · ` : ''}${account.type}</small>
-          ${renderCardImage(account.catalogName || account.name, account.type)}
+          ${renderCardImage(account.catalogName || account.name, account.type, 'account', account.id, true)}
           <small>Disponible: ${this.formatMoney(field === 'originAccountId' ? this.movementAvailable(account) : account.available)}</small>
           ${isCreditAccount(account.type) ? html`
             <small>Saldo utilizado: ${this.familyUsedBalance(account) == null ? 'Sin configurar' : this.formatMoney(this.familyUsedBalance(account))}</small>

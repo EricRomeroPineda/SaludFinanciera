@@ -76,3 +76,61 @@ test('failed decoding reports an error instead of applying an unreadable image',
   assert.equal(state.image, undefined)
   assert.equal(state.busy, false)
 })
+
+function text(value) {
+  if (Array.isArray(value)) return value.map(text).join('')
+  if (value?.strings) return value.strings.reduce((output, part, index) => output + part + text(value.values[index]), '')
+  return value == null || typeof value === 'function' ? '' : String(value)
+}
+
+test('card editor keeps the profile tools, uses square cropping and previews the actual 80px card size', () => {
+  const markup = text(methods.render.call({ variant: 'card', label: 'Viaje', zoom: 1, restorePhoto() {} }))
+  assert.match(markup, /Ajustar imagen de Viaje/)
+  assert.match(markup, /class=square width="600" height="600"/)
+  assert.match(markup, /id="card-preview" width="80" height="80"/)
+  assert.match(markup, /Zoom/)
+  assert.match(markup, /Posición horizontal/)
+  assert.match(markup, /Posición vertical/)
+  assert.match(markup, /Girar 90°/)
+  assert.match(markup, /Usar imagen del administrador/)
+  assert.match(markup, /Guardar imagen/)
+  assert.match(text(methods.render.call({ zoom: 1 })), /Ajustar foto de perfil/)
+})
+
+test('failed card uploads keep the adjustment open for retry and do not emit profile events', async () => {
+  const blob = new Blob(['webp'], { type: 'image/webp' })
+  let closed = false
+  let attempts = 0
+  const canvas = { toBlob: (callback) => callback(blob) }
+  const state = {
+    variant: 'card', image: {}, generation: 1, busy: false,
+    draw() {}, dispatchEvent() { assert.fail('Must not emit profile events') },
+    renderRoot: { querySelector: (selector) => selector === 'canvas' ? canvas : { close() { closed = true } } },
+    savePhoto: async (saved) => { assert.equal(saved, blob); attempts++; if (attempts === 1) throw new Error('Sin conexión') },
+  }
+  await methods.apply.call(state)
+  assert.equal(closed, false)
+  assert.equal(state.busy, false)
+  assert.equal(state.error, 'Sin conexión')
+  assert.ok(state.image)
+  await methods.apply.call(state)
+  assert.equal(closed, true)
+  assert.equal(attempts, 2)
+})
+
+test('the card preview renders the same cropped canvas at its actual displayed size', () => {
+  const context = {
+    clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, drawImage() {},
+  }
+  let previewDraw
+  const canvas = { width: 600, height: 600, getContext: () => context }
+  const preview = { width: 80, height: 80, getContext: () => ({
+    clearRect() {}, drawImage(...args) { previewDraw = args },
+  }) }
+  methods.draw.call({
+    variant: 'card', image: { naturalWidth: 1200, naturalHeight: 800 }, angle: 90,
+    zoom: 2, positionX: 25, positionY: -25, flipX: false, flipY: false,
+    renderRoot: { querySelector: (selector) => selector === 'canvas' ? canvas : preview },
+  })
+  assert.deepEqual(previewDraw, [canvas, 0, 0, 80, 80])
+})

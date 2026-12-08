@@ -21,6 +21,7 @@ import { handleGoogleCalendarRoute } from './google-calendar.js'
 import { handleEmailRoute } from './email.js'
 import { handleProfilePhotoRoute } from './profile-photo.js'
 import { handleCardCatalogRoute } from './card-catalog.js'
+import { handleRecordImageRoute } from './record-images.js'
 import { handleUserRolesRoute } from './user-roles.js'
 import { handleAccountRemovalRoute, cleanPendingAccountFiles } from './account-removal.js'
 import { handleAjoRoute } from './ajo.js'
@@ -163,6 +164,7 @@ export const server = createServer(async (request, response) => {
     if (await handleAccountRemovalRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleUserRolesRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleCardCatalogRoute(request, response, url, { getUserId, readJson, sendJson })) return
+    if (await handleRecordImageRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleGoogleCalendarRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleEvidenceRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleMomentumRoute(request, response, url, { getUserId, readJson, sendJson })) return

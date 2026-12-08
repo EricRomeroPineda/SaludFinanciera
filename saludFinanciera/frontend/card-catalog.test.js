@@ -121,6 +121,70 @@ test('stale image responses cannot replace a newly selected card', async (t) => 
   assert.equal(state.source, '/segunda.webp')
 })
 
+test('each record resolves its own private image and exposes the pencil only with permission', async (t) => {
+  const calls = []
+  let canEdit = true
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url)
+    return new Response(JSON.stringify({ imageUrl: '/personal.webp', custom: true, canEdit }))
+  })
+  for (const relation of ['account', 'plan', 'subscription', 'loan']) {
+    const state = { name: 'Mi tarjeta', type: 'plan', relation, recordId: 9,
+      removeAttribute() {}, setAttribute() {} }
+    await image.resolve.call(state)
+    assert.equal(calls.at(-1), `/api/record-images/${relation}/9`)
+    assert.equal(state.source, '/personal.webp')
+    assert.equal(state.custom, true)
+    assert.match(text(image.render.call(state)), /class="image-edit"/)
+    assert.match(text(image.render.call(state)), /<photo-editor variant="card"/)
+    canEdit = false
+    await image.resolve.call(state)
+    assert.doesNotMatch(text(image.render.call(state)), /class="image-edit"|<photo-editor/)
+    canEdit = true
+    state.readOnly = true
+    await image.resolve.call(state)
+    assert.equal(calls.at(-1), `/api/record-images/${relation}/9?view=family`)
+    assert.equal(state.canEdit, false)
+  }
+})
+
+test('verified owners can add an image even without a catalogue match; lookup failures are explicit', async (t) => {
+  let fail = false
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(
+    fail ? { error: 'Sin conexión' } : { imageUrl: null, custom: false, canEdit: true },
+  ), { status: fail ? 503 : 200 }))
+  const state = { name: 'Sin coincidencia', type: 'plan', relation: 'plan', recordId: 9,
+    setAttribute() {}, removeAttribute() {} }
+  await image.resolve.call(state)
+  assert.match(text(image.render.call(state)), /Sin imagen/)
+  assert.match(text(image.render.call(state)), /Cambiar imagen/)
+  fail = true
+  await image.resolve.call(state)
+  assert.match(text(image.render.call(state)), /Sin conexión/)
+  assert.match(text(image.render.call(state)), /Reintentar imagen/)
+})
+
+test('image uploads and restores are scoped to the record, and failures propagate to the editor', async (t) => {
+  const requests = []
+  let fail = false
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, options })
+    return new Response(JSON.stringify(fail ? { error: 'Verifica tu correo' } : { warning: '' }), { status: fail ? 403 : 200 })
+  })
+  const state = { canEdit: true, relation: 'subscription', recordId: 9 }
+  const blob = new Blob(['image'], { type: 'image/webp' })
+  await image.saveImage.call(state, blob)
+  assert.equal(requests[0].url, '/api/record-images/subscription/9')
+  assert.equal(requests[0].options.method, 'POST')
+  assert.equal(requests[0].options.body, blob)
+  assert.equal(requests[0].options.headers['Content-Type'], 'image/webp')
+  await image.restoreImage.call(state)
+  assert.equal(requests[1].options.method, 'DELETE')
+  fail = true
+  await assert.rejects(image.saveImage.call(state, blob), /Verifica tu correo/)
+  await assert.rejects(image.restoreImage.call({ ...state, readOnly: true }), /No tienes permiso/)
+})
+
 test('family cards resolve original account names, not holder-tagged names, before amounts', () => {
   const methods = Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(finance))
     .filter(([, descriptor]) => typeof descriptor.value === 'function').map(([name, descriptor]) => [name, descriptor.value]))
@@ -129,7 +193,7 @@ test('family cards resolve original account names, not holder-tagged names, befo
     id: 8, name: 'BBVA · Familiar', catalogName: 'BBVA', type: 'Débito', available: 100,
   }))
   assert.match(markup, /<h3>BBVA · Familiar<\/h3>/)
-  assert.match(markup, /<card-catalog-image .name=BBVA .type=Débito>/)
+  assert.match(markup, /<card-catalog-image .name=BBVA .type=Débito\s+\.relation=account \.recordId=8 \.readOnly=true>/)
   assert.ok(markup.indexOf('card-catalog-image') < markup.indexOf('Saldo disponible'))
 })
 

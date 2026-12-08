@@ -1,4 +1,5 @@
 import { pool } from '../../server/db.js'
+import { queueRecordImageRemoval } from '../../server/record-images.js'
 import { invalid, requiredText, decimal, positiveId, requiredDate, depositDetails } from '../server/validation.js'
 import { calculateCosts, isWeekly } from './calculations.js'
 
@@ -134,6 +135,7 @@ export async function deleteSubscription(userId, idValue) {
         ['cancelada', id, userId],
       )
     } else {
+      await queueRecordImageRemoval(connection, userId, 'subscription', id)
       await connection.execute('DELETE FROM suscripciones WHERE id = ? AND id_usuario = ?', [id, userId])
     }
     await connection.commit()

@@ -310,6 +310,34 @@ Al desplegar esta reorganización, copia también `saludFinanciera/` junto a `se
 
 ## Catálogo de imágenes de tarjetas
 
+### Imágenes personales por registro
+
+Los propietarios con **correo verificado** pueden usar el lápiz sobre la imagen en **Tarjetas, Planes futuros, Suscripciones y Deudores**. Si aún no hay imagen, aparece un recuadro «Sin imagen» con el lápiz. Cada registro tiene su imagen independiente: cambiar un préstamo no cambia su cuenta sugerida, y dos tarjetas con el mismo nombre pueden usar fotos distintas. Sin imagen personal se conserva la regla del catálogo del administrador; en préstamos se conserva como referencia la imagen de su cuenta sugerida.
+
+El visor reutiliza el ajustador del perfil en formato **cuadrado**, con zoom, desplazamiento horizontal/vertical, giro e inversión. Incluye una vista previa al tamaño real de **80 × 80 px**, con el mismo borde y relleno de la tarjeta. **Guardar imagen** sube el recorte de 600 × 600 px; **Usar imagen del administrador** elimina la personalización. Los errores de carga o guardado se muestran explícitamente; un guardado fallido conserva el recorte para reintentar. Las fotos de perfil siguen usando su ajuste circular y su guardado habitual.
+
+Los archivos se guardan como WebP en **`<PROFILE_PHOTO_DIR>/<correo-verificado>/tarjetas/<uuid>.webp`**, dentro de la raíz ya configurada del usuario, sin usar `CARD_IMAGE_DIR` ni modificar el catálogo compartido. No se necesita una variable nueva. Sin `PROFILE_PHOTO_DIR` se usa la raíz existente `storage/profile-photos`. Se admiten JPG, PNG y WebP de hasta 5 MB, sin animación, con los límites de píxeles del editor de perfil. La API verifica la propiedad y el correo antes de leer/decodificar la carga y vuelve a verificarlos en la transacción de guardado.
+
+Las imágenes no son públicas: la API `/api/record-images/:relacion/:id` exige sesión. Sus lecturas permiten al propietario y a los integrantes de su familia actual consultar la imagen; las modificaciones son exclusivas del propietario verificado. La vista familiar y los selectores de cuenta del formulario no muestran el lápiz. Al reemplazar o restaurar una imagen se elimina el archivo anterior después de confirmar la referencia; al borrar un registro o limpiar/eliminar la cuenta se retiran sus referencias y se encolan los archivos para la limpieza persistente existente. Los archivos pendientes se limpian al iniciar el servidor o al limpiar una cuenta. Respalda esta carpeta junto con MySQL y conserva permisos de escritura para el usuario de Node.
+
+**Antes de desplegar**, con las migraciones previas aplicadas (incluida la 017), respalda la base y ejecuta una sola vez **`server/migrations/029-user-record-images.sql`** en Workbench, con `salud_financiera` seleccionada. SQL completo:
+
+```sql
+CREATE TABLE usuario_imagen_registro (
+  id_usuario INT UNSIGNED NOT NULL,
+  relacion ENUM('account', 'plan', 'subscription', 'loan') NOT NULL,
+  id_registro INT UNSIGNED NOT NULL,
+  archivo VARCHAR(500) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (id_usuario, relacion, id_registro),
+  CONSTRAINT fk_imagen_registro_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4;
+
+ALTER TABLE archivo_borrado_pendiente
+  MODIFY COLUMN tipo ENUM('evidencia', 'perfil', 'tarjeta') NOT NULL;
+```
+
+La migración solo guarda referencias personales y amplía la cola de limpieza; no altera las reglas del administrador ni los saldos. No repitas el `CREATE TABLE` si ya existe. Despliega frontend y backend juntos y reinicia el servidor después de aplicar el SQL.
+
 ### Roles y gestión de cuentas
 
 El menú muestra a **Free, VIP y Admin** Salud financiera con indicador **Activo**, y seis módulos con indicador **En proceso**: **Caja del tiempo** (árbol genealógico), **Almacenamiento** (archivos y fotos), **Spoty de Temu** (música propia), **Botánica**, **Gestionar tu negocio** y **Vence la procrastinación**. Cada tarjeta tiene un icono y su indicador arriba a la derecha. Las seis secciones abren una vista previa navegable con descripción, funciones previstas y regreso al menú; todavía no permiten guardar datos ni cargar archivos. Solo Admin ve el panel **Administración → Gestión de cuentas**, a la derecha en escritorio y debajo de las secciones en pantallas pequeñas; el catálogo de imágenes continúa siendo exclusivo de Admin.

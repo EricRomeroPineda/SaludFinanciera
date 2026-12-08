@@ -7,7 +7,7 @@ export function userFolder(userId, email) {
 
 function userDirectory(folder, section) {
   if (!/^[a-z0-9@._+%!-]+$/i.test(folder) || ['.', '..'].includes(folder)
-    || !['perfil', 'movimientos'].includes(section)) {
+    || !['perfil', 'movimientos', 'tarjetas'].includes(section)) {
     throw new Error('Ruta de imagen de usuario inválida.')
   }
   return join(resolve(process.env.PROFILE_PHOTO_DIR || 'storage/profile-photos'), folder, section)

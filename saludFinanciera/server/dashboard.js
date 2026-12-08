@@ -1,5 +1,6 @@
 import { getSubscriptions } from '../suscripciones/service.js'
 import { pool } from '../../server/db.js'
+import { queueRecordImageRemoval } from '../../server/record-images.js'
 import { isCreditAccount } from '../account-types.js'
 import { getPlans } from './modules.js'
 import { getLoans } from './loans.js'
@@ -291,6 +292,7 @@ export async function deleteAccount(userId, id) {
       throw invalid('La cuenta está configurada en un préstamo. Cambia su cuenta sugerida antes de eliminarla.', 409)
     }
 
+    await queueRecordImageRemoval(connection, userId, 'account', id)
     await connection.execute('DELETE FROM cuenta WHERE id = ? AND id_usuario = ?', [id, userId])
     await connection.commit()
     return { ok: true, id }

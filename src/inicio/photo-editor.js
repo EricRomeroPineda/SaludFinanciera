@@ -5,6 +5,7 @@ class PhotoEditor extends LitElement {
     src: {}, source: { state: true }, error: { state: true }, busy: { state: true },
     zoom: { state: true }, angle: { state: true }, flipX: { state: true }, flipY: { state: true },
     positionX: { state: true }, positionY: { state: true },
+    variant: {}, label: {}, savePhoto: { attribute: false }, restorePhoto: { attribute: false },
   }
 
   static styles = css`
@@ -15,6 +16,14 @@ class PhotoEditor extends LitElement {
     h2 { margin: 0 0 16px; font-size: 20px; }
     canvas { display: block; width: min(100%, 300px); height: auto; aspect-ratio: 1; border-radius: 50%;
       margin: 16px auto; background: #ddd; outline: 2px solid var(--line, #888); }
+    canvas.square { border-radius: 8px; }
+    .card-preview { display: flex; align-items: center; gap: 12px; padding: 14px;
+      border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+    .card-preview canvas { box-sizing: border-box; flex: 0 0 80px; width: 80px; height: 80px;
+      padding: 5px; border: 1px solid var(--line); border-radius: 8px;
+      margin: 0; outline: none; background: var(--surface); }
+    .card-preview strong { font-size: 14px; overflow-wrap: anywhere; }
+    button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     label { display: grid; gap: 5px; margin: 14px 0; font-size: 14px; }
     input[type=range] { width: 100%; accent-color: var(--green, #147d64); }
     .tools, .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -110,6 +119,10 @@ class PhotoEditor extends LitElement {
     if (!canvas) return
     const context = canvas.getContext('2d')
     context.clearRect(0, 0, canvas.width, canvas.height)
+    if (this.variant === 'card') {
+      const preview = this.renderRoot.querySelector('#card-preview')
+      preview?.getContext('2d').clearRect(0, 0, preview.width, preview.height)
+    }
     if (!this.image) return
     const size = canvas.width
     const { naturalWidth: width, naturalHeight: height } = this.image
@@ -123,6 +136,14 @@ class PhotoEditor extends LitElement {
     context.scale(scale * (this.flipX ? -1 : 1), scale * (this.flipY ? -1 : 1))
     context.drawImage(this.image, -width / 2, -height / 2)
     context.restore()
+    if (this.variant === 'card') {
+      const preview = this.renderRoot.querySelector('#card-preview')
+      const previewContext = preview?.getContext('2d')
+      if (previewContext) {
+        previewContext.clearRect(0, 0, preview.width, preview.height)
+        previewContext.drawImage(canvas, 0, 0, preview.width, preview.height)
+      }
+    }
   }
 
   close() {
@@ -140,6 +161,7 @@ class PhotoEditor extends LitElement {
   async apply() {
     if (this.busy || !this.image) return
     this.busy = true
+    this.error = ''
     const generation = this.generation
     try {
       const canvas = this.renderRoot.querySelector('canvas')
@@ -147,7 +169,13 @@ class PhotoEditor extends LitElement {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', .9))
       if (!blob) throw new Error('No se pudo generar la foto editada.')
       if (generation !== this.generation) return
-      this.dispatchEvent(new CustomEvent('photo-edited', { detail: blob, bubbles: true, composed: true }))
+      if (this.variant === 'card') {
+        if (typeof this.savePhoto !== 'function') throw new Error('No se pudo preparar el guardado de la imagen.')
+        await this.savePhoto(blob)
+        if (generation !== this.generation) return
+      } else {
+        this.dispatchEvent(new CustomEvent('photo-edited', { detail: blob, bubbles: true, composed: true }))
+      }
       this.renderRoot.querySelector('dialog').close()
     } catch (error) {
       this.error = error.message
@@ -156,16 +184,37 @@ class PhotoEditor extends LitElement {
     }
   }
 
+  async restore() {
+    if (this.busy || typeof this.restorePhoto !== 'function') return
+    this.busy = true
+    this.error = ''
+    try {
+      await this.restorePhoto()
+      this.renderRoot.querySelector('dialog').close()
+    } catch (error) {
+      this.error = error.message
+    } finally { this.busy = false }
+  }
+
   render() {
-    return html`<dialog aria-labelledby="photo-title" @close=${this.close} @cancel=${this.close}>
-      <h2 id="photo-title">Ajustar foto de perfil</h2>
+    const card = this.variant === 'card'
+    return html`<dialog aria-labelledby="photo-title" @close=${this.close} @cancel=${(event) => {
+      if (card && this.busy) event.preventDefault()
+      else this.close()
+    }}>
+      <h2 id="photo-title">${card ? `Ajustar imagen de ${this.label || 'la tarjeta'}` : 'Ajustar foto de perfil'}</h2>
       <p>Las imágenes de más de 20 megapíxeles se reducen automáticamente. Máximo 5 MB y 100 megapíxeles.</p>
       <input type="file" accept="image/jpeg,image/png,image/webp" hidden @change=${this.select} />
       <button type="button" ?disabled=${this.busy}
         @click=${() => this.renderRoot.querySelector('input[type=file]').click()}>Seleccionar otra foto</button>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       ${this.busy ? html`<p role="status">Procesando imagen…</p>` : ''}
-      <canvas width="600" height="600" role="img" aria-label="Vista previa circular de la foto"></canvas>
+      <canvas class=${card ? 'square' : ''} width="600" height="600" role="img"
+        aria-label=${card ? 'Ajuste cuadrado de la imagen de tarjeta' : 'Vista previa circular de la foto'}></canvas>
+      ${card ? html`<p>Vista previa · 80 × 80 px</p><div class="card-preview">
+        <canvas id="card-preview" width="80" height="80" role="img" aria-label="Vista previa en la tarjeta"></canvas>
+        <strong>${this.label || 'Mi tarjeta'}</strong>
+      </div>` : ''}
       <label>Zoom ${Number(this.zoom).toFixed(1)}×
         <input aria-label="Zoom" type="range" min="1" max="4" step=".05" .value=${String(this.zoom)}
           ?disabled=${!this.source || this.busy} @input=${(event) => { this.zoom = Number(event.target.value) }} /></label>
@@ -183,10 +232,15 @@ class PhotoEditor extends LitElement {
           @click=${() => { this.flipY = !this.flipY }}>Invertir vertical</button>
         <button type="button" ?disabled=${!this.source || this.busy} @click=${this.reset}>Restablecer</button>
       </div>
-      <p>El círculo muestra cómo se verá tu foto. Aplica el ajuste y pulsa Guardar perfil para subirla al servidor.</p>
+      <p>${card ? 'El recuadro muestra el recorte y la vista previa reproduce el tamaño de la tarjeta. Guardar sube la imagen únicamente a tu espacio personal.'
+        : 'El círculo muestra cómo se verá tu foto. Aplica el ajuste y pulsa Guardar perfil para subirla al servidor.'}</p>
       <div class="actions">
-        <button type="button" @click=${() => this.renderRoot.querySelector('dialog').close()}>Cancelar</button>
-        <button class="apply" type="button" ?disabled=${!this.source || this.busy} @click=${this.apply}>Aplicar foto</button>
+        <button type="button" ?disabled=${card && this.busy} @click=${() => this.renderRoot.querySelector('dialog').close()}>Cancelar</button>
+        ${card && this.restorePhoto ? html`<button type="button" ?disabled=${this.busy}
+          @click=${this.restore}>Usar imagen del administrador</button>` : ''}
+        <button class="apply" type="button" ?disabled=${!this.source || this.busy} @click=${this.apply}>
+          ${card ? this.busy ? 'Guardando…' : 'Guardar imagen' : 'Aplicar foto'}
+        </button>
       </div>
     </dialog>`
   }

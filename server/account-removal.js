@@ -5,6 +5,8 @@ import { protectedAdminId } from '../shared/user-roles.js'
 import { requireAdministrator } from './user-roles.js'
 import { removeEvidenceFiles } from './evidence-files.js'
 import { removeProfilePhoto } from './profile-photo.js'
+import { queueRecordImageRemoval } from './record-images.js'
+import { removeRecordImage } from './record-image-files.js'
 import { cleanPendingStorageAccounts, queueStorageAccountRemoval } from '../almacenamiento/server/account-removal.js'
 
 const invalid = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode })
@@ -16,7 +18,8 @@ export async function cleanPendingAccountFiles() {
       'SELECT id, tipo, referencia FROM archivo_borrado_pendiente WHERE id > ? ORDER BY id LIMIT 100', [lastId],
     )
     for (const file of files) {
-      const removed = file.tipo === 'perfil' ? await removeProfilePhoto(file.referencia)
+      const removed = file.tipo === 'tarjeta' ? await removeRecordImage(file.referencia)
+        : file.tipo === 'perfil' ? await removeProfilePhoto(file.referencia)
         : (await removeEvidenceFiles([file.referencia])).length === 0
       if (removed) await pool.execute('DELETE FROM archivo_borrado_pendiente WHERE id = ?', [file.id])
       lastId = file.id
@@ -60,6 +63,7 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
     await connection.execute(
       'DELETE e FROM movimiento_evidencia e INNER JOIN movimiento m ON m.id = e.id_movimiento WHERE m.id_usuario = ?', [targetId],
     )
+    await queueRecordImageRemoval(connection, targetId)
     // Keep only the surviving participant's side; do not reverse any real balance.
     await connection.execute(
       `UPDATE movimiento SET id_usuario = id_usuario_destino, id_cuenta_origen = NULL,

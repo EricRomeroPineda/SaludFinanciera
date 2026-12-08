@@ -1,4 +1,5 @@
 import { pool } from '../../server/db.js'
+import { queueRecordImageRemoval } from '../../server/record-images.js'
 import { decimal, invalid, positiveId, requiredDate, requiredText, depositDetails } from './validation.js'
 import { saveMovementInTransaction } from './movements.js'
 
@@ -107,6 +108,7 @@ export async function deleteLoan(userId, id) {
     if (!rows.length) throw invalid('No se encontró el préstamo de tu usuario.', 404)
     const [references] = await connection.execute('SELECT id FROM movimiento WHERE id_prestamo = ? AND id_usuario = ? LIMIT 1', [id, userId])
     if (references.length) throw invalid('No se puede eliminar un préstamo con movimientos. Se conserva su historial.', 409)
+    await queueRecordImageRemoval(connection, userId, 'loan', id)
     await connection.execute('DELETE FROM prestamo WHERE id = ? AND id_usuario = ?', [id, userId])
     return { ok: true, id }
   })

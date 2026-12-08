@@ -1,4 +1,5 @@
 import { pool } from '../../server/db.js'
+import { queueRecordImageRemoval } from '../../server/record-images.js'
 import { invalid, requiredText, decimal, positiveId, requiredDate, depositDetails } from './validation.js'
 import { calculatePlanProjection } from '../plan-calculations.js'
 
@@ -127,19 +128,25 @@ export async function updatePlan(userId, idValue, input) {
 
 export async function deletePlan(userId, idValue) {
   const id = positiveId(idValue, 'El plan')
-  const [rows] = await pool.execute(
-    'SELECT id FROM plan_futuro WHERE id = ? AND id_usuario = ?',
-    [id, userId],
-  )
-  if (!rows.length) throw invalid('No se encontró el plan de tu usuario.', 404)
-
-  const [references] = await pool.execute(
-    'SELECT COUNT(*) AS count FROM movimiento WHERE id_plan_futuro = ? AND id_usuario = ?',
-    [id, userId],
-  )
-  if (Number(references[0].count) > 0) {
-    throw invalid('No se puede eliminar un plan que ya tiene movimientos relacionados.', 409)
-  }
-  await pool.execute('DELETE FROM plan_futuro WHERE id = ? AND id_usuario = ?', [id, userId])
-  return { ok: true, id }
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      'SELECT id FROM plan_futuro WHERE id = ? AND id_usuario = ? FOR UPDATE', [id, userId],
+    )
+    if (!rows.length) throw invalid('No se encontró el plan de tu usuario.', 404)
+    const [references] = await connection.execute(
+      'SELECT COUNT(*) AS count FROM movimiento WHERE id_plan_futuro = ? AND id_usuario = ?', [id, userId],
+    )
+    if (Number(references[0].count) > 0) {
+      throw invalid('No se puede eliminar un plan que ya tiene movimientos relacionados.', 409)
+    }
+    await queueRecordImageRemoval(connection, userId, 'plan', id)
+    await connection.execute('DELETE FROM plan_futuro WHERE id = ? AND id_usuario = ?', [id, userId])
+    await connection.commit()
+    return { ok: true, id }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally { connection.release() }
 }

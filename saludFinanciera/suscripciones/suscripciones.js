@@ -308,7 +308,7 @@ class Subscriptions extends LitElement {
                     <span class="status-tag ${item.status.toLowerCase() === 'activa' ? '' : 'inactive'}">${item.status}</span>
                   </div>
                   <h3>${item.name}</h3>
-                  ${renderCardImage(item.catalogName || item.name, item.type)}
+                  ${renderCardImage(item.catalogName || item.name, item.type, 'subscription', item.id, this.familyView)}
                   <p class="subscription-price">${money.format(item.cost)} <small>· ${item.frequency}</small></p>
                   ${this.renderBillingIndicator(item)}
                   <dl>

@@ -199,7 +199,7 @@ class Loans extends LitElement {
                 }}>
                 <div class="credit-card-heading"><span>${item.type === 'me_deben' ? 'Me deben' : 'Yo debo'}</span><span>${completed ? 'Liquidado' : 'Pendiente'}</span></div>
                 <h3>${item.name}</h3>
-                ${account ? renderCardImage(account.catalogName || account.name, account.type) : ''}
+                ${renderCardImage(item.catalogName || item.name, account?.type || 'loan', 'loan', item.id, this.familyView)}
                 <div class="card-balances">
                   <div class="card-main-balance"><span>${item.type === 'me_deben' ? 'Por cobrar' : 'Por pagar'}</span><strong>${money.format(item.remaining)}</strong></div>
                 </div>
