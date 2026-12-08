@@ -3,6 +3,7 @@
 ## Almacenamiento privado web
 
 La sección Almacenamiento se integra en el menú, el backend y las sesiones existentes.
+**Acceso web temporalmente en mantenimiento:** el menú principal coloca primero los apartados activos; Almacenamiento muestra **En mantenimiento** y su botón está deshabilitado. Si ya estaba seleccionado, se muestra el aviso en lugar del visor. Los archivos y las API existentes se conservan. Para reabrir el apartado, cambia `maintenance` a `false` y `available` a `true` en `almacenamiento/frontend/section.js`.
 La carpeta autorizada es `<PROFILE_PHOTO_DIR>/<carpeta-del-usuario>/almacenamiento`.
 Requiere aplicar manualmente `server/migrations/026-private-storage.sql`, después
 `server/migrations/027-storage-account-removal.sql` e instalar
@@ -19,11 +20,13 @@ El calendario distingue **verde: todas las actividades evaluadas completadas; am
 
 Las tarjetas de Rutinas son **rectangulares verticales y compactas**, con anchos acotados de 220–250 px para grupos y tienda, y 180–220 px para tareas y actividades. Se colocan lado a lado sin ensanchar una tarjeta solitaria para llenar toda la pantalla; en pantallas estrechas se ajustan al espacio disponible. Los nombres y controles se apilan y el contenido desglosado puede crecer sin recortarse. El reordenamiento de actividades conserva su columna vertical.
 
+**Eliminar un grupo es definitivo:** con confirmación, borra sus actividades y todos sus registros, sesiones, completitudes y logros de cualquier fecha, quitándolos del calendario, Panorama y comparaciones. Los demás grupos y las tareas libres no cambian; primero debe finalizarse su temporizador activo o pausado. Los grupos que versiones anteriores habían archivado al eliminarlos se limpian del JSON al volver a consultar Rutinas, en la transacción del usuario. No requiere SQL adicional: se reutiliza `momentum_habitos.documento`. El borrado individual de una actividad sigue archivándola y conservando su evidencia.
+
 Antes de desplegar, respalda MySQL y aplica una sola vez `server/migrations/025-momentum-store.sql`, con las migraciones 023 y 024 ya instaladas. Recompila el frontend y reinicia el backend (`npm run serve`).
 
 En **Menú principal → Administración → Gestionar grupos**, solo Admin puede crear y editar grupos con descripción, meta de días, entre 1 y 50 actividades y foto opcional JPG/PNG/WebP de hasta 5 MB. La imagen se recorta al centro, se convierte a WebP de 512 × 512 y se muestra circular. El catálogo y las fotos se guardan en MySQL; inclúyelos en los respaldos.
 
-Activa **Publicar en la tienda** para mostrar el grupo en **Rutinas → Tienda**. Free, VIP y Admin pueden agregarlo gratis a sus hábitos: se copian nombre, meta y actividades sin sesiones ni logros. La copia se personaliza en **Agregar y editar** sin modificar el catálogo. No se duplica un grupo ya agregado; tras archivarlo puede agregarse de nuevo. Los reintentos del mismo comando son idempotentes. Despublicar no elimina copias existentes. Las fotos se comparten por referencia: sustituir una foto del catálogo actualiza también sus copias; las fotos de borradores solo son accesibles para Admin o usuarios que ya agregaron ese grupo.
+Activa **Publicar en la tienda** para mostrar el grupo en **Rutinas → Tienda**. Free, VIP y Admin pueden agregarlo gratis a sus hábitos: se copian nombre, meta y actividades sin sesiones ni logros. La copia se personaliza en **Agregar y editar** sin modificar el catálogo. No se duplica un grupo ya agregado; tras eliminarlo puede agregarse de nuevo. Los reintentos del mismo comando son idempotentes. Despublicar no elimina copias existentes. Las fotos se comparten por referencia: sustituir una foto del catálogo actualiza también sus copias; las fotos de borradores solo son accesibles para Admin o usuarios que ya agregaron ese grupo.
 
 ## Asistente Ajo
 

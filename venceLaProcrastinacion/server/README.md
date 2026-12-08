@@ -52,7 +52,8 @@ Los cuadritos mantienen los mismos eventos de arrastre y alternativa de orden po
    explícitamente y consulta el orden del servidor sin borrar borradores; si la respuesta se perdió,
    se conserva el mismo comando para reintentar sin duplicarlo. Recargar y verificar el orden y la siguiente
    actividad de **Iniciar**. Seleccionar una fecha del calendario en **Panorama**, editar nombres/orden/duración,
-   eliminar con confirmación y comprobar que el histórico permanece.
+   eliminar una actividad con confirmación y comprobar que su histórico permanece; eliminar un grupo
+   debe borrar todas sus sesiones, completitudes y logros, conservando los de otros grupos.
 9. Comprobar la mascota sobre la barra de cada grupo en **Iniciar** y en las metas de **Panorama**:
    su posición corresponde a días logrados/meta, no al tiempo transcurrido. Con movimiento reducido del
    sistema no hay balanceo ni transición de posición.
@@ -139,7 +140,7 @@ temporizador. El orden devuelto por el servidor determina la lista y la siguient
   todas sus actividades vigentes. Los días son **acumulados, no consecutivos**; descansar no resta.
   Se muestra «Faltan X días para tu meta de hábito», con mínimo cero y sin garantizar formación de hábitos.
 - Al lograr el día se congela fecha, título del grupo y conjunto de actividades con títulos/duraciones.
-  Editar, agregar o archivar después **no recalcula ni invalida logros anteriores**, incluso ese mismo día.
+  Editar, agregar o archivar una actividad después **no recalcula ni invalida logros anteriores**, incluso ese mismo día.
   Cambiar la meta solo cambia los días faltantes. Agregar actividades afecta futuras confirmaciones sin
   deshacer un logro ya obtenido; eliminar actividades no concede por sí solo un día retroactivo.
   **Excepción explícita por corrección voluntaria de hoy:** desmarcar una actividad con `uncomplete`
@@ -147,7 +148,11 @@ temporizador. El orden devuelto por el servidor determina la lista y la siguient
   su logro/snapshot de ese día. No cambia otros días, otros grupos ni sesiones o tiempos medidos.
   Reconfirmar todas las actividades vigentes restaura un solo logro y captura el conjunto de ese momento.
   No es un castigo ni una pérdida por descanso; editar configuración sigue sin revocar logros.
-- Eliminar archiva, con confirmación en interfaz; no borra sesiones, completitudes ni logros.
+- Eliminar una actividad archiva, con confirmación; conserva su evidencia. **Eliminar un grupo**
+  (`archiveGroup`, nombre conservado por compatibilidad) borra definitivamente el grupo, sus actividades,
+  sesiones, completitudes y logros de todas las fechas. La confirmación advierte que no se puede deshacer.
+  Las lecturas limpian también grupos archivados por versiones anteriores y guardan el JSON con versión
+  nueva bajo el bloqueo del usuario. Se conservan las huellas de comandos para impedir replays.
   Una actividad con temporizador activo/en pausa no puede editarse ni archivarse; su grupo tampoco puede
   archivarse. Primero hay que finalizar el temporizador. Nombres y duración medidos quedan fotografiados
   en cada sesión, independientemente de posteriores ediciones.
@@ -270,15 +275,15 @@ no puede recuperarse el comando incierto después de recargar.
   vigentes completadas dan 100%; sin actividades muestra 0/0, 0 pendientes y 0%, nunca un día completo.
   Esta barra no depende de la fecha histórica seleccionada ni sustituye la carrera/meta acumulada.
 - Mes anterior/siguiente y **Hoy** consultan un mes agregado; seleccionar otro día del mismo mes
-  no hace peticiones. El día enumera grupos activos actuales y cualquier grupo archivado con
-  evidencia en esa fecha. Muestra estado completo/parcial/sin actividad, actividades evaluadas,
+  no hace peticiones. El día enumera grupos activos actuales y su evidencia en esa fecha.
+  Los grupos eliminados ya no aparecen. Muestra estado completo/parcial/sin actividad, actividades evaluadas,
   faltantes, tiempos asignados y reales, sesiones y confirmaciones.
   **Completo** exige el snapshot de logro persistido; editar o quitar actividades nunca concede
   un logro retrospectivo. El snapshot conserva títulos, conjunto y duraciones originales;
   registros adicionales posteriores aparecen aparte sin alterar ese conjunto.
 - Si no hay snapshot, la evaluación usa las actividades actuales y lo advierte explícitamente:
   no hay historial completo de altas/ediciones para reconstruir obligaciones antiguas.
-  Sesiones/completitudes archivadas se conservan como evidencia adicional; las sesiones muestran
+  Sesiones/completitudes de actividades archivadas en grupos vigentes se conservan como evidencia adicional; las sesiones muestran
   su nombre y duración históricos. Un grupo vacío no suma días. Fechas futuras muestran solo
   configuración y ausencia de registros, no obligaciones nuevas.
 - Este cambio reutiliza el JSON de 024: **no necesita SQL ni nueva migración**.

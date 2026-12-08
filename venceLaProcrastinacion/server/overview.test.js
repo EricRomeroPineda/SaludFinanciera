@@ -47,7 +47,7 @@ test('monthly projection counts exact partial time, excludes pauses and lists ev
   assert.equal(result.comparison, null)
 })
 
-test('snapshots remain authoritative after edits, added activities and archival without mutating state', () => {
+test('snapshots remain authoritative after edits but group deletion removes historical evidence', () => {
   const f = fixture()
   f.send('start', activity)
   f.advance(7000)
@@ -67,9 +67,9 @@ test('snapshots remain authoritative after edits, added activities and archival 
   assert.deepEqual(result.totals, { elapsedMs: 7000, completed: 2, achieved: 1 })
   f.send('archiveGroup', { groupId: 1 })
   result = f.read()
-  assert.equal(result.days[0].groups[0].status, 'complete')
-  assert.equal(result.days[1].groups.length, 0)
-  assert.deepEqual(f.state.days[0], snapshot)
+  assert.ok(result.days.every((day) => day.groups.length === 0))
+  assert.deepEqual(result.totals, { elapsedMs: 0, completed: 0, achieved: 0 })
+  assert.deepEqual(f.state.days, [])
 })
 
 test('archived partial evidence survives, but missing history uses only current activities without invented achievements', () => {
@@ -85,7 +85,7 @@ test('archived partial evidence survives, but missing history uses only current 
   const records = f.read().days[0].groups[0].activities
   assert.equal(records.find((item) => item.activityId === 2).required, false)
   f.send('archiveGroup', { groupId: 1 })
-  assert.equal(f.read().days[0].groups[0].status, 'partial')
+  assert.deepEqual(f.read().days[0].groups, [])
 })
 
 test('month boundaries use fixed account timezone and distribute an active span over local midnight exactly once', () => {

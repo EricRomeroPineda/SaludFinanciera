@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { pool } from '../../server/db.js'
 import { handleMomentumRoute } from './routes.js'
 import { expireTimer, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
+import { initialHabits } from './habits.js'
 
 const uuid = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
 const initialState = () => ({ taskId: null, status: 'idle', action: '', durationSeconds: 300,
@@ -142,6 +143,27 @@ async function route(path = '', method = 'GET', body, userId = 7) {
 }
 
 const rejects = (operation, statusCode) => assert.rejects(operation, (error) => error.statusCode === statusCode)
+
+test('legacy group cleanup is owner-scoped, durable and rolled back if saving fails', async (t) => {
+  const db = database(t)
+  const state = initialHabits()
+  state.version = 3
+  state.groups = [{ id: 1, archived: true, title: 'Eliminado', activities: [] }]
+  state.days = [{ groupId: 1, date: '2026-12-01', activities: [] }]
+  state.completions = [{ groupId: 1, activityId: 2, date: '2026-12-01' }]
+  db.documents.set(7, structuredClone(state))
+  db.documents.set(8, structuredClone(state))
+  db.failHabitSave()
+  await assert.rejects(route('/habits?timezone=UTC'), /Synthetic habit write failure/)
+  assert.deepEqual(db.documents.get(7), state)
+  const result = await route('/habits?timezone=UTC')
+  assert.equal(result.version, 4)
+  assert.deepEqual(result.groups, [])
+  for (const key of ['groups', 'sessions', 'completions', 'days']) assert.deepEqual(db.documents.get(7)[key], [])
+  assert.deepEqual(db.documents.get(8), state)
+  const reloaded = await route('/habits?timezone=UTC')
+  assert.equal(reloaded.version, 4)
+})
 
 test('namespace ignores unrelated routes and authenticates before reading a body or touching SQL', async (t) => {
   t.mock.method(pool, 'getConnection', () => assert.fail('No SQL before authentication'))
@@ -493,9 +515,11 @@ test('habit write failure rolls back history/idempotency and active archive race
   const result = await route('/habits?timezone=UTC')
   assert.equal(result.groups.length, 0)
   assert.equal(result.session, null)
-  assert.equal(result.report[0].elapsedMs, 15000)
-  assert.equal(result.report[0].completed, true)
-  assert.equal(result.achieved.length, 1)
+  assert.deepEqual(result.report, [])
+  assert.deepEqual(result.achieved, [])
+  assert.deepEqual(db.documents.get(7).sessions, [])
+  assert.deepEqual(db.documents.get(7).completions, [])
+  assert.deepEqual(db.documents.get(7).days, [])
   assert.equal(db.tasks.get(1).completed, 0)
 })
 

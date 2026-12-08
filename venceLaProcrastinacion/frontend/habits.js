@@ -445,7 +445,10 @@ export class AjoHabits extends LitElement {
   }
 
   archive(group, activity) {
-    if (!globalThis.confirm(`¿Eliminar ${activity ? `la actividad «${activity.title}»` : `el grupo «${group.title}»`}? Se archivará y conservará sus registros y logros.`)) return
+    const message = activity
+      ? `¿Eliminar la actividad «${activity.title}»? Se archivará y conservará sus registros y logros.`
+      : `¿Eliminar definitivamente el grupo «${group.title}» y todas sus actividades, sesiones, registros y logros de cualquier fecha? No se puede deshacer.`
+    if (!globalThis.confirm(message)) return
     return this.send(activity ? 'archiveActivity' : 'archiveGroup', { groupId: group.id, ...(activity ? { activityId: activity.id } : {}) })
   }
 
@@ -551,7 +554,7 @@ export class AjoHabits extends LitElement {
               if (this.groupDraft.id !== group.id) this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays }
               this.editor = 'group'; this.editorDialog.open(event)
             }}>${actionButtonContent('edit', 'Editar grupo')}</button>
-          <button class="action-delete" data-action-help title="Solicita confirmación para archivar este grupo conservando registros y logros." ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionButtonContent('trash', 'Eliminar grupo')}</button>
+          <button class="action-delete" data-action-help title="Solicita confirmación para eliminar definitivamente el grupo y todos sus registros y logros." ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionButtonContent('trash', 'Eliminar grupo')}</button>
         ` : ''}
         </div>
       </div>

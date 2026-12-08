@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { pool } from '../../server/db.js'
 import { expireTimer, invalid, positiveId, text, timerSnapshot, transitionTimer, validateCommand } from './timer.js'
-import { applyHabitCommand, expireHabitSession, habitsSnapshot, initialHabits, reportDate, timezone } from './habits.js'
+import { applyHabitCommand, expireHabitSession, habitsSnapshot, initialHabits, purgeArchivedGroups, reportDate, timezone } from './habits.js'
 import { habitsOverview, reportMonth } from './overview.js'
 import { getStoreGroup, handleMomentumStoreRoute } from './store.js'
 
@@ -58,11 +58,13 @@ export async function handleMomentumRoute(request, response, url, { getUserId, r
       const [[record]] = await connection.execute('SELECT documento FROM momentum_habitos WHERE id_usuario = ? FOR UPDATE', [userId])
       const state = record ? (typeof record.documento === 'string' ? JSON.parse(record.documento) : record.documento) : initialHabits()
       const expired = expireHabitSession(state, now)
+      const purged = purgeArchivedGroups(state)
+      if (purged) state.version++
       if (body) {
         const template = body.command === 'importGroup' ? await getStoreGroup(connection, body.templateId) : null
         applyHabitCommand(state, body, now, template)
       }
-      if (body || expired) await connection.execute(`INSERT INTO momentum_habitos (id_usuario, documento) VALUES (?, ?)
+      if (body || expired || purged) await connection.execute(`INSERT INTO momentum_habitos (id_usuario, documento) VALUES (?, ?)
         ON DUPLICATE KEY UPDATE documento = VALUES(documento)`, [userId, JSON.stringify(state)])
       return { ...habitsSnapshot(state, now, zone, date), storageKey: `momentum-habits:${userId}`,
         overview: habitsOverview(state, now, zone, month) }
