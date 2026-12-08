@@ -34,6 +34,10 @@ function sumBy(rows, key, values) {
 const newestFirst = (a, b) => b.date.localeCompare(a.date) || b.id - a.id
 const uniqueMovements = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()]
 
+function withoutLoanContact(rows) {
+  return rows.map(({ communicationEnabled, whatsAppPhone, whatsAppMessage, ...loan }) => loan)
+}
+
 export async function getFamilyTransferAccounts(userId) {
   const { family } = await getFamily(userId)
   if (!family) throw Object.assign(new Error('Debes pertenecer a una familia para registrar este movimiento.'), { statusCode: 403 })
@@ -63,7 +67,7 @@ export async function getFamilyView(userId, resource, url, { includeDescriptions
       return {
         ...dashboard,
         ...Object.fromEntries(['accounts', 'plans', 'subscriptions', 'movements', 'loans']
-          .map((key) => [key, tagRows(dashboard[key], member)])),
+          .map((key) => [key, tagRows(key === 'loans' ? withoutLoanContact(dashboard[key]) : dashboard[key], member)])),
       }
     }))
     const accounts = data.flatMap((item) => item.accounts)
@@ -120,7 +124,7 @@ export async function getFamilyView(userId, resource, url, { includeDescriptions
     return { subscriptions: rows.flat() }
   }
   if (resource === 'loans') {
-    const rows = await Promise.all(members.map(async (member) => tagRows(await getLoans(member.id), member)))
+    const rows = await Promise.all(members.map(async (member) => tagRows(withoutLoanContact(await getLoans(member.id)), member)))
     return { loans: rows.flat() }
   }
   if (resource === 'movements') {

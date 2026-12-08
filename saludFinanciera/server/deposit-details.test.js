@@ -67,15 +67,17 @@ test('loan deposits belong to the creditor, remain separate from the source acco
     },
   }))
   await createLoan(7, { ...loan, depositDetails: deposit })
-  assert.equal(writes.at(-1).params.at(-1), deposit)
+  assert.equal(writes.at(-1).params[9], deposit)
   assert.equal(writes.at(-1).params[6], null, 'No financial account is inferred from creditor deposit information')
   await updateLoan(7, 8, { ...loan, depositDetails: deposit })
-  assert.deepEqual(writes.at(-1).params.slice(-3), [deposit, 8, 7])
+  assert.equal(writes.at(-1).params[4], deposit)
+  assert.deepEqual(writes.at(-1).params.slice(-2), [8, 7])
   type = 'me_deben'
   await createLoan(7, { ...loan, type, depositDetails: deposit })
-  assert.equal(writes.at(-1).params.at(-1), null)
+  assert.equal(writes.at(-1).params[9], null)
   await updateLoan(7, 8, { ...loan, type: 'debo', depositDetails: deposit })
-  assert.deepEqual(writes.at(-1).params.slice(-3), [null, 8, 7], 'Persisted type, not supplied type, controls omission')
+  assert.equal(writes.at(-1).params[4], null, 'Persisted type, not supplied type, controls omission')
+  assert.deepEqual(writes.at(-1).params.slice(-2), [8, 7])
 })
 
 test('calendar reads include deposit columns and propagate only eligible source data into markers', async (t) => {

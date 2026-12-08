@@ -11,7 +11,8 @@ function mockFamilyData(t, linked = true) {
     if (sql.includes('SELECT f.id')) return [linked ? [{ id: 4, name: 'Luna', creatorId: 7 }] : []]
     if (sql.includes('SELECT u.id')) return [[{ id: 7, name: 'Ana' }, { id: 8, name: 'Luis' }]]
     if (sql.includes('FROM suscripciones AS s') || sql.includes('FROM plan_futuro AS p')) return [[]]
-    if (sql.includes('FROM prestamo p')) return [[{ id: params[0] * 10, name: 'Deudor', type: 'me_deben', principal: '100', paid: '20', remaining: '80' }]]
+    if (sql.includes('FROM prestamo p')) return [[{ id: params[0] * 10, name: 'Deudor', type: 'me_deben', principal: '100', paid: '20', remaining: '80',
+      communicationEnabled: 1, whatsAppPhone: '525512345678', whatsAppMessage: 'Mensaje privado' }]]
     if (sql.includes("AS month,")) return [[{ month: '2026-11', income: '0.10', expenses: '0.20', investment: '0.30' }]]
     if (sql.includes('COUNT(*) AS count') && sql.includes('GROUP BY DATE')) {
       return [[{ day: '2026-11-18', count: '1', income: '0.10', expenses: '0.20' }]]
@@ -45,12 +46,24 @@ test('family dashboard combines only current members and tags financial owners',
   assert.equal(data.summary.availableTotal, 20)
   assert.deepEqual(data.activityByMonth, [{ month: '2026-11', income: 0.2, expenses: 0.4, investment: 0.6 }])
   assert.deepEqual(data.loans.map((loan) => loan.name), ['Deudor · Ana', 'Deudor · Luis'])
+  for (const loan of data.loans) {
+    for (const key of ['communicationEnabled', 'whatsAppPhone', 'whatsAppMessage']) assert.equal(Object.hasOwn(loan, key), false)
+  }
   assert.deepEqual(data.movements.map((item) => item.id), [8, 7])
   assert.deepEqual(data.categories, [{ id: 1, name: 'General', type: 'gasto', isPersonal: 0 }])
   assert.deepEqual(data.salaryBudgets, [{ id: 700, amount: '1000' }])
   for (const call of calls.filter(({ sql }) => /FROM cuenta|SELECT m.id/.test(sql))) {
     assert.ok([7, 8].includes(call.params[0]))
     assert.match(call.sql, /id_usuario = \?/)
+  }
+})
+
+test('family loan endpoint omits WhatsApp contact and message data', async (t) => {
+  mockFamilyData(t)
+  const { loans } = await getFamilyView(7, 'loans', new URL('http://localhost/api/loans?view=family'))
+  assert.equal(loans.length, 2)
+  for (const loan of loans) {
+    for (const key of ['communicationEnabled', 'whatsAppPhone', 'whatsAppMessage']) assert.equal(Object.hasOwn(loan, key), false)
   }
 })
 

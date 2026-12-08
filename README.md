@@ -242,6 +242,19 @@ La barra financiera muestra **Panorama, Movimiento, Tarjetas, Planes futuros, Su
 
 ### Deudores: préstamos y abonos
 
+**Comunicación opcional por WhatsApp:** selecciona «Sí» en el formulario para guardar el celular internacional (código de país y 8–15 dígitos) y un mensaje editable. Hay plantillas de cobro para **Me deben** y de coordinación de pago para **Yo debo**. Las variables `{persona}`, `{saldo}` y `{fecha}` se reemplazan con los datos actuales al abrir el chat. El icono abre `wa.me` en otra pestaña; el usuario revisa y pulsa **Enviar** en WhatsApp. No registra abonos ni confirma entregas. En la fecha compromiso o después se muestra un aviso en la tarjeta mientras tenga saldo pendiente, al consultar Deudores; no es una notificación del servidor ni requiere mantener WhatsApp abierto. La vista familiar no muestra las acciones ni recibe el teléfono o el mensaje guardado. Desactivar comunicación elimina los datos de contacto del registro al guardar. Usa esta función con autorización del contacto.
+
+El modo **Automático** aparece deshabilitado: no se programa ni se envía ningún mensaje automáticamente. Habilitarlo requiere una integración futura con WhatsApp Business Platform de Meta, sus credenciales de servidor, consentimiento y las plantillas aprobadas que correspondan.
+
+Antes de desplegar esta función ejecuta una sola vez `server/migrations/030-loan-whatsapp.sql` en Workbench, con tu base seleccionada. SQL completo:
+
+```sql
+ALTER TABLE prestamo
+  ADD COLUMN comunicacion_whatsapp TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ADD COLUMN telefono_whatsapp VARCHAR(15) CHARACTER SET ascii NULL,
+  ADD COLUMN mensaje_whatsapp VARCHAR(1000) NULL;
+```
+
 Antes de ejecutar esta versión, respalda la base y aplica una sola vez `server/migrations/005-loans.sql` en la base configurada en el servidor. Crea `prestamo`, relacionado con usuario y cuenta, y añade `movimiento.id_prestamo` y `movimiento.clase_prestamo` (`desembolso` / `abono`). Reinicia el backend. La relación es de un préstamo a muchos movimientos: cada desembolso o abono conserva su propio `movimiento.id`, visible en el historial, sin duplicar transacciones.
 
 Deudores permite registrar persona, **Me deben / Yo debo**, monto, fecha de inicio, fecha compromiso, tarjeta/efectivo y notas. En un préstamo **Nuevo**, Me deben descuenta el monto de la cuenta y lo registra como dinero por cobrar; Yo debo agrega el monto a la cuenta elegida y registra la obligación. Ambas operaciones crean automáticamente el desembolso y el préstamo en una misma transacción; si falla el saldo o la cuenta no pertenece al usuario, se revierte todo. En un préstamo **Anterior** no hay movimiento inicial ni cambios de saldo: se captura lo pendiente al comenzar el seguimiento, sin recrear abonos históricos.

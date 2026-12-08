@@ -27,9 +27,11 @@ function ledger(t) {
       if (sql.includes('usuario_imagen_registro')) return [{ affectedRows: 0 }]
       if (sql.includes('FROM movimiento_evidencia')) return [[]]
       if (sql.startsWith('INSERT INTO prestamo')) {
-        const [userId, name, type, principal, startDate, commitmentDate, accountId, legacy, notes, depositDetails] = params
+        const [userId, name, type, principal, startDate, commitmentDate, accountId, legacy, notes, depositDetails,
+          communicationEnabled, whatsAppPhone, whatsAppMessage] = params
         const id = state.nextLoan++
-        state.loans.push({ id, userId, name, type, principal, startDate, commitmentDate, accountId, legacy, notes, depositDetails })
+        state.loans.push({ id, userId, name, type, principal, startDate, commitmentDate, accountId, legacy, notes, depositDetails,
+          communicationEnabled, whatsAppPhone, whatsAppMessage })
         return [{ insertId: id }]
       }
       if (sql.includes('FROM prestamo WHERE id_usuario')) {
@@ -40,8 +42,9 @@ function ledger(t) {
         return [state.loans.filter((loan) => loan.id === params[0] && loan.userId === params[1])]
       }
       if (sql.startsWith('UPDATE prestamo')) {
-        const [name, commitmentDate, accountId, notes, depositDetails, id, userId] = params
-        Object.assign(state.loans.find((loan) => loan.id === id && loan.userId === userId), { name, commitmentDate, accountId, notes, depositDetails })
+        const [name, commitmentDate, accountId, notes, depositDetails, communicationEnabled, whatsAppPhone, whatsAppMessage, id, userId] = params
+        Object.assign(state.loans.find((loan) => loan.id === id && loan.userId === userId),
+          { name, commitmentDate, accountId, notes, depositDetails, communicationEnabled, whatsAppPhone, whatsAppMessage })
         return [{ affectedRows: 1 }]
       }
       if (sql.startsWith('DELETE FROM prestamo')) {
@@ -214,6 +217,9 @@ test('loan reads sum only repayments and all history queries retain owner filter
   await getLoans(7)
   assert.match(calls[0].sql, /clase_prestamo = 'abono'/)
   assert.match(calls[0].sql, /p.monto - COALESCE\(a.paid, 0\) AS remaining/)
+  assert.match(calls[0].sql, /p.comunicacion_whatsapp AS communicationEnabled/)
+  assert.match(calls[0].sql, /p.telefono_whatsapp AS whatsAppPhone/)
+  assert.match(calls[0].sql, /p.mensaje_whatsapp AS whatsAppMessage/)
   assert.deepEqual(calls[0].params, [7, 7])
   await getRelatedMovements(7, 'loan', 5)
   assert.match(calls[1].sql, /SELECT m.id/)
@@ -228,6 +234,37 @@ test('loan creation rejects missing/invalid dates, zero amounts, unknown types a
     { startDate: '2026-02-30' }, { commitmentDate: '2026-11-18' }, { commitmentDate: '' },
     { recordDisbursement: undefined },
   ]) await assert.rejects(createLoan(7, { ...input, ...change }), { statusCode: 400 })
+})
+
+test('optional WhatsApp communication is normalized, saved on edits and cleared when disabled without moving money', async (t) => {
+  const { state, calls } = ledger(t)
+  const contact = { communicationEnabled: true, communicationMode: 'manual', whatsAppPhone: '+52 (55) 1234-5678',
+    whatsAppMessage: ' Hola {persona}, tu saldo es {saldo}, para {fecha}. ' }
+  const { id } = await createLoan(7, { ...input, recordDisbursement: false, ...contact })
+  assert.equal(state.loans[0].whatsAppPhone, '525512345678')
+  assert.equal(state.loans[0].whatsAppMessage, contact.whatsAppMessage.trim())
+  assert.equal(state.loans[0].communicationEnabled, 1)
+  await updateLoan(7, id, { ...input, ...contact, whatsAppMessage: 'Mensaje nuevo' })
+  assert.equal(state.loans[0].whatsAppMessage, 'Mensaje nuevo')
+  await updateLoan(7, id, { ...input, communicationEnabled: false })
+  assert.equal(state.loans[0].communicationEnabled, 0)
+  assert.equal(state.loans[0].whatsAppPhone, null)
+  assert.equal(state.loans[0].whatsAppMessage, null)
+  assert.equal(state.movements.length, 0)
+  assert.equal(state.accounts[0].available, 1000)
+  for (const { sql, params } of calls) assert.equal((sql.match(/\?/g) || []).length, params.length)
+})
+
+test('invalid WhatsApp contacts and unavailable automatic mode are rejected before saving', async () => {
+  const contact = { communicationEnabled: true, whatsAppPhone: '525512345678', whatsAppMessage: 'Hola' }
+  for (const change of [
+    { whatsAppPhone: '' }, { whatsAppPhone: '0012345678' }, { whatsAppPhone: '1234567890123456' },
+    { whatsAppPhone: '55abc12345678' }, { whatsAppMessage: '' }, { whatsAppMessage: 'x'.repeat(1001) },
+    { whatsAppMessage: 'Hola\u0000' }, { communicationEnabled: 'true' }, { communicationMode: 'automatic' },
+  ]) {
+    await assert.rejects(createLoan(7, { ...input, ...contact, ...change }), { statusCode: 400 })
+    await assert.rejects(updateLoan(7, 1, { ...input, ...contact, ...change }), { statusCode: 400 })
+  }
 })
 
 test('loan routes require authentication and family view never permits loan mutations', async () => {

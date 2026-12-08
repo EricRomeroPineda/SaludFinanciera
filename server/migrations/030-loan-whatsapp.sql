@@ -1,0 +1,4 @@
+ALTER TABLE prestamo
+  ADD COLUMN comunicacion_whatsapp TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ADD COLUMN telefono_whatsapp VARCHAR(15) CHARACTER SET ascii NULL,
+  ADD COLUMN mensaje_whatsapp VARCHAR(1000) NULL;
