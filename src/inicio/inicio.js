@@ -831,7 +831,7 @@ class Inicio extends LitElement {
         ${this.notice ? html`<p class="success-message" role="status">${this.notice}</p>` : ''}
         <div class=${`menu-layout${this.user.role === 'admin' ? ' with-admin' : ''}`}>
         <nav class="section-menu" aria-label="Menú principal">
-          <h2 class="menu-group-heading">Apartados activos</h2>
+          <h2 class="menu-group-heading">Activos y en mantenimiento</h2>
           <article class="section-menu-card">
             <span class="section-menu-icon">${sectionIcon('finance')}</span>
             <span class="section-status active">Activo</span>
@@ -845,11 +845,12 @@ class Inicio extends LitElement {
             </div>
           </article>
           ${upcomingSections.map((section, index) => html`
-            ${!section.available && (index === 0 || upcomingSections[index - 1].available)
-              ? html`<h2 class="menu-group-heading menu-group-pending">Próximamente y mantenimiento</h2>` : ''}
-            <article class="section-menu-card upcoming-section">
+            ${!section.available && !section.maintenance &&
+              (index === 0 || upcomingSections[index - 1].available || upcomingSections[index - 1].maintenance)
+              ? html`<h2 class="menu-group-heading menu-group-pending">Próximamente</h2>` : ''}
+            <article class=${`section-menu-card${!section.available && !section.maintenance ? ' upcoming-section' : ''}`}>
             <span class="section-menu-icon">${sectionIcon(section.icon)}</span>
-            <span class=${`section-status ${section.available ? 'active' : 'pending'}`}>${section.maintenance ? 'En mantenimiento' : section.available ? 'Activo' : 'En proceso'}</span>
+            <span class=${`section-status ${section.maintenance ? 'maintenance' : section.available ? 'active' : 'pending'}`}>${section.maintenance ? 'En mantenimiento' : section.available ? 'Activo' : 'En proceso'}</span>
             <strong>${section.name}</strong>
             <span>${section.description}</span>
             <button class="section-menu-link section-menu-enter" type="button" ?disabled=${section.maintenance}

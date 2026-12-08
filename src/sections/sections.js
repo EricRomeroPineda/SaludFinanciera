@@ -6,4 +6,5 @@ import business from '../../gestionarNegocio/frontend/section.js'
 import procrastination from '../../venceLaProcrastinacion/frontend/section.js'
 
 export const upcomingSections = [timeCapsule, storage, music, botany, business, procrastination]
-  .sort((left, right) => Number(right.available) - Number(left.available))
+  .sort((left, right) => (right.available ? 2 : right.maintenance ? 1 : 0) -
+    (left.available ? 2 : left.maintenance ? 1 : 0))
