@@ -22,13 +22,14 @@ export class MomentumStore extends LitElement {
     .eyebrow { color: var(--green); font-weight: 750; letter-spacing: .06em; font-size: 12px; text-transform: uppercase; }
     .layout { display: grid; gap: 24px; align-items: start; }
     .layout.admin { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 250px)); gap: 12px; align-items: start; }
     .card, form { min-width: 0; border: 1px solid var(--line); background: var(--surface); padding: 24px; border-radius: 24px; }
-    .card { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .card { display: flex; flex-direction: column; align-items: center; text-align: center; min-height: 340px; padding: 16px; border-radius: 14px; }
     .avatar { display: grid; place-items: center; width: 112px; height: 112px; flex-shrink: 0; border-radius: 50%;
       object-fit: cover; background: var(--soft); border: 5px solid var(--surface); outline: 1px solid var(--line);
       color: var(--green); font-size: 36px; font-weight: 750; margin: 0 auto 16px; }
     .card h3 { margin: 0 0 8px; } .card p { margin: 8px 0; }
+    .card .avatar { width: 80px; height: 80px; margin-bottom: 12px; }
     .badge { display: inline-block; padding: 5px 10px; background: var(--soft); color: var(--green); border-radius: 30px; font-size: 12px; font-weight: 700; }
     details { text-align: left; width: 100%; margin: 16px 0; }
     summary { cursor: pointer; min-height: 32px; } li { padding: 5px 0; overflow-wrap: anywhere; }

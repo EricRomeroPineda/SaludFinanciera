@@ -5,6 +5,13 @@ import { microactions, remainingMs, clockLabel, newCommandId } from './momentum-
 
 globalThis.customElements = { define() {} }
 const { AjoMomentum } = await import('./momentum.js')
+test('free tasks and creation use compact vertical cards', () => {
+  const styles = AjoMomentum.styles.cssText
+  assert.match(styles, /\.task-grid \{[^}]*repeat\(auto-fill, minmax\(min\(100%, 180px\), 220px\)\)/)
+  assert.match(styles, /\.task-grid li \{[^}]*flex-direction: column;[^}]*min-height: 260px/)
+  assert.match(styles, /button\[slot="task-create"\] \{[^}]*min-height: 240px;[^}]*flex-direction: column/)
+})
+
 test('Panorama task shortcut uses the existing timer and refuses completed tasks or an active focus', async () => {
   let command, scrolled = false
   const host = {

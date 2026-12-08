@@ -75,14 +75,21 @@ export class AjoHabits extends LitElement {
     .calendar button[aria-current="date"] { outline: 3px solid var(--green); outline-offset: -3px; font-weight: 800; }
     .calendar button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
     .today-highlight { padding: 14px; border: 2px solid var(--green); border-radius: 12px; background: var(--soft); }
-    .routine-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
-    .routine-grid > article { margin: 0; }
-    .routine-shortcut { margin-bottom: 16px; }
-    .activity-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; padding: 0; list-style: none; }
-    .activity-cards > li { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+    .routine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 250px)); gap: 12px; align-items: start; margin-bottom: 16px; }
+    .routine-grid > article { display: flex; flex-direction: column; min-height: 300px; padding: 16px; margin: 0; }
+    .routine-grid .group-heading { flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+    .routine-grid .group-heading :is(h3, h4) { margin: 0; }
+    .routine-grid .group-heading .actions { margin: 0; justify-content: center; gap: 6px; }
+    .routine-card > .shortcut-button, .routine-shortcut > .shortcut-button { margin-top: auto; width: 100%; }
+    .routine-grid .goal { margin: 12px 0; font-size: 13px; }
+    .routine-grid .goal p { line-height: 1.4; }
+    .routine-shortcut > h4 { text-align: center; }
+    .activity-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px)); gap: 10px; padding: 0; list-style: none; }
+    .activity-cards > li { display: flex; flex-direction: column; min-height: 240px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); font-size: 13px; }
+    .activity-cards > li > .actions { margin-top: auto; padding-top: 12px; }
     .activity-order.activity-cards { display: flex; flex-direction: column; }
     .shortcut-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-    .create-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin: 18px 0; }
+    .create-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px)); gap: 12px; margin: 18px 0; }
     .create-options > button { display: flex; gap: 12px; align-items: center; padding: 22px; text-align: left; }
     :host-context([data-photo-background]) :is(section, article) {
       background: color-mix(in srgb, var(--surface) var(--photo-panel-opacity, 92%), transparent);
@@ -123,6 +130,8 @@ export class AjoHabits extends LitElement {
     .shortcut-button .action-label, .create-options .action-label {
       position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal;
     }
+    .create-options > button { flex-direction: column; min-height: 240px; text-align: center; justify-content: center; }
+    .create-options > button .action-icon { width: 36px; height: 36px; }
     ${editorDialogStyles}
   `
 

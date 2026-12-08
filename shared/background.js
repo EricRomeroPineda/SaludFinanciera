@@ -16,6 +16,10 @@ export function backgroundOpacity(value = 92) {
   return Number.isInteger(value) && value >= 60 && value <= 100
 }
 
+export function backgroundImageOpacity(value = 20) {
+  return Number.isInteger(value) && value >= 0 && value <= 100
+}
+
 export function isBackgroundPhoto(photo) {
   return typeof photo === 'string' && /^\/api\/background-photo\/[1-9]\d*\/[a-z0-9@._+%!-]+\/[a-f0-9-]{36}\.webp$/i.test(photo)
 }

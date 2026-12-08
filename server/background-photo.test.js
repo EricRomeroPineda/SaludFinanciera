@@ -34,7 +34,7 @@ async function setup(t) {
       return [state.backgrounds[params[1]] ? [state.backgrounds[params[1]]] : []]
     }
     if (state.fail && sql.startsWith('INSERT INTO usuario_fondo')) throw new Error('Write failed')
-    if (sql.startsWith('INSERT INTO usuario_fondo')) state.backgrounds[params[3]] = { photo: params[1], mode: params[2], opacity: params[4] }
+    if (sql.startsWith('INSERT INTO usuario_fondo')) state.backgrounds[params[3]] = { photo: params[1], mode: params[2], opacity: params[4], imageOpacity: params[5] }
     else if (sql.startsWith('DELETE FROM usuario_fondo')) delete state.backgrounds[params[1]]
     else if (sql.startsWith('INSERT INTO archivo_borrado_pendiente')) state.pending.push(params[0])
     else if (sql.startsWith('DELETE FROM archivo_borrado_pendiente')) state.pending = state.pending.filter((photo) => photo !== params[0])
@@ -52,7 +52,7 @@ async function setup(t) {
 
 test('verified users save backgrounds in perfil, preserve proportions and persist all presentation modes', async (t) => {
   const state = await setup(t)
-  assert.deepEqual(await getBackground(7), { photo: null, mode: 'stretched', opacity: 92 })
+  assert.deepEqual(await getBackground(7), { photo: null, mode: 'stretched', opacity: 92, imageOpacity: 20 })
   const saved = await saveBackground(7, 'mosaic', image)
   assert.match(saved.photo, /^\/api\/background-photo\/7\/ana@example.com\//)
   const metadata = await sharp(await readFile(diskPath(state.root, saved.photo))).metadata()
@@ -61,7 +61,7 @@ test('verified users save backgrounds in perfil, preserve proportions and persis
   assert.equal(metadata.height, 1280)
   for (const mode of ['centered', 'stretched', 'mosaic']) {
     assert.equal((await saveBackground(7, mode)).photo, saved.photo)
-    assert.deepEqual(await getBackground(7), { photo: saved.photo, mode, opacity: 92 })
+    assert.deepEqual(await getBackground(7), { photo: saved.photo, mode, opacity: 92, imageOpacity: 20 })
   }
   assert.equal(state.pending.length, 0)
 })
@@ -71,9 +71,9 @@ test('each section persists an independent image and mode without replacing or d
   const menu = await saveBackground(7, 'mosaic', image)
   const finance = await saveBackground(7, 'centered', image, false, 'finance')
   assert.notEqual(menu.photo, finance.photo)
-  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic', opacity: 92 })
-  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered', opacity: 92 })
-  assert.deepEqual(await getBackground(7, 'storage'), { photo: null, mode: 'stretched', opacity: 92 })
+  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic', opacity: 92, imageOpacity: 20 })
+  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered', opacity: 92, imageOpacity: 20 })
+  assert.deepEqual(await getBackground(7, 'storage'), { photo: null, mode: 'stretched', opacity: 92, imageOpacity: 20 })
   await saveBackground(7, 'stretched', null, false, 'finance')
   assert.equal((await getBackground(7)).mode, 'mosaic')
   await saveBackground(7, null, null, true, 'finance')
@@ -89,8 +89,20 @@ test('opacity changes reuse the photo and stay independent per section', async (
   const menu = await saveBackground(7, 'mosaic', image, false, 'menu', 60)
   const finance = await saveBackground(7, 'centered', image, false, 'finance', 100)
   await saveBackground(7, 'mosaic', null, false, 'menu', 85)
-  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic', opacity: 85 })
-  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered', opacity: 100 })
+  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic', opacity: 85, imageOpacity: 20 })
+  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered', opacity: 100, imageOpacity: 20 })
+})
+
+test('image opacity supports both endpoints independently from panels and other sections', async (t) => {
+  await setup(t)
+  const menu = await saveBackground(7, 'mosaic', image, false, 'menu', 92, 0)
+  const finance = await saveBackground(7, 'centered', image, false, 'finance', 80, 100)
+  await saveBackground(7, 'mosaic', null, false, 'menu', 92, 55)
+  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic', opacity: 92, imageOpacity: 55 })
+  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered', opacity: 80, imageOpacity: 100 })
+  for (const value of [-1, 101, 50.5, '50', null]) {
+    await assert.rejects(saveBackground(7, 'mosaic', null, false, 'menu', 92, value), { statusCode: 400 })
+  }
 })
 
 test('replacement and removal delete the previous image; failed writes preserve the saved background', async (t) => {
@@ -98,13 +110,13 @@ test('replacement and removal delete the previous image; failed writes preserve 
   const first = await saveBackground(7, 'stretched', image)
   state.fail = true
   await assert.rejects(saveBackground(7, 'mosaic', image), /Write failed/)
-  assert.deepEqual(await getBackground(7), { photo: first.photo, mode: first.mode, opacity: 92 })
+  assert.deepEqual(await getBackground(7), { photo: first.photo, mode: first.mode, opacity: 92, imageOpacity: 20 })
   assert.equal((await readdir(join(state.root, 'ana@example.com', 'perfil'))).length, 1)
   state.fail = false
   const second = await saveBackground(7, 'centered', image)
   await assert.rejects(readFile(diskPath(state.root, first.photo)), { code: 'ENOENT' })
   assert.notEqual(first.photo, second.photo)
-  assert.deepEqual(await saveBackground(7, null, null, true), { photo: null, mode: 'stretched', opacity: 92, warning: '' })
+  assert.deepEqual(await saveBackground(7, null, null, true), { photo: null, mode: 'stretched', opacity: 92, imageOpacity: 20, warning: '' })
   await assert.rejects(readFile(diskPath(state.root, second.photo)), { code: 'ENOENT' })
   assert.equal(state.pending.length, 0)
 })

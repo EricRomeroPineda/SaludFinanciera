@@ -9,7 +9,7 @@ import appearanceStyles from './appearance.css?inline'
 import styles from './styles.css?inline'
 import responsiveStyles from './responsive.css?inline'
 import { themes } from '../../shared/profile.js'
-import { backgroundModes, backgroundSections, backgroundOpacity, isBackgroundPhoto } from '../../shared/background.js'
+import { backgroundModes, backgroundSections, backgroundOpacity, backgroundImageOpacity, isBackgroundPhoto } from '../../shared/background.js'
 import packageInfo from '../../package.json' with { type: 'json' }
 import defaultAvatar from '../assets/default-avatar.svg'
 import './familia.js'
@@ -56,6 +56,7 @@ class Inicio extends LitElement {
     backgroundFile: { state: true }, backgroundBusy: { state: true }, backgroundLoading: { state: true },
     backgroundError: { state: true }, backgroundNotice: { state: true },
     backgroundOpacity: { state: true },
+    backgroundImageOpacity: { state: true },
   }
 
   constructor() {
@@ -80,6 +81,7 @@ class Inicio extends LitElement {
     this.background = { photo: null, mode: 'stretched' }
     this.backgroundMode = 'stretched'
     this.backgroundOpacity = 92
+    this.backgroundImageOpacity = 20
     this.backgroundPreview = ''
     this.backgroundFile = null
     this.backgroundBusy = false
@@ -142,10 +144,12 @@ class Inicio extends LitElement {
         this.style.setProperty('--user-background-repeat', mode.repeat)
         this.style.setProperty('--user-background-position', mode.position)
         this.style.setProperty('--photo-panel-opacity', `${this.background.opacity ?? 92}%`)
+        this.style.setProperty('--photo-image-veil', `${100 - (this.background.imageOpacity ?? 20)}%`)
       } else {
         this.removeAttribute('data-photo-background')
         for (const property of ['image', 'size', 'repeat', 'position']) this.style.removeProperty(`--user-background-${property}`)
         this.style.removeProperty('--photo-panel-opacity')
+        this.style.removeProperty('--photo-image-veil')
       }
     }
     if (changed.has('activeSection') || changed.has('activeTab') ||
@@ -167,10 +171,14 @@ class Inicio extends LitElement {
       if (!this.showThemePicker) {
         this.clearBackgroundDraft()
         this.backgroundOpacity = this.background?.opacity ?? 92
+        this.backgroundImageOpacity = this.background?.imageOpacity ?? 20
       }
     }
     if (changed.has('backgroundOpacity') && this.background?.photo && backgroundOpacity(this.backgroundOpacity)) {
       this.style.setProperty('--photo-panel-opacity', `${this.backgroundOpacity}%`)
+    }
+    if (changed.has('backgroundImageOpacity') && this.background?.photo && backgroundImageOpacity(this.backgroundImageOpacity)) {
+      this.style.setProperty('--photo-image-veil', `${100 - this.backgroundImageOpacity}%`)
     }
     if (changed.has('user') || changed.has('appearance')) {
       this.setAttribute('data-appearance', this.effectiveAppearance)
@@ -547,6 +555,7 @@ class Inicio extends LitElement {
         this.backgroundNotice = ''
         this.backgroundMode = this.background?.mode || 'stretched'
         this.backgroundOpacity = this.background?.opacity ?? 92
+        this.backgroundImageOpacity = this.background?.imageOpacity ?? 20
         this.backgroundPreview = this.background?.photo || ''
         this.showThemePicker = true
       }}>
@@ -592,7 +601,8 @@ class Inicio extends LitElement {
       const section = this.backgroundSection || 'menu'
       const background = await apiRequest(`/api/auth/background?section=${encodeURIComponent(section)}`)
       if (version !== this.backgroundVersion) return
-      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode) || !backgroundOpacity(background.opacity ?? 92)) {
+      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode) ||
+        !backgroundOpacity(background.opacity ?? 92) || !backgroundImageOpacity(background.imageOpacity ?? 20)) {
         throw new Error('La configuración de fondo recibida no es válida.')
       }
       this.background = background
@@ -600,6 +610,7 @@ class Inicio extends LitElement {
         this.backgroundPreview = background.photo || ''
         this.backgroundMode = background.mode
         this.backgroundOpacity = background.opacity ?? 92
+        this.backgroundImageOpacity = background.imageOpacity ?? 20
       }
     } catch (error) {
       if (version === this.backgroundVersion) this.backgroundError = error.message
@@ -636,19 +647,22 @@ class Inicio extends LitElement {
     this.backgroundNotice = ''
     try {
       const file = this.backgroundFile
-      const background = await apiRequest(`/api/auth/background?section=${encodeURIComponent(section)}${!remove && file ? `&mode=${this.backgroundMode}&opacity=${this.backgroundOpacity ?? 92}` : ''}`, {
+      const background = await apiRequest(`/api/auth/background?section=${encodeURIComponent(section)}${!remove && file ? `&mode=${this.backgroundMode}&opacity=${this.backgroundOpacity ?? 92}&imageOpacity=${this.backgroundImageOpacity ?? 20}` : ''}`, {
         method: remove ? 'DELETE' : file ? 'POST' : 'PUT',
         ...(!remove ? file ? { headers: { 'Content-Type': file.type }, body: file }
-          : { body: JSON.stringify({ mode: this.backgroundMode, opacity: this.backgroundOpacity ?? 92 }) } : {}),
+          : { body: JSON.stringify({ mode: this.backgroundMode, opacity: this.backgroundOpacity ?? 92, imageOpacity: this.backgroundImageOpacity ?? 20 }) } : {}),
       })
       if (version !== this.backgroundVersion) return
-      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode) || !backgroundOpacity(background.opacity ?? 92)) {
+      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode) ||
+        !backgroundOpacity(background.opacity ?? 92) || !backgroundImageOpacity(background.imageOpacity ?? 20)) {
         throw new Error('La configuración de fondo recibida no es válida.')
       }
       this.clearBackgroundDraft()
-      this.background = { photo: background.photo, mode: background.mode, opacity: background.opacity ?? 92 }
+      this.background = { photo: background.photo, mode: background.mode, opacity: background.opacity ?? 92,
+        imageOpacity: background.imageOpacity ?? 20 }
       this.backgroundMode = background.mode
       this.backgroundOpacity = background.opacity ?? 92
+      this.backgroundImageOpacity = background.imageOpacity ?? 20
       this.backgroundPreview = background.photo || ''
       this.backgroundNotice = background.warning || (remove ? 'Se restauró el fondo de color.' : 'Fondo guardado.')
     } catch (error) {
@@ -662,7 +676,8 @@ class Inicio extends LitElement {
     const editable = Boolean(Number(this.user?.emailVerified))
     const mode = backgroundModes[this.backgroundMode] || backgroundModes.stretched
     const changed = Boolean(this.backgroundFile || this.backgroundMode !== this.background?.mode ||
-      (this.backgroundOpacity ?? 92) !== (this.background?.opacity ?? 92))
+      (this.backgroundOpacity ?? 92) !== (this.background?.opacity ?? 92) ||
+      (this.backgroundImageOpacity ?? 20) !== (this.background?.imageOpacity ?? 20))
     const disabled = this.backgroundBusy || this.backgroundLoading || this.savingTheme || !editable
     return html`<section class="background-settings" aria-labelledby="background-title">
       <h3 id="background-title">Foto de fondo · ${backgroundSections[this.backgroundSection || 'menu']}</h3>
@@ -677,6 +692,12 @@ class Inicio extends LitElement {
         @change=${(event) => { this.backgroundMode = event.currentTarget.value; this.backgroundNotice = '' }}>
         ${Object.entries(backgroundModes).map(([id, option]) => html`<option value=${id}>${option.label}</option>`)}
       </select></label>
+      <label>Opacidad de la imagen de fondo · ${this.backgroundImageOpacity ?? 20}%
+        <input type="range" min="0" max="100" step="1" aria-label="Opacidad de la imagen de fondo"
+          .value=${String(this.backgroundImageOpacity ?? 20)} ?disabled=${disabled || !this.backgroundPreview}
+          @input=${(event) => { this.backgroundImageOpacity = Number(event.currentTarget.value); this.backgroundNotice = '' }} />
+      </label>
+      <p>0% oculta la foto; 100% muestra sus colores completos. Este ajuste no cambia las tarjetas.</p>
       <label>Opacidad de las tarjetas · ${this.backgroundOpacity ?? 92}%
         <input type="range" min="60" max="100" step="1" aria-label="Opacidad de las tarjetas"
           .value=${String(this.backgroundOpacity ?? 92)} ?disabled=${disabled || !this.backgroundPreview}
@@ -687,7 +708,7 @@ class Inicio extends LitElement {
         : this.backgroundMode === 'centered' ? 'La imagen conserva su tamaño y queda centrada, sin repetirse.'
           : 'La imagen se adapta automáticamente a la pantalla vertical u horizontal, sin deformarse. Puede recortar los bordes para cubrir todo el fondo.'}</p>
       ${this.backgroundPreview ? html`<div class="background-preview" role="img" aria-label=${`Vista previa del fondo: ${mode.label}`}
-        style=${styleMap({ backgroundImage: `linear-gradient(color-mix(in srgb, var(--page) 80%, transparent), color-mix(in srgb, var(--page) 80%, transparent)), url("${this.backgroundPreview}")`, backgroundSize: mode.size,
+        style=${styleMap({ backgroundImage: `linear-gradient(color-mix(in srgb, var(--page) ${100 - (this.backgroundImageOpacity ?? 20)}%, transparent), color-mix(in srgb, var(--page) ${100 - (this.backgroundImageOpacity ?? 20)}%, transparent)), url("${this.backgroundPreview}")`, backgroundSize: mode.size,
           backgroundRepeat: mode.repeat, backgroundPosition: mode.position })}>
         <span class="background-preview-panel" style=${styleMap({
           background: `color-mix(in srgb, var(--surface) ${this.backgroundOpacity ?? 92}%, transparent)`,

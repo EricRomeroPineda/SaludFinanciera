@@ -104,7 +104,7 @@
 }
 
 :host([data-photo-background]) {
-  --photo-background-veil: color-mix(in srgb, var(--page) 80%, transparent);
+  --photo-background-veil: color-mix(in srgb, var(--page) var(--photo-image-veil, 80%), transparent);
   --photo-panel-opacity: 92%;
   --photo-panel-blur: blur(12px);
   --shadow: #00000024;

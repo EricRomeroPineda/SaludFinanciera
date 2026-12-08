@@ -1,0 +1,2 @@
+ALTER TABLE usuario_fondo
+  ADD COLUMN opacidad_imagen TINYINT UNSIGNED NOT NULL DEFAULT 20;

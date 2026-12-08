@@ -43,8 +43,10 @@ export class AjoMomentum extends LitElement {
     .error { padding: 12px; border: 1px solid var(--negative-line, var(--line)); background: var(--negative-bg, var(--soft)); color: var(--negative, var(--ink)); border-radius: 8px; }
     .notice { padding: 12px; background: var(--soft); border-radius: 8px; }
     .active-action { overflow-wrap: anywhere; }
-    .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
-    .task-grid li { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+    .task-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px)); gap: 12px; }
+    .task-grid li { display: flex; flex-direction: column; min-height: 260px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+    .task-grid .task-title { text-align: center; }
+    .task-grid .actions { margin-top: auto; justify-content: center; }
     button[slot="task-create"] { display: flex; gap: 12px; align-items: center; padding: 22px; text-align: left; }
     :host-context([data-photo-background]) :is(header, section) {
       background: color-mix(in srgb, var(--surface) var(--photo-panel-opacity, 92%), transparent);
@@ -54,7 +56,8 @@ export class AjoMomentum extends LitElement {
     @media (max-width: 760px) { header { align-items: flex-start; } img { width: 60px; height: 60px; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
     ${actionIconStyles}
-    button[slot="task-create"] { width: auto; height: auto; min-height: 44px; padding: 22px; }
+    button[slot="task-create"] { width: 100%; height: auto; min-height: 240px; padding: 16px; flex-direction: column; justify-content: center; text-align: center; }
+    button[slot="task-create"] .action-icon { width: 36px; height: 36px; }
     button[slot="task-create"] .action-label {
       position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal;
     }

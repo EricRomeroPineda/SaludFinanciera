@@ -72,7 +72,7 @@ test('opacity has a bounded slider, live preview and persists without uploading 
   assert.equal(properties.get('--photo-panel-opacity'), '75%')
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     assert.equal(options.method, 'PUT')
-    assert.deepEqual(JSON.parse(options.body), { mode: 'centered', opacity: 75 })
+    assert.deepEqual(JSON.parse(options.body), { mode: 'centered', opacity: 75, imageOpacity: 20 })
     return new Response(JSON.stringify({ photo, mode: 'centered', opacity: 75 }))
   })
   await inicio.saveBackground.call(values)
@@ -89,17 +89,47 @@ test('background uploads save the raw file, mode changes reuse it and delete res
   values.backgroundFile = new File(['image'], 'background.png', { type: 'image/png' })
   values.backgroundMode = 'centered'
   await inicio.saveBackground.call(values)
-  assert.equal(calls[0].url, '/api/auth/background?section=menu&mode=centered&opacity=92')
+  assert.equal(calls[0].url, '/api/auth/background?section=menu&mode=centered&opacity=92&imageOpacity=20')
   assert.equal(calls[0].options.method, 'POST')
   assert.ok(calls[0].options.body instanceof File)
   assert.equal(values.background.photo, photo)
   assert.equal(values.backgroundFile, null)
   await inicio.saveBackground.call(values)
   assert.equal(calls[1].options.method, 'PUT')
-  assert.deepEqual(JSON.parse(calls[1].options.body), { mode: 'centered', opacity: 92 })
+  assert.deepEqual(JSON.parse(calls[1].options.body), { mode: 'centered', opacity: 92, imageOpacity: 20 })
   await inicio.saveBackground.call(values, true)
   assert.equal(calls[2].options.method, 'DELETE')
   assert.equal(values.background.photo, null)
+})
+
+test('image opacity previews endpoints, saves independently and restores on closing without saving', async (t) => {
+  const values = state()
+  values.background = { photo, mode: 'stretched', opacity: 92, imageOpacity: 20 }
+  values.backgroundPreview = photo
+  const properties = new Map()
+  values.style = { setProperty: (key, value) => properties.set(key, value) }
+  for (const value of [0, 55, 100]) {
+    values.backgroundImageOpacity = value
+    const markup = text(inicio.renderBackgroundControls.call(values))
+    assert.match(markup, new RegExp(`Opacidad de la imagen de fondo · ${value}%`))
+    assert.match(markup, /type="range" min="0" max="100"/)
+    inicio.updated.call(values, new Map([['backgroundImageOpacity', 20]]))
+    assert.equal(properties.get('--photo-image-veil'), `${100 - value}%`)
+    assert.equal(properties.has('--photo-panel-opacity'), false)
+  }
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(options.method, 'PUT')
+    assert.deepEqual(JSON.parse(options.body), { mode: 'stretched', opacity: 92, imageOpacity: 100 })
+    return new Response(JSON.stringify({ photo, mode: 'stretched', opacity: 92, imageOpacity: 100 }))
+  })
+  await inicio.saveBackground.call(values)
+  assert.equal(values.background.imageOpacity, 100)
+  values.backgroundImageOpacity = 0
+  values.showThemePicker = false
+  values.renderRoot = { querySelector: () => null }
+  inicio.updated.call(values, new Map([['showThemePicker', true], ['backgroundImageOpacity', 100]]))
+  assert.equal(values.backgroundImageOpacity, 100)
+  assert.equal(properties.get('--photo-image-veil'), '0%')
 })
 
 test('uploads and presentation changes target the current section, including a separate profile background', async (t) => {
@@ -196,7 +226,7 @@ test('saved background modes are applied to the actual page and removing the pho
 test('photo backgrounds protect text with a veil and translucent panel backgrounds, not element opacity', async () => {
   const appearance = await readFile(new URL('../../src/inicio/appearance.css', import.meta.url), 'utf8')
   const styles = await readFile(new URL('../../src/inicio/styles.css', import.meta.url), 'utf8')
-  assert.match(appearance, /var\(--page\) 80%, transparent/)
+  assert.match(appearance, /var\(--page\) var\(--photo-image-veil, 80%\), transparent/)
   assert.match(appearance, /prefers-reduced-transparency: reduce/)
   assert.match(styles, /:host-context\(\[data-photo-background\]\)/)
   assert.match(styles, /var\(--surface\) var\(--photo-panel-opacity, 92%\), transparent/)

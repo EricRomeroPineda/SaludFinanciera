@@ -17,6 +17,8 @@ El apartado antes llamado Ajo Momentum ahora se muestra como **Rutinas**, conser
 
 El calendario distingue **verde: todas las actividades evaluadas completadas; amarillo: algunas; rojo: ninguna**. Los días futuros y los días sin actividades quedan sin color. El tiempo de enfoque por sí solo no cuenta como una actividad completada. Se respetan los snapshots de logros; sin snapshot, se compara con las actividades actuales sin inventar obligaciones históricas. Las tareas libres no tienen historial diario y no alteran esos colores. Hoy se destaca y **Ir a hoy** cambia al mes actual y desplaza al registro de esa fecha.
 
+Las tarjetas de Rutinas son **rectangulares verticales y compactas**, con anchos acotados de 220–250 px para grupos y tienda, y 180–220 px para tareas y actividades. Se colocan lado a lado sin ensanchar una tarjeta solitaria para llenar toda la pantalla; en pantallas estrechas se ajustan al espacio disponible. Los nombres y controles se apilan y el contenido desglosado puede crecer sin recortarse. El reordenamiento de actividades conserva su columna vertical.
+
 Antes de desplegar, respalda MySQL y aplica una sola vez `server/migrations/025-momentum-store.sql`, con las migraciones 023 y 024 ya instaladas. Recompila el frontend y reinicia el backend (`npm run serve`).
 
 En **Menú principal → Administración → Gestionar grupos**, solo Admin puede crear y editar grupos con descripción, meta de días, entre 1 y 50 actividades y foto opcional JPG/PNG/WebP de hasta 5 MB. La imagen se recorta al centro, se convierte a WebP de 512 × 512 y se muestra circular. El catálogo y las fotos se guardan en MySQL; inclúyelos en los respaldos.
@@ -251,6 +253,17 @@ ALTER TABLE usuario_fondo
 ```
 
 El valor inicial conserva la presentación anterior. No repitas el SQL si la columna ya existe.
+
+**Opacidad de la imagen:** una segunda barra independiente permite ajustar la foto de fondo entre **0%** (solo color del tema) y **100%** (colores completos de la foto), con vista previa. Guardar fondo conserva ambas opacidades por usuario y apartado sin volver a cargar el archivo; cerrar sin guardar restaura los ajustes guardados. El valor inicial de la imagen es 20%, equivalente al velo anterior del 80%. La preferencia del dispositivo de reducir transparencias sigue prevaleciendo.
+
+Con las migraciones 031, 032 y 033 ya aplicadas, ejecuta una sola vez **`server/migrations/034-background-image-opacity.sql`** en Workbench, con tu base seleccionada, antes de desplegar el backend:
+
+```sql
+ALTER TABLE usuario_fondo
+  ADD COLUMN opacidad_imagen TINYINT UNSIGNED NOT NULL DEFAULT 20;
+```
+
+No repitas el SQL si `opacidad_imagen` ya existe.
 
 Con la migración 031 ya aplicada, ejecuta una sola vez **`server/migrations/032-section-backgrounds.sql`** en Workbench, con tu base seleccionada. Conserva las imágenes existentes como `menu`:
 

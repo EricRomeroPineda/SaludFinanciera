@@ -21,6 +21,15 @@ test('calendar outcomes count required completions, not time or additional archi
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
+test('routine and activity cards keep compact portrait widths without clipping expanded content', () => {
+  const styles = AjoHabits.styles.cssText
+  assert.match(styles, /repeat\(auto-fill, minmax\(min\(100%, 220px\), 250px\)\)/)
+  assert.match(styles, /repeat\(auto-fill, minmax\(min\(100%, 180px\), 220px\)\)/)
+  assert.match(styles, /\.routine-grid > article \{[^}]*flex-direction: column;[^}]*min-height: 300px/)
+  assert.match(styles, /\.activity-cards > li \{[^}]*flex-direction: column;[^}]*min-height: 240px/)
+  assert.match(styles, /\.activity-order\.activity-cards \{ display: flex; flex-direction: column;/)
+})
+
 test('starting a routine selects today, expands its card and starts its first active pending activity', async () => {
   const saved = { today: '2026-12-01', session: null, groups: [
     { id: 1, activities: [
