@@ -5,6 +5,7 @@ import { protectedAdminId } from '../shared/user-roles.js'
 import { requireAdministrator } from './user-roles.js'
 import { removeEvidenceFiles } from './evidence-files.js'
 import { removeProfilePhoto } from './profile-photo.js'
+import { removeBackgroundPhoto } from './background-photo.js'
 import { queueRecordImageRemoval } from './record-images.js'
 import { removeRecordImage } from './record-image-files.js'
 import { cleanPendingStorageAccounts, queueStorageAccountRemoval } from '../almacenamiento/server/account-removal.js'
@@ -19,7 +20,8 @@ export async function cleanPendingAccountFiles() {
     )
     for (const file of files) {
       const removed = file.tipo === 'tarjeta' ? await removeRecordImage(file.referencia)
-        : file.tipo === 'perfil' ? await removeProfilePhoto(file.referencia)
+        : file.tipo === 'perfil' ? (file.referencia.startsWith('/api/background-photo/')
+          ? await removeBackgroundPhoto(file.referencia) : await removeProfilePhoto(file.referencia))
         : (await removeEvidenceFiles([file.referencia])).length === 0
       if (removed) await pool.execute('DELETE FROM archivo_borrado_pendiente WHERE id = ?', [file.id])
       lastId = file.id
@@ -59,6 +61,13 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
     }
     if (deleteAccount && target.foto_perfil?.startsWith(`/api/profile-photo/${targetId}/`)) {
       await connection.execute("INSERT INTO archivo_borrado_pendiente (tipo, referencia) VALUES ('perfil', ?)", [target.foto_perfil])
+    }
+    if (deleteAccount) {
+      const [backgrounds] = await connection.execute('SELECT foto FROM usuario_fondo WHERE id_usuario = ? FOR UPDATE', [targetId])
+      for (const background of backgrounds) {
+        await connection.execute("INSERT INTO archivo_borrado_pendiente (tipo, referencia) VALUES ('perfil', ?)", [background.foto])
+      }
+      await connection.execute('DELETE FROM usuario_fondo WHERE id_usuario = ?', [targetId])
     }
     await connection.execute(
       'DELETE e FROM movimiento_evidencia e INNER JOIN movimiento m ON m.id = e.id_movimiento WHERE m.id_usuario = ?', [targetId],

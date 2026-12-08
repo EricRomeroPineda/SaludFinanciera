@@ -35,6 +35,7 @@ function database(t, overrides = {}) {
     if (state.fail?.(sql)) throw new Error('transaction failed')
     if (sql.startsWith('SELECT id, password_hash')) return [state.users]
     if (sql.startsWith('SELECT e.archivo')) return [[{ archivo: '11111111-1111-4111-8111-111111111111.webp' }]]
+    if (sql.startsWith('SELECT foto FROM usuario_fondo')) return [state.backgrounds || []]
     if (sql.startsWith('UPDATE movimiento SET id_usuario')) {
       for (const movement of state.movements.filter((row) => row.id_usuario === params[0] && row.id_usuario_destino)) {
         Object.assign(movement, { id_usuario: movement.id_usuario_destino, id_cuenta_origen: null, id_usuario_destino: null, archivo_familiar: 'recibida' })
@@ -77,9 +78,20 @@ test('clearing data preserves login and profile, dissolves/unlinks family and re
   assert.ok(sql.includes('DELETE FROM familia WHERE id_creador = ?'))
   assert.ok(sql.includes('DELETE FROM familia_integrante WHERE id_usuario = ?'))
   assert.doesNotMatch(sql, /DELETE FROM usuario WHERE|UPDATE cuenta|catalogo_tarjeta/)
+  assert.doesNotMatch(sql, /DELETE FROM usuario_fondo/)
   assert.ok(state.statements.filter(([query]) => query.startsWith('DELETE FROM')).every(([, params]) => params[0] === 6))
   assert.equal(state.statements.filter(([query]) => query.includes("VALUES ('perfil'")).length, 0)
   assert.match(sql, /SELECT 'tarjeta', archivo FROM usuario_imagen_registro WHERE id_usuario = \?/)
+})
+
+test('permanent account deletion queues its background photo before removing the settings and user', async (t) => {
+  const photo = '/api/background-photo/6/usuario-6/22222222-2222-4222-8222-222222222222.webp'
+  const state = database(t, { backgrounds: [{ foto: photo }] })
+  await removeAccountInformation(6, 6, confirm, true)
+  const queue = state.statements.findIndex(([sql, params]) => sql.includes("VALUES ('perfil'") && params[0] === photo)
+  const settings = state.statements.findIndex(([sql]) => sql.startsWith('DELETE FROM usuario_fondo'))
+  const user = state.statements.findIndex(([sql]) => sql === 'DELETE FROM usuario WHERE id = ?')
+  assert.ok(queue >= 0 && settings > queue && user > settings)
 })
 
 test('shared movements keep only the surviving participant side with no balance change or personal counterparty name', async (t) => {

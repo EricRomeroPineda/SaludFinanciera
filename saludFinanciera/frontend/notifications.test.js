@@ -34,7 +34,8 @@ test('bell sits beside the palette and day/night exists inside the palette rathe
     renderAppearanceToggle: () => assert.fail('No standalone appearance toggle in authenticated header'),
   })
   assert.match(text(inicio.renderHeader.call(state)), /PALETTE\s+BELL/)
-  assert.match(text(inicio.renderThemePicker.call({ user: {}, renderAppearanceToggle: () => 'DAY-NIGHT' })), /palette-appearance[\s\S]*DAY-NIGHT/)
+  assert.match(text(inicio.renderThemePicker.call({ user: {}, renderAppearanceToggle: () => 'DAY-NIGHT',
+    renderBackgroundControls: () => '' })), /palette-appearance[\s\S]*DAY-NIGHT/)
 })
 
 test('financial notifications are scoped to the active section and current user; unavailable data is not an empty success', () => {

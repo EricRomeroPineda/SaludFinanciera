@@ -280,7 +280,8 @@ test('the color selector lives in a header dialog, not the profile form', () => 
   const toggle = flatten(handlers.renderThemeToggle.call({}))
   assert.match(toggle, /aria-label="Elegir color del tema"/)
   assert.match(toggle, /aria-haspopup="dialog"/)
-  const picker = flatten(handlers.renderThemePicker.call({ user: { theme: 'azul' }, renderAppearanceToggle: () => '' }))
+  const picker = flatten(handlers.renderThemePicker.call({ user: { theme: 'azul' }, renderAppearanceToggle: () => '',
+    renderBackgroundControls: () => '' }))
   assert.match(picker, /<dialog id="theme-picker"/)
   for (const color of ['Verde', 'Azul', 'Violeta', 'Oscuro']) assert.ok(picker.includes(color))
   const profile = flatten(handlers.renderProfile.call({ user: { name: 'Ana' }, renderPhotoFields: () => '' }))

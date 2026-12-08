@@ -20,6 +20,7 @@ import { handleEvidenceRoute } from './evidence.js'
 import { handleGoogleCalendarRoute } from './google-calendar.js'
 import { handleEmailRoute } from './email.js'
 import { handleProfilePhotoRoute } from './profile-photo.js'
+import { handleBackgroundRoute } from './background-photo.js'
 import { handleCardCatalogRoute } from './card-catalog.js'
 import { handleRecordImageRoute } from './record-images.js'
 import { handleUserRolesRoute } from './user-roles.js'
@@ -84,6 +85,7 @@ export const server = createServer(async (request, response) => {
 
   try {
     if (await handleProfilePhotoRoute(request, response, url, { getUserId, sendJson })) return
+    if (await handleBackgroundRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleEmailRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (route === 'GET /api/health/db') {
       const connection = await pool.getConnection()

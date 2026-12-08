@@ -1,5 +1,6 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
+import { styleMap } from 'lit/directives/style-map.js'
 import { apiRequest } from '../api.js'
 import '../../saludFinanciera/frontend/salud-financiera.js'
 import '../../saludFinanciera/frontend/ajo-chat.js'
@@ -8,6 +9,7 @@ import appearanceStyles from './appearance.css?inline'
 import styles from './styles.css?inline'
 import responsiveStyles from './responsive.css?inline'
 import { themes } from '../../shared/profile.js'
+import { backgroundModes, isBackgroundPhoto } from '../../shared/background.js'
 import packageInfo from '../../package.json' with { type: 'json' }
 import defaultAvatar from '../assets/default-avatar.svg'
 import './familia.js'
@@ -50,6 +52,9 @@ class Inicio extends LitElement {
     showNotifications: { state: true },
     financeNotificationsState: { state: true },
     notificationError: { state: true },
+    background: { state: true }, backgroundMode: { state: true }, backgroundPreview: { state: true },
+    backgroundFile: { state: true }, backgroundBusy: { state: true }, backgroundLoading: { state: true },
+    backgroundError: { state: true }, backgroundNotice: { state: true },
   }
 
   constructor() {
@@ -71,6 +76,14 @@ class Inicio extends LitElement {
     this.showNotifications = false
     this.financeNotificationsState = null
     this.notificationError = ''
+    this.background = { photo: null, mode: 'stretched' }
+    this.backgroundMode = 'stretched'
+    this.backgroundPreview = ''
+    this.backgroundFile = null
+    this.backgroundBusy = false
+    this.backgroundLoading = false
+    this.backgroundError = ''
+    this.backgroundNotice = ''
   }
 
   get effectiveAppearance() {
@@ -78,7 +91,7 @@ class Inicio extends LitElement {
   }
 
   async toggleAppearance() {
-    if (this.savingTheme || this.submitting) return
+    if (this.savingTheme || this.submitting || this.backgroundBusy) return
     const appearance = this.effectiveAppearance === 'night' ? 'day' : 'night'
     if (!this.user) {
       this.appearance = appearance
@@ -100,6 +113,27 @@ class Inicio extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('user') && changed.get('user')?.id !== this.user?.id) {
+      this.backgroundVersion = (this.backgroundVersion || 0) + 1
+      this.background = { photo: null, mode: 'stretched' }
+      this.clearBackgroundDraft()
+      this.backgroundError = ''
+      this.backgroundNotice = ''
+      this.backgroundLoading = false
+      if (this.user) this.loadBackground()
+    }
+    if (changed.has('background') || (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
+      const photo = this.background?.photo
+      const mode = backgroundModes[this.background?.mode]
+      if (this.user && isBackgroundPhoto(photo) && mode) {
+        this.style.setProperty('--user-background-image', `url("${photo}")`)
+        this.style.setProperty('--user-background-size', mode.size)
+        this.style.setProperty('--user-background-repeat', mode.repeat)
+        this.style.setProperty('--user-background-position', mode.position)
+      } else {
+        for (const property of ['image', 'size', 'repeat', 'position']) this.style.removeProperty(`--user-background-${property}`)
+      }
+    }
     if (changed.has('activeSection') || changed.has('activeTab') ||
       (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
       this.showNotifications = false
@@ -116,6 +150,7 @@ class Inicio extends LitElement {
       const dialog = this.renderRoot.querySelector('#theme-picker')
       if (this.showThemePicker && dialog && !dialog.open) dialog.showModal()
       else if (!this.showThemePicker && dialog?.open) dialog.close()
+      if (!this.showThemePicker) this.clearBackgroundDraft()
     }
     if (changed.has('user') || changed.has('appearance')) {
       this.setAttribute('data-appearance', this.effectiveAppearance)
@@ -161,6 +196,8 @@ class Inicio extends LitElement {
     this.removeEventListener('finance-data-changed', this.financeChangedListener)
     window.removeEventListener('hashchange', this.emailLinkListener)
     if (this.photoPreview) URL.revokeObjectURL(this.photoPreview)
+    this.backgroundVersion = (this.backgroundVersion || 0) + 1
+    this.clearBackgroundDraft()
   }
 
   readEmailLink() {
@@ -282,7 +319,7 @@ class Inicio extends LitElement {
   }
 
   async handleThemeChange(event) {
-    if (this.savingTheme || this.submitting) return
+    if (this.savingTheme || this.submitting || this.backgroundBusy) return
     const theme = event.currentTarget.value
     this.error = ''
     this.notice = ''
@@ -457,6 +494,11 @@ class Inicio extends LitElement {
       </header>
       ${this.activeSection === 'finance' && this.activeTab !== 'profile' ? html`<div class="ajo-rating-space"><ajo-rating></ajo-rating></div>` : ''}
       ${this.styleError && !this.showThemePicker ? html`<p class="error-message style-error" role="alert">${this.styleError}</p>` : ''}
+      ${this.backgroundError && !this.showThemePicker ? html`<p class="error-message style-error" role="alert">${this.backgroundError}</p>` : ''}
+      ${this.background?.photo ? html`<img class="background-probe" src=${this.background.photo} alt="" @error=${() => {
+        this.backgroundError = 'No se pudo cargar el fondo guardado. Abre la paleta para reemplazarlo o quitarlo.'
+        this.style.removeProperty('--user-background-image')
+      }} />` : ''}
       ${this.renderThemePicker()}
       ${this.renderNotificationsDialog()}
     `
@@ -467,7 +509,7 @@ class Inicio extends LitElement {
     const label = night ? 'Activar vista de día' : 'Activar vista de noche'
     return html`
       <button class="quiet-button appearance-toggle" type="button" aria-label=${label}
-        title=${label} aria-pressed=${String(night)} ?disabled=${this.savingTheme || this.submitting} @click=${this.toggleAppearance}>
+        title=${label} aria-pressed=${String(night)} ?disabled=${this.savingTheme || this.submitting || this.backgroundBusy} @click=${this.toggleAppearance}>
         ${night ? html`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></svg>`
           : html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" /></svg>`}
         <span>${night ? 'Día' : 'Noche'}</span>
@@ -479,7 +521,13 @@ class Inicio extends LitElement {
     return html`<button class="quiet-button appearance-toggle theme-toggle" type="button"
       aria-label="Elegir color del tema" title="Elegir color del tema" aria-haspopup="dialog"
       ?disabled=${this.savingTheme || this.submitting}
-      @click=${() => { this.styleError = ''; this.showThemePicker = true }}>
+      @click=${() => {
+        this.styleError = ''
+        this.backgroundNotice = ''
+        this.backgroundMode = this.background?.mode || 'stretched'
+        this.backgroundPreview = this.background?.photo || ''
+        this.showThemePicker = true
+      }}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4 1.5 1.5 0 0 1 1.1-2.6H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9Z" />
         <circle cx="7.5" cy="10" r=".7" /><circle cx="10" cy="6.5" r=".7" /><circle cx="14.5" cy="7" r=".7" /><circle cx="17.5" cy="10.5" r=".7" /></svg>
     </button>`
@@ -489,22 +537,141 @@ class Inicio extends LitElement {
     return html`<dialog id="theme-picker" class="theme-dialog" aria-labelledby="theme-picker-title"
       @cancel=${(event) => {
         event.preventDefault()
-        if (!this.savingTheme) this.showThemePicker = false
+        if (!this.savingTheme && !this.backgroundBusy) this.showThemePicker = false
       }}>
       <div class="section-heading"><h2 id="theme-picker-title">Color del tema</h2>
-        <button class="quiet-button" type="button" ?disabled=${this.savingTheme}
+        <button class="quiet-button" type="button" ?disabled=${this.savingTheme || this.backgroundBusy}
           @click=${() => { this.showThemePicker = false }}>Cerrar</button></div>
       <p>El color se aplica al fondo, paneles y controles. Día y noche se guardan por separado del color.</p>
       <div class="palette-appearance"><span>Vista actual: ${this.effectiveAppearance === 'night' ? 'Noche' : 'Día'}</span>
         ${this.renderAppearanceToggle()}</div>
       <div class="theme-options">${themes.map(({ id, label }) => html`
         <button class="theme-option" data-color=${id} type="button" value=${id}
-          aria-pressed=${String(this.user?.theme === id)} ?disabled=${this.savingTheme || this.submitting}
+          aria-pressed=${String(this.user?.theme === id)} ?disabled=${this.savingTheme || this.submitting || this.backgroundBusy}
           @click=${this.handleThemeChange}><span class="theme-swatch" aria-hidden="true"></span>${label}</button>
       `)}</div>
+      ${this.renderBackgroundControls()}
       ${this.savingTheme ? html`<p role="status">Guardando apariencia…</p>` : ''}
       ${this.styleError ? html`<p class="error-message" role="alert">${this.styleError}</p>` : ''}
     </dialog>`
+  }
+
+  clearBackgroundDraft() {
+    if (this.backgroundPreview?.startsWith('blob:')) URL.revokeObjectURL(this.backgroundPreview)
+    this.backgroundPreview = ''
+    this.backgroundFile = null
+  }
+
+  async loadBackground() {
+    const version = this.backgroundVersion = (this.backgroundVersion || 0) + 1
+    this.backgroundLoading = true
+    this.backgroundError = ''
+    try {
+      const background = await apiRequest('/api/auth/background')
+      if (version !== this.backgroundVersion) return
+      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode)) {
+        throw new Error('La configuración de fondo recibida no es válida.')
+      }
+      this.background = background
+      if (this.showThemePicker && !this.backgroundFile) {
+        this.backgroundPreview = background.photo || ''
+        this.backgroundMode = background.mode
+      }
+    } catch (error) {
+      if (version === this.backgroundVersion) this.backgroundError = error.message
+    } finally {
+      if (version === this.backgroundVersion) this.backgroundLoading = false
+    }
+  }
+
+  selectBackground(event) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file || this.backgroundBusy) return
+    this.backgroundError = ''
+    this.backgroundNotice = ''
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+      this.backgroundError = 'Selecciona una imagen JPG, PNG o WebP de hasta 5 MB.'
+      return
+    }
+    this.clearBackgroundDraft()
+    this.backgroundFile = file
+    this.backgroundPreview = URL.createObjectURL(file)
+  }
+
+  async saveBackground(remove = false) {
+    if (this.backgroundBusy || this.backgroundLoading || this.savingTheme) return
+    if (!Number(this.user?.emailVerified)) {
+      this.backgroundError = 'Verifica tu correo para usar una foto de fondo.'
+      return
+    }
+    const version = this.backgroundVersion
+    this.backgroundBusy = true
+    this.backgroundError = ''
+    this.backgroundNotice = ''
+    try {
+      const file = this.backgroundFile
+      const background = await apiRequest(`/api/auth/background${!remove && file ? `?mode=${this.backgroundMode}` : ''}`, {
+        method: remove ? 'DELETE' : file ? 'POST' : 'PUT',
+        ...(!remove ? file ? { headers: { 'Content-Type': file.type }, body: file }
+          : { body: JSON.stringify({ mode: this.backgroundMode }) } : {}),
+      })
+      if (version !== this.backgroundVersion) return
+      if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode)) {
+        throw new Error('La configuración de fondo recibida no es válida.')
+      }
+      this.clearBackgroundDraft()
+      this.background = { photo: background.photo, mode: background.mode }
+      this.backgroundMode = background.mode
+      this.backgroundPreview = background.photo || ''
+      this.backgroundNotice = background.warning || (remove ? 'Se restauró el fondo de color.' : 'Fondo guardado.')
+    } catch (error) {
+      if (version === this.backgroundVersion) this.backgroundError = error.message
+    } finally {
+      this.backgroundBusy = false
+    }
+  }
+
+  renderBackgroundControls() {
+    const editable = Boolean(Number(this.user?.emailVerified))
+    const mode = backgroundModes[this.backgroundMode] || backgroundModes.stretched
+    const changed = Boolean(this.backgroundFile || this.backgroundMode !== this.background?.mode)
+    const disabled = this.backgroundBusy || this.backgroundLoading || this.savingTheme || !editable
+    return html`<section class="background-settings" aria-labelledby="background-title">
+      <h3 id="background-title">Foto de fondo</h3>
+      <p>Opcional. Se guarda en tu carpeta de perfil. El color elegido se mantiene detrás de la foto.</p>
+      ${!editable ? html`<p>Verifica tu correo en Mi perfil para cargar una imagen de fondo.</p>` : ''}
+      ${this.backgroundLoading ? html`<p role="status">Cargando configuración de fondo…</p>` : ''}
+      <label>Seleccionar imagen (JPG, PNG o WebP, máximo 5 MB)
+        <input type="file" accept="image/jpeg,image/png,image/webp" ?disabled=${disabled} @change=${this.selectBackground} />
+      </label>
+      <label>Presentación<select .value=${this.backgroundMode || 'stretched'} ?disabled=${disabled || !this.backgroundPreview}
+        @change=${(event) => { this.backgroundMode = event.currentTarget.value; this.backgroundNotice = '' }}>
+        ${Object.entries(backgroundModes).map(([id, option]) => html`<option value=${id}>${option.label}</option>`)}
+      </select></label>
+      <p>${this.backgroundMode === 'mosaic' ? 'La imagen se repite en mosaico.'
+        : this.backgroundMode === 'centered' ? 'La imagen conserva su tamaño y queda centrada, sin repetirse.'
+          : 'La imagen se estira para ocupar todo el fondo; puede cambiar su proporción.'}</p>
+      ${this.backgroundPreview ? html`<div class="background-preview" role="img" aria-label=${`Vista previa del fondo: ${mode.label}`}
+        style=${styleMap({ backgroundImage: `url("${this.backgroundPreview}")`, backgroundSize: mode.size,
+          backgroundRepeat: mode.repeat, backgroundPosition: mode.position })}>
+        <span class="background-preview-panel">Vista previa de tus paneles</span>
+        <img class="background-probe" src=${this.backgroundPreview} alt="" @error=${() => {
+          this.backgroundError = 'No se pudo cargar la imagen. Selecciona otra foto o quita el fondo guardado.'
+          if (!this.backgroundFile) this.style.removeProperty('--user-background-image')
+        }} />
+      </div>` : ''}
+      ${this.backgroundError ? html`<p class="error-message" role="alert">${this.backgroundError}</p>
+        <button class="quiet-button" type="button" ?disabled=${this.backgroundBusy}
+          @click=${this.loadBackground}>Consultar configuración nuevamente</button>` : ''}
+      ${this.backgroundNotice ? html`<p class="success-message" role="status">${this.backgroundNotice}</p>` : ''}
+      <div class="background-actions">
+        <button class="primary-button" type="button" ?disabled=${disabled || !this.backgroundPreview || !changed}
+          @click=${() => this.saveBackground()}>${this.backgroundBusy ? 'Guardando…' : 'Guardar fondo'}</button>
+        <button class="quiet-button" type="button" ?disabled=${disabled || !this.background?.photo}
+          @click=${() => this.saveBackground(true)}>Quitar foto y usar color</button>
+      </div>
+    </section>`
   }
 
   get sectionNotifications() {

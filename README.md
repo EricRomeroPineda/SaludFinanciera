@@ -227,6 +227,25 @@ Al elegir **Ir a Tarjetas / Deudores / Suscripciones / Planes futuros**, se abre
 
 Los avisos financieros no se mezclan con el menú, el perfil ni otros módulos. El menú/perfil puede mostrar el aviso de correo sin verificar; los apartados sin una fuente de notificaciones muestran que no hay avisos disponibles. Un error de consulta se muestra explícitamente con opción de actualizar, no como una lista vacía. No se agrega una tabla ni una migración MySQL: las notificaciones se calculan desde los registros existentes; se requiere la migración 030 previa para los contactos de WhatsApp.
 
+### Foto personal de fondo
+
+En la **paleta de colores → Foto de fondo**, los usuarios con **correo verificado** pueden seleccionar una imagen JPG, PNG o WebP de hasta **5 MB**, previsualizarla y elegir **Mosaico** (repite la imagen a 320 px de ancho), **Centrado** (tamaño original, sin repetición) o **Extendido** (estira la imagen para cubrir el fondo, puede cambiar su proporción). **Guardar fondo** guarda la imagen y su modo, recuperados al iniciar sesión; cambiar el color o Día/Noche no elimina la foto. **Quitar foto y usar color** restaura el fondo de la paleta. Cerrar sin guardar descarta la selección local, sin cambiar el fondo guardado.
+
+La imagen se optimiza como WebP, sin recorte y conservando su proporción, hasta 2560 × 2560 px; se guarda en **`<PROFILE_PHOTO_DIR>/<correo-verificado>/perfil/<uuid>.webp`**, junto a los archivos de perfil pero independiente del avatar. La API privada `/api/auth/background` guarda/consulta la configuración y `/api/background-photo/...` sirve únicamente el archivo actual a su propietario autenticado. Los archivos anteriores se eliminan tras guardar; los fallos de limpieza se registran y quedan en la cola persistente de perfil. Borrar información financiera conserva el fondo; eliminar la cuenta elimina su configuración y encola el archivo.
+
+Aplica una sola vez **`server/migrations/031-user-background.sql`** antes de desplegar, con las migraciones anteriores aplicadas y tu base seleccionada en Workbench. SQL completo:
+
+```sql
+CREATE TABLE usuario_fondo (
+  id_usuario INT UNSIGNED NOT NULL,
+  foto VARCHAR(500) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  modo ENUM('mosaic', 'centered', 'stretched') NOT NULL DEFAULT 'stretched',
+  PRIMARY KEY (id_usuario),
+  CONSTRAINT fk_usuario_fondo_usuario
+    FOREIGN KEY (id_usuario) REFERENCES usuario(id)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4;
+```
+
 La tabla `usuario` utiliza los campos existentes `id`, `nombre`, `password_hash`, `recuperacion_token_hash`, `recuperacion_expira`, `foto_perfil` y `tema`. Las solicitudes JSON tienen un límite de 16 KB; el login solo envía usuario y contraseña, sin reenviar la foto.
 
 La subida por archivo guarda una referencia privada en `usuario.foto_perfil`. La edición llama a `PUT /api/users/:id/profile` con el ID del usuario conectado; el backend comprueba que coincida con la sesión y ejecuta el `UPDATE usuario ... WHERE id = ?`. Después consulta ese mismo registro para devolver la foto guardada. La ruta anterior `PUT /api/auth/profile` sigue disponible. `npm run server` recarga el backend cuando cambia su código. Si aparece «Ruta no encontrada» en una operación de perfil, detén el proceso anterior y vuelve a ejecutar `npm run server` desde este proyecto.

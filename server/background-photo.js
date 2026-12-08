@@ -1,0 +1,156 @@
+import { constants } from 'node:fs'
+import { open, unlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
+import { pool } from './db.js'
+import { normalizeEvidence } from './evidence-files.js'
+import { readImage } from './evidence.js'
+import { ensureUserStorage, userFolder, userStoragePath } from './user-storage.js'
+import { backgroundModes } from '../shared/background.js'
+import { invalid } from '../saludFinanciera/server/validation.js'
+
+const pattern = /^\/api\/background-photo\/([1-9]\d*)\/([^/]+)\/([a-f0-9-]{36}\.webp)$/
+
+function location(photo) {
+  const match = pattern.exec(photo || '')
+  if (!match) throw invalid('Referencia de fondo inválida.', 404)
+  return userStoragePath(decodeURIComponent(match[2]), 'perfil', match[3])
+}
+
+export async function removeBackgroundPhoto(photo) {
+  try {
+    await unlink(location(photo))
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return true
+    console.error('[FONDO] No se pudo eliminar la imagen:', error.code || error.message)
+    return false
+  }
+}
+
+async function readBackgroundPhoto(photo) {
+  let file
+  try {
+    file = await open(location(photo), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.size > 5 * 1024 * 1024) throw invalid('Archivo de fondo inválido.', 404)
+    return await file.readFile()
+  } finally {
+    await file?.close()
+  }
+}
+
+async function verifiedUser(executor, userId, lock = false) {
+  const [rows] = await executor.execute(
+    `SELECT correo, correo_verificado FROM usuario WHERE id = ?${lock ? ' FOR UPDATE' : ''}`, [userId],
+  )
+  if (!rows.length) throw invalid('No se encontró el usuario.', 404)
+  if (!rows[0].correo || !Number(rows[0].correo_verificado)) throw invalid('Verifica tu correo para usar una foto de fondo.', 403)
+  return rows[0]
+}
+
+export async function getBackground(userId) {
+  const [rows] = await pool.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ?', [userId])
+  return rows[0] || { photo: null, mode: 'stretched' }
+}
+
+export async function saveBackground(userId, mode, buffer = null, remove = false) {
+  if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
+  await verifiedUser(pool, userId)
+  const image = buffer === null ? null : await sharp(await normalizeEvidence(buffer))
+    .resize({ width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 85 }).toBuffer()
+  if (image?.length > 5 * 1024 * 1024) throw invalid('La imagen procesada supera 5 MB. Selecciona una foto más pequeña.', 413)
+  const connection = await pool.getConnection()
+  let photo
+  let previous
+  try {
+    await connection.beginTransaction()
+    const user = await verifiedUser(connection, userId, true)
+    const [rows] = await connection.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ? FOR UPDATE', [userId])
+    previous = rows[0]?.photo
+    if (image) {
+      const folder = userFolder(userId, user.correo)
+      photo = `/api/background-photo/${userId}/${encodeURIComponent(folder)}/${randomUUID()}.webp`
+      if (photo.length > 500) throw invalid('El correo es demasiado largo para guardar el fondo.')
+      await ensureUserStorage(folder)
+      await writeFile(location(photo), image, { flag: 'wx', mode: 0o600 })
+    } else if (!remove && !previous) {
+      throw invalid('Selecciona una imagen antes de guardar el fondo.')
+    }
+    if (previous && (photo || remove)) {
+      await connection.execute("INSERT INTO archivo_borrado_pendiente (tipo, referencia) VALUES ('perfil', ?)", [previous])
+    }
+    if (remove) {
+      await connection.execute('DELETE FROM usuario_fondo WHERE id_usuario = ?', [userId])
+    } else {
+      await connection.execute(
+        `INSERT INTO usuario_fondo (id_usuario, foto, modo) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE foto = VALUES(foto), modo = VALUES(modo)`,
+        [userId, photo || previous, mode],
+      )
+    }
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    if (photo && error.code !== 'EEXIST') await removeBackgroundPhoto(photo)
+    throw error
+  } finally {
+    connection.release()
+  }
+  let warning = ''
+  if (previous && (photo || remove)) {
+    if (await removeBackgroundPhoto(previous)) {
+      try {
+        await pool.execute("DELETE FROM archivo_borrado_pendiente WHERE tipo = 'perfil' AND referencia = ?", [previous])
+      } catch (error) {
+        console.error('[FONDO] Limpieza pendiente de confirmar:', error.code || error.message)
+        warning = 'El fondo se guardó, pero queda pendiente confirmar la limpieza del archivo anterior.'
+      }
+    } else warning = 'El fondo se guardó, pero la imagen anterior quedó pendiente de limpieza.'
+  }
+  return { photo: remove ? null : photo || previous, mode: remove ? 'stretched' : mode, warning }
+}
+
+export async function handleBackgroundRoute(request, response, url, { getUserId, readJson, sendJson }) {
+  const settings = url.pathname === '/api/auth/background' && ['GET', 'POST', 'PUT', 'DELETE'].includes(request.method)
+  const match = pattern.exec(url.pathname)
+  if (!settings && !(match && ['GET', 'HEAD'].includes(request.method))) return false
+  const userId = await getUserId(request, response)
+  if (!userId) return true
+  try {
+    if (settings) {
+      if (request.method === 'GET') sendJson(response, 200, await getBackground(userId))
+      else {
+        await verifiedUser(pool, userId)
+        const remove = request.method === 'DELETE'
+        const mode = request.method === 'POST' ? url.searchParams.get('mode')
+          : remove ? null : (await readJson(request))?.mode
+        if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
+        const buffer = request.method === 'POST' ? await readImage(request) : null
+        sendJson(response, 200, await saveBackground(userId, mode, buffer, remove))
+      }
+    } else {
+      if (Number(match[1]) !== Number(userId)) throw invalid('Solo puedes consultar tu propio fondo.', 403)
+      const { photo } = await getBackground(userId)
+      if (photo !== url.pathname) throw invalid('No se encontró la imagen de fondo.', 404)
+      let image
+      try {
+        image = await readBackgroundPhoto(photo)
+      } catch (error) {
+        if (error.code === 'ENOENT') throw invalid('No se encontró el archivo de fondo.', 404)
+        throw error
+      }
+      response.writeHead(200, {
+        'Content-Type': 'image/webp', 'Content-Length': image.length, 'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+      })
+      response.end(request.method === 'HEAD' ? undefined : image)
+    }
+  } catch (error) {
+    if (error.statusCode) throw error
+    console.error('[FONDO] No se pudo procesar la imagen:', error.code || error.message)
+    throw invalid('No se pudo cargar o guardar el fondo. Revisa el almacenamiento y los registros del servidor.', 503)
+  }
+  return true
+}
