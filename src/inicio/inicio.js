@@ -454,7 +454,7 @@ class Inicio extends LitElement {
     </main>`
     if (this.activeSection === 'storage') return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
-      ${upcomingSections.find((section) => section.id === 'storage').maintenance
+      ${upcomingSections.find((section) => section.id === 'storage').maintenance && this.user.role !== 'admin'
         ? html`<section aria-labelledby="storage-maintenance-heading">
             <h1 id="storage-maintenance-heading">Almacenamiento · En mantenimiento</h1>
             <p role="status">Temporalmente deshabilitado. Tus archivos se conservan; el acceso estará disponible cuando termine el mantenimiento.</p>
@@ -853,10 +853,10 @@ class Inicio extends LitElement {
             <span class=${`section-status ${section.maintenance ? 'maintenance' : section.available ? 'active' : 'pending'}`}>${section.maintenance ? 'En mantenimiento' : section.available ? 'Activo' : 'En proceso'}</span>
             <strong>${section.name}</strong>
             <span>${section.description}</span>
-            <button class="section-menu-link section-menu-enter" type="button" ?disabled=${section.maintenance}
-              aria-label=${section.maintenance ? `${section.name}: temporalmente deshabilitado` : `${section.available ? 'Entrar a' : 'Ver vista previa de'} ${section.name}`}
-              @click=${() => { if (!section.maintenance) this.activeSection = section.id }}>
-              ${section.maintenance ? 'Temporalmente deshabilitado' : section.available ? 'Entrar →' : 'Ver vista previa →'}</button>
+            <button class="section-menu-link section-menu-enter" type="button" ?disabled=${section.maintenance && this.user.role !== 'admin'}
+              aria-label=${section.maintenance ? `${section.name}: ${this.user.role === 'admin' ? 'acceso de administrador durante mantenimiento' : 'temporalmente deshabilitado'}` : `${section.available ? 'Entrar a' : 'Ver vista previa de'} ${section.name}`}
+              @click=${() => { if (!section.maintenance || this.user.role === 'admin') this.activeSection = section.id }}>
+              ${section.maintenance ? this.user.role === 'admin' ? 'Entrar · Solo Admin →' : 'Temporalmente deshabilitado' : section.available ? 'Entrar →' : 'Ver vista previa →'}</button>
           </article>`)}
         </nav>
           ${this.user.role === 'admin' ? html`<aside class="admin-menu" aria-label="Administración">

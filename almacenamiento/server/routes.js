@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { pool } from '../../server/db.js'
+import { requireAdministrator } from '../../server/user-roles.js'
+import storageSection from '../frontend/section.js'
 import { capacity, digestFile, userRoot, chunkBytes } from './filesystem.js'
 import { integer, name, storageError, uuid, transaction } from './errors.js'
 import { albumAdd, audit, fileFields, getFile, requireAlbum, requireFolder, serializeFile, settings, withOwner } from './repository.js'
@@ -242,9 +244,11 @@ export async function handleStorageRoute(request, response, url, tools) {
   const { getUserId, readJson, sendJson } = tools
   try {
     const shared = /^\/api\/storage\/shared\/([A-Za-z0-9_-]{43})(?:\/([a-f0-9-]{36}))?$/.exec(url.pathname)
-    if (shared) { await sharedRoute(request, response, shared, sendJson); return true }
+    if (shared && !storageSection.maintenance) { await sharedRoute(request, response, shared, sendJson); return true }
     const userId = await getUserId(request, response)
     if (!userId) return true
+    if (storageSection.maintenance) await requireAdministrator(userId)
+    if (shared) { await sharedRoute(request, response, shared, sendJson); return true }
     sameOrigin(request)
     const path = url.pathname.slice(rootPath.length), method = request.method
     const reply = (value, status = 200) => sendJson(response, status, value)

@@ -51,6 +51,13 @@ test('menu orders active sections first and blocks storage with a maintenance no
   assert.match(screen, /Almacenamiento · En mantenimiento/)
   assert.match(screen, /Tus archivos se conservan/)
   assert.doesNotMatch(screen, /<private-storage/)
+  const adminHost = { ...host, user: { id: 7, role: 'admin' } }
+  const adminMenu = text(inicio.renderMenu.call(adminHost))
+  assert.match(adminMenu, /disabled=false[\s\S]*Almacenamiento: acceso de administrador durante mantenimiento/)
+  assert.match(adminMenu, /Entrar · Solo Admin →/)
+  const adminScreen = text(inicio.render.call({ ...adminHost, activeSection: 'storage' }))
+  assert.match(adminScreen, /<private-storage>/)
+  assert.doesNotMatch(adminScreen, /storage-maintenance-heading/)
 })
 
 test('optional image uses 80px square contain styling and is invisible until successfully loaded', () => {
