@@ -831,6 +831,7 @@ class Inicio extends LitElement {
         ${this.notice ? html`<p class="success-message" role="status">${this.notice}</p>` : ''}
         <div class=${`menu-layout${this.user.role === 'admin' ? ' with-admin' : ''}`}>
         <nav class="section-menu" aria-label="Menú principal">
+          <h2 class="menu-group-heading">Apartados activos</h2>
           <article class="section-menu-card">
             <span class="section-menu-icon">${sectionIcon('finance')}</span>
             <span class="section-status active">Activo</span>
@@ -843,7 +844,10 @@ class Inicio extends LitElement {
                 @click=${() => { this.activeSection = 'card-catalog' }}>Agregar info de tarjetas nuevas</button>` : ''}
             </div>
           </article>
-          ${upcomingSections.map((section) => html`<article class="section-menu-card upcoming-section">
+          ${upcomingSections.map((section, index) => html`
+            ${!section.available && (index === 0 || upcomingSections[index - 1].available)
+              ? html`<h2 class="menu-group-heading menu-group-pending">Próximamente y mantenimiento</h2>` : ''}
+            <article class="section-menu-card upcoming-section">
             <span class="section-menu-icon">${sectionIcon(section.icon)}</span>
             <span class=${`section-status ${section.available ? 'active' : 'pending'}`}>${section.maintenance ? 'En mantenimiento' : section.available ? 'Activo' : 'En proceso'}</span>
             <strong>${section.name}</strong>

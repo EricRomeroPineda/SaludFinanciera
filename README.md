@@ -4,6 +4,7 @@
 
 La sección Almacenamiento se integra en el menú, el backend y las sesiones existentes.
 **Acceso web temporalmente en mantenimiento:** el menú principal coloca primero los apartados activos; Almacenamiento muestra **En mantenimiento** y su botón está deshabilitado. Si ya estaba seleccionado, se muestra el aviso en lugar del visor. Los archivos y las API existentes se conservan. Para reabrir el apartado, cambia `maintenance` a `false` y `available` a `true` en `almacenamiento/frontend/section.js`.
+Las tarjetas disponibles aparecen arriba bajo **Apartados activos**; las inactivas empiezan en una fila separada bajo **Próximamente y mantenimiento**, tanto en escritorio como en móvil.
 La carpeta autorizada es `<PROFILE_PHOTO_DIR>/<carpeta-del-usuario>/almacenamiento`.
 Requiere aplicar manualmente `server/migrations/026-private-storage.sql`, después
 `server/migrations/027-storage-account-removal.sql` e instalar

@@ -41,6 +41,9 @@ test('menu orders active sections first and blocks storage with a maintenance no
   const host = { user: { id: 7, role: 'usuario' }, renderHeader: () => '' }
   const markup = text(inicio.renderMenu.call(host))
   assert.ok(markup.indexOf('<strong>Rutinas</strong>') < markup.indexOf('<strong>Almacenamiento</strong>'))
+  assert.ok(markup.indexOf('Apartados activos') < markup.indexOf('<strong>Salud financiera</strong>'))
+  assert.ok(markup.indexOf('<strong>Rutinas</strong>') < markup.indexOf('Próximamente y mantenimiento'))
+  assert.ok(markup.indexOf('Próximamente y mantenimiento') < markup.indexOf('<strong>Almacenamiento</strong>'))
   assert.match(markup, /En mantenimiento/)
   assert.match(markup, /disabled=true[\s\S]*Almacenamiento: temporalmente deshabilitado/)
   const screen = text(inicio.render.call({ ...host, activeSection: 'storage' }))
