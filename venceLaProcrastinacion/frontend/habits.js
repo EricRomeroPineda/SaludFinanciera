@@ -300,6 +300,14 @@ export class AjoHabits extends LitElement {
     try { globalThis.sessionStorage?.removeItem(this.data.storageKey) } catch { /* Optional browser storage. */ }
   }
 
+  async scrollToRoutineTimer() {
+    this.selectTab('start')
+    await this.updateComplete
+    const timer = this.renderRoot.querySelector('#routine-timer')
+    timer?.scrollIntoView({ block: 'start' })
+    timer?.focus({ preventScroll: true })
+  }
+
   async send(command, fields = {}, retry = false) {
     if (this.busy || this.syncing || !this.data || (this.pending && !retry)) return
     this.cancelDrag()
@@ -310,16 +318,19 @@ export class AjoHabits extends LitElement {
     this.error = ''
     this.notice = ''
     this.pending = body
+    let saved = false
     try { globalThis.sessionStorage?.setItem(this.data.storageKey, JSON.stringify(body)) } catch { /* Optional browser storage. */ }
     try {
       await apiRequest('/api/momentum/habits', { method: 'POST', body: JSON.stringify(body) })
       if (!this.isConnected) return
       this.clearPending()
+      saved = true
       if (['createGroup', 'editGroup'].includes(body.command)) this.groupDraft = { title: '', goalDays: 21 }
       if (['addActivity', 'editActivity'].includes(body.command)) this.activityDraft = null
       if (['createGroup', 'editGroup', 'addActivity', 'editActivity'].includes(body.command)) this.editorDialog.close(null, true)
       this.notice = body.command === 'complete'
-        ? 'Actividad terminada. La siguiente espera a que pulses Iniciar; nunca arranca automáticamente.'
+        ? body.startNext ? 'Actividad terminada. Continúa la siguiente actividad pendiente del grupo, si queda alguna.'
+          : 'Actividad terminada. Marcar el checkbox no inicia la siguiente actividad.'
         : body.command === 'completeGroup' ? 'Todas las actividades del grupo están terminadas hoy. Sin tiempo inventado ni logros duplicados.'
           : body.command === 'uncomplete' ? 'Actividad reabierta hoy. Tiempo conservado; solo se ajustó el logro de hoy si dejó de estar completo. Es una corrección, no un castigo.'
           : body.command === 'finish' ? 'Tiempo guardado. Marca Terminada solo si completaste la actividad.'
@@ -333,17 +344,24 @@ export class AjoHabits extends LitElement {
         : error.message
       if (error.status && error.status < 500) this.clearPending()
     } finally {
-      try { if (this.isConnected) await this.refresh() }
+      let refreshed = false
+      try { if (this.isConnected) { await this.refresh(); refreshed = true } }
       catch {
         if (this.isConnected) this.error = `${this.error ? `${this.error} ` : ''}No se pudo actualizar. Reintenta sincronizar.`
       }
       this.busy = false
+      if (saved && refreshed && this.isConnected && this.data.session &&
+        (body.command === 'start' || body.command === 'resume' || body.command === 'complete' && body.startNext)) {
+        await this.scrollToRoutineTimer()
+      }
     }
   }
 
-  complete(group, activity) {
-    if (!globalThis.confirm(`¿Marcar «${activity.title}» como Terminada hoy? Se guardará el tiempo efectivo medido, sin pausas. Sin temporizador no se añadirá tiempo.`)) return
-    return this.send('complete', { groupId: group.id, activityId: activity.id })
+  complete(group, activity, startNext = false) {
+    const session = this.data.session
+    if (!globalThis.confirm(`¿Marcar «${activity.title}» como Terminada hoy? Se guardará el tiempo efectivo medido, sin pausas. Sin temporizador no se añadirá tiempo.${startNext ? ' Se iniciará automáticamente la siguiente actividad pendiente del mismo grupo, si existe.' : ''}`)) return
+    return this.send('complete', { groupId: group.id, activityId: activity.id,
+      ...(startNext ? { startNext: true, sessionId: session?.id } : {}) })
   }
 
   completeGroup(group) {
@@ -550,10 +568,14 @@ export class AjoHabits extends LitElement {
     if (!session) return html`<p>Sin temporizador de actividad activo. Elige Iniciar en un grupo.</p>`
     const group = this.data.groups.find((item) => item.id === session.groupId)
     const activity = group?.activities.find((item) => item.id === session.activityId)
-    return html`<article aria-label="Temporizador de actividad">
+    const next = group?.activities.slice(group.activities.findIndex((item) => item.id === session.activityId) + 1)
+      .find((item) => !item.archived && !item.completedToday)
+    return html`<article id="routine-timer" tabindex="-1" aria-label="Temporizador de actividad">
       <h3>${session.groupTitle} · ${session.title}</h3>
       <div class="time" role="timer" aria-label="Tiempo restante de actividad">${clockLabel(this.remaining)}</div>
       <p role="status">${session.status === 'paused' ? 'En pausa; no suma tiempo' : 'En actividad'}</p>
+      <p>${next ? `Después: ${next.title} · ${clockLabel(next.durationSeconds * 1000)}`
+        : 'No quedan actividades siguientes pendientes en este grupo.'}</p>
       <div class="actions">
         <button data-action-help aria-label=${session.status === 'paused' ? 'Reanudar actividad' : 'Pausar actividad'}
           title=${session.status === 'paused' ? 'Reanuda el temporizador de la actividad.' : 'Pausa el temporizador sin sumar tiempo durante la pausa.'}
@@ -561,10 +583,12 @@ export class AjoHabits extends LitElement {
           ${actionButtonContent(session.status === 'paused' ? 'play' : 'pause', session.status === 'paused' ? 'Reanudar' : 'Pausar')}</button>
         <button data-action-help aria-label="Finalizar solo temporizador" title="Detiene el temporizador sin marcar la actividad terminada."
           ?disabled=${this.disabled} @click=${() => this.send('finish', { sessionId: session.id })}>${actionButtonContent('stop', 'Finalizar solo temporizador')}</button>
-        <button class="primary" data-action-help aria-label="Terminada · Guardar y confirmar" title="Solicita confirmación para guardar el tiempo y marcar la actividad terminada hoy."
+        <button class="primary" data-action-help aria-label="Terminada · Guardar y confirmar" title="Confirma la actividad, guarda el tiempo real e inicia la siguiente pendiente del mismo grupo."
           ?disabled=${this.disabled || !activity || !routineScheduledOn(group?.schedule, this.data.today)}
-          @click=${() => this.complete(group, activity)}>${actionButtonContent('check', 'Terminada · Guardar y confirmar')}</button>
+          @click=${() => this.complete(group, activity, true)}>${actionButtonContent('check', 'Terminada · Guardar y confirmar')}</button>
       </div>
+      <p>Al confirmar Terminada desde este contador comienza la siguiente actividad pendiente del grupo.
+        El checkbox solo marca la actividad; Finalizar solo temporizador no inicia otra.</p>
       ${group && !routineScheduledOn(group.schedule, this.data.today)
         ? html`<p>Hoy no corresponde esta rutina. Puedes finalizar el temporizador para guardar el tiempo medido, sin marcarla completada hoy.</p>` : ''}
     </article>`

@@ -180,12 +180,19 @@ temporizador. El orden devuelto por el servidor determina la lista y la siguient
 - Hay **un temporizador de actividad** por usuario, independiente del temporizador previo de tareas libres.
   Nunca se mezclan referencias ni se imputan tiempos de tareas libres a grupos. Pueden coexistir ambos
   temporizadores; el panel identifica explícitamente el de actividades. Dentro de grupos se va una por una.
-  Al terminar se muestra la siguiente; **nunca se autoarranca**.
+  Play y Reanudar llevan el scroll al contador al inicio de Iniciar. Confirmar Terminada desde ese
+  contador inicia la siguiente pendiente del mismo grupo; checkbox, finish y caducidad no autoarrancan.
 - `finish` guarda tiempo, pero no completa la actividad. Llegar a cero guarda la sesión como `expired`,
   también **sin completarla**. `complete` pide confirmación en UI, cierra su temporizador si lo hay,
   permite terminar antes de cero y registra la completitud. Sin temporizador no inventa tiempo: 0 ms
   nuevos. Varias sesiones legítimas de una misma actividad se suman, pero solo una completitud cuenta.
   No se añaden puntos/recompensas ni se duplican logros.
+  El botón del contador envía `complete` con `startNext: true` y `sessionId`: exige que ese temporizador
+  siga activo/en pausa y pertenezca a la actividad. Cierra y completa la actual, y crea una sesión desde
+  cero para la siguiente actividad pendiente posterior en el orden del grupo, en una sola transacción.
+  Omite archivadas y completadas; no vuelve al principio ni salta a otro grupo. Sin siguientes, termina.
+  Un replay del UUID no vuelve a completar ni inicia otra sesión. Si cambió el temporizador responde 409.
+  El checkbox omite esos campos y conserva su comportamiento de solo completar.
 - El check **Terminada hoy** usa `completedToday` de la fecha local actual del backend, no de la
   fecha histórica seleccionada en Panorama ni de almacenamiento decorativo del navegador.
   Requiere la misma confirmación que **Terminada** y se marca solo tras sincronizar la escritura.

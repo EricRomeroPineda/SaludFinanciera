@@ -33,6 +33,54 @@ test('calendar outcomes count required completions, not time or additional archi
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
+test('timer confirmation includes continue intent, while checkbox completion does not', (t) => {
+  let message, sent
+  confirmation(t, (value) => { message = value; return true })
+  const host = { data: { session: { id: 8 } }, send: (...args) => { sent = args } }
+  const group = { id: 1 }, activity = { id: 2, title: 'Leer' }
+  AjoHabits.prototype.complete.call(host, group, activity, true)
+  assert.deepEqual(sent, ['complete', { groupId: 1, activityId: 2, startNext: true, sessionId: 8 }])
+  assert.match(message, /automáticamente la siguiente/)
+  AjoHabits.prototype.complete.call(host, group, activity)
+  assert.deepEqual(sent, ['complete', { groupId: 1, activityId: 2 }])
+  assert.doesNotMatch(message, /automáticamente la siguiente/)
+})
+
+test('Play and continue move to the top routine timer and focus it', async () => {
+  let selected, scrolled, focused
+  const host = {
+    selectTab: (value) => { selected = value },
+    renderRoot: { querySelector: (selector) => {
+      assert.equal(selector, '#routine-timer')
+      return { scrollIntoView: (options) => { scrolled = options }, focus: (options) => { focused = options } }
+    } },
+  }
+  await AjoHabits.prototype.scrollToRoutineTimer.call(host)
+  assert.equal(selected, 'start')
+  assert.deepEqual(scrolled, { block: 'start' })
+  assert.deepEqual(focused, { preventScroll: true })
+})
+
+test('confirmed Play and timer continuation scroll only after refresh; checkbox completion does not', async (t) => {
+  let scrolls = 0
+  t.mock.method(globalThis, 'fetch', async () => json({}))
+  const host = {
+    isConnected: true, data: { version: 1, timezone: 'UTC', session: { id: 8 }, storageKey: 'test' },
+    cancelDrag() {}, clearPending() { this.pending = null },
+    refresh: async () => {}, scrollToRoutineTimer: async () => { scrolls++ },
+  }
+  await AjoHabits.prototype.send.call(host, 'start', { groupId: 1, activityId: 2 })
+  assert.equal(scrolls, 1)
+  await AjoHabits.prototype.send.call(host, 'complete', { groupId: 1, activityId: 2, startNext: true, sessionId: 8 })
+  assert.equal(scrolls, 2)
+  await AjoHabits.prototype.send.call(host, 'complete', { groupId: 1, activityId: 2 })
+  assert.equal(scrolls, 2)
+  host.refresh = async () => { throw new Error('Offline') }
+  await AjoHabits.prototype.send.call(host, 'start', { groupId: 1, activityId: 2 })
+  assert.equal(scrolls, 2)
+  assert.match(host.error, /No se pudo actualizar/)
+})
+
 test('routine form offers all frequencies and saves the selected schedule with the group', () => {
   const instance = component()
   instance.data = data()
@@ -528,7 +576,7 @@ test('early Terminada confirms and sends just one completion, next activity wait
   assert.equal(posts[0].version, 3)
   assert.equal(instance.data.session, null)
   assert.match(flatten(instance.render()), /Siguiente: Caminar/)
-  assert.match(instance.notice, /nunca arranca automáticamente/)
+  assert.match(instance.notice, /checkbox no inicia la siguiente/)
 })
 
 test('daily checkbox confirms intent, restores cancelled state and only checks after backend synchronization', async (t) => {

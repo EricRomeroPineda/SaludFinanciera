@@ -229,8 +229,20 @@ export function applyHabitCommand(state, body, now, storeGroup = null) {
           status: 'running', elapsedMs: 0, startedAtMs: now, createdAtMs: now, endedAtMs: null, date: null, spans: [] })
       } else {
         if (session && (session.groupId !== group.id || session.activityId !== activity.id)) throw invalid('Finaliza el temporizador de la otra actividad primero.', 409)
+        if (body.startNext !== undefined && typeof body.startNext !== 'boolean') throw invalid('Inicio de la siguiente actividad no válido.')
+        if (body.startNext && (!session || session.id !== positiveId(body.sessionId))) {
+          throw invalid('El temporizador ya cambió. Actualiza antes de terminar y continuar.', 409)
+        }
         if (session) closeSession(state, session, now)
         completion(state, group, activity, now)
+        if (body.startNext) {
+          const activities = orderedActivities(group)
+          const next = activities.slice(activities.indexOf(activity) + 1).find((item) =>
+            !state.completions.some((done) => done.activityId === item.id && done.date === localDate(now, zone)))
+          if (next) state.sessions.push({ id: id(state), groupId: group.id, activityId: next.id,
+            title: next.title, groupTitle: group.title, durationSeconds: next.durationSeconds,
+            status: 'running', elapsedMs: 0, startedAtMs: now, createdAtMs: now, endedAtMs: null, date: null, spans: [] })
+        }
       }
     }
   } else if (['pause', 'resume', 'finish'].includes(command)) {

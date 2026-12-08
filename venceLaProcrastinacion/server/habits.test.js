@@ -22,6 +22,54 @@ function fixture(zone = 'America/Mexico_City', start = '2026-12-01T16:00:00Z') {
 }
 const activity = (activityId = 2) => ({ groupId: 1, activityId })
 
+test('timer completion starts the next activity atomically with measured time and idempotent replay', () => {
+  const f = fixture()
+  f.send('start', activity())
+  const sessionId = f.read().session.id
+  f.advance(12000)
+  const body = f.body('complete', { ...activity(), startNext: true, sessionId })
+  applyHabitCommand(f.state, body, f.now)
+  assert.equal(f.state.sessions[0].elapsedMs, 12000)
+  assert.equal(f.state.sessions[0].status, 'finished')
+  assert.equal(f.read().session.activityId, 3)
+  assert.equal(f.read().session.durationSeconds, 300)
+  assert.equal(f.read().session.elapsedMs, 0)
+  assert.equal(f.read().groups[0].activities[0].completedToday, true)
+  const snapshot = structuredClone(f.state)
+  applyHabitCommand(f.state, body, f.now)
+  assert.deepEqual(f.state, snapshot)
+  f.send('complete', { ...activity(3), startNext: true, sessionId: f.read().session.id })
+  assert.equal(f.read().session, null)
+  assert.equal(f.state.days.length, 1)
+})
+
+test('checkbox completion and timer stop never start another activity; stale continue requests are rejected', () => {
+  const f = fixture()
+  f.send('start', activity())
+  const sessionId = f.read().session.id
+  assert.throws(() => f.send('complete', { ...activity(), startNext: true, sessionId: sessionId + 1 }), { statusCode: 409 })
+  assert.throws(() => f.send('complete', { ...activity(), startNext: 'true', sessionId }), { statusCode: 400 })
+  f.send('complete', activity())
+  assert.equal(f.read().session, null)
+  assert.equal(f.state.sessions.length, 1)
+  assert.throws(() => f.send('complete', { ...activity(), startNext: true, sessionId }), { statusCode: 409 })
+  f.send('start', activity(3))
+  f.send('finish', { sessionId: f.read().session.id })
+  assert.equal(f.read().session, null)
+  assert.equal(f.state.completions.length, 1)
+})
+
+test('continue follows group order and skips archived or already completed following activities', () => {
+  const f = fixture()
+  f.send('addActivity', { groupId: 1, title: 'Última', durationSeconds: 60 })
+  f.send('complete', activity(3))
+  f.send('start', activity())
+  f.send('pause', { sessionId: f.read().session.id })
+  f.send('complete', { ...activity(), startNext: true, sessionId: f.read().session.id })
+  assert.equal(f.read().session.title, 'Última')
+  assert.equal(f.read().session.elapsedMs, 0)
+})
+
 test('routine schedules persist and disallow starts or completions outside scheduled local dates', () => {
   const f = fixture()
   const schedule = { frequency: 'yearly', startDate: '2026-12-01', month: 12, day: 2 }
