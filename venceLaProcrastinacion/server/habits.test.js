@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyHabitCommand, dailySpans, expireHabitSession, habitsSnapshot, initialHabits, localDate,
-  reportDate, sessionElapsed, timezone } from './habits.js'
+  purgeArchivedGroups, reportDate, sessionElapsed, timezone } from './habits.js'
 
 function fixture(zone = 'America/Mexico_City', start = '2026-12-01T16:00:00Z') {
   let state = initialHabits(), now = Date.parse(start), count = 0
@@ -149,7 +149,7 @@ test('all activities required, no invented time, idempotent completions and nonc
   assert.equal(f.read().report.length, 2)
 })
 
-test('editing/adding/archiving never rewrites achieved snapshots, titles or old session times', () => {
+test('activity changes preserve snapshots and sessions until the group is deleted', () => {
   const f = fixture()
   f.send('start', activity())
   f.advance(6000)
@@ -167,9 +167,41 @@ test('editing/adding/archiving never rewrites achieved snapshots, titles or old 
   f.send('archiveActivity', activity())
   f.send('archiveGroup', { groupId: 1 })
   assert.equal(f.read().groups.length, 0)
-  assert.equal(f.read().report[0].elapsedMs, 6000)
-  assert.deepEqual(f.state.days[0], snapshot)
-  assert.equal(f.read().achieved[0].title, 'Mi mañana')
+  assert.deepEqual(f.read().report, [])
+  assert.deepEqual(f.state.days, [])
+  assert.deepEqual(f.read().achieved, [])
+  assert.deepEqual(f.state.sessions, [])
+  assert.deepEqual(f.state.completions, [])
+})
+
+test('group deletion removes every date, preserves other groups and remains idempotent after reload', () => {
+  const f = fixture()
+  f.send('completeGroup', { groupId: 1 })
+  f.advance(86400000)
+  f.send('start', activity())
+  f.advance(10000)
+  f.send('completeGroup', { groupId: 1 })
+  f.send('createGroup', { title: 'Conservar', goalDays: 2 })
+  const other = f.state.groups.find((group) => group.title === 'Conservar')
+  f.send('addActivity', { groupId: other.id, title: 'Seguir', durationSeconds: 60 })
+  f.send('completeGroup', { groupId: other.id })
+  const remaining = Object.fromEntries(['groups', 'sessions', 'completions', 'days'].map((key) =>
+    [key, structuredClone(f.state[key].filter((item) => (key === 'groups' ? item.id : item.groupId) === other.id))]))
+  const deletion = f.body('archiveGroup', { groupId: 1 })
+  applyHabitCommand(f.state, deletion, f.now)
+  for (const key of Object.keys(remaining)) assert.deepEqual(f.state[key], remaining[key])
+  const saved = structuredClone(f.state)
+  applyHabitCommand(f.state, deletion, f.now)
+  assert.deepEqual(f.state, saved)
+})
+
+test('legacy archived groups and their evidence are purged once, without touching active groups', () => {
+  const f = fixture()
+  f.send('completeGroup', { groupId: 1 })
+  f.state.groups[0].archived = true
+  assert.equal(purgeArchivedGroups(f.state), true)
+  for (const key of ['groups', 'sessions', 'completions', 'days']) assert.deepEqual(f.state[key], [])
+  assert.equal(purgeArchivedGroups(f.state), false)
 })
 
 test('active/paused sessions prevent archive and activity edits; another activity cannot steal the running timer', () => {

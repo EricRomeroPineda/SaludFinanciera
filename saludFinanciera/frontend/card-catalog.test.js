@@ -37,6 +37,18 @@ test('menu entry and administrative screen are available only to admins, without
   assert.match(text(inicio.render.call({ ...normal, user: { role: 'admin' }, activeSection: 'card-catalog' })), /<card-catalog-admin>/)
 })
 
+test('menu orders active sections first and blocks storage with a maintenance notice', () => {
+  const host = { user: { id: 7, role: 'usuario' }, renderHeader: () => '' }
+  const markup = text(inicio.renderMenu.call(host))
+  assert.ok(markup.indexOf('<strong>Rutinas</strong>') < markup.indexOf('<strong>Almacenamiento</strong>'))
+  assert.match(markup, /En mantenimiento/)
+  assert.match(markup, /disabled=true[\s\S]*Almacenamiento: temporalmente deshabilitado/)
+  const screen = text(inicio.render.call({ ...host, activeSection: 'storage' }))
+  assert.match(screen, /Almacenamiento · En mantenimiento/)
+  assert.match(screen, /Tus archivos se conservan/)
+  assert.doesNotMatch(screen, /<private-storage/)
+})
+
 test('optional image uses 80px square contain styling and is invisible until successfully loaded', () => {
   const styles = components.get('card-catalog-image').styles.cssText
   assert.match(styles, /:host \{ display: none;/)

@@ -21,6 +21,18 @@ test('calendar outcomes count required completions, not time or additional archi
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
+test('group deletion explicitly confirms permanent removal of all evidence; cancel sends nothing', (t) => {
+  let question, command
+  confirmation(t, (message) => { question = message; return false })
+  const host = { send: (...args) => { command = args } }
+  AjoHabits.prototype.archive.call(host, { id: 1, title: 'Mañana' })
+  assert.match(question, /definitivamente.*sesiones, registros y logros.*No se puede deshacer/)
+  assert.equal(command, undefined)
+  globalThis.confirm = () => true
+  AjoHabits.prototype.archive.call(host, { id: 1, title: 'Mañana' })
+  assert.deepEqual(command, ['archiveGroup', { groupId: 1 }])
+})
+
 test('routine and activity cards keep compact portrait widths without clipping expanded content', () => {
   const styles = AjoHabits.styles.cssText
   assert.match(styles, /repeat\(auto-fill, minmax\(min\(100%, 220px\), 250px\)\)/)

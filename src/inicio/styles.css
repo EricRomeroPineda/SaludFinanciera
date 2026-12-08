@@ -167,6 +167,8 @@ a { color: inherit; text-decoration: none; }
 .section-menu-link { padding: 8px 0; border: 0; background: transparent; color: var(--green); font: inherit; font-size: 13px; font-weight: 700; text-align: left; }
 .section-menu-link:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .section-menu-enter::after { content: ''; position: absolute; inset: 0; border-radius: 14px; cursor: pointer; }
+.section-menu-enter:disabled { color: var(--muted); cursor: not-allowed; }
+.section-menu-enter:disabled::after { cursor: not-allowed; pointer-events: none; }
 .section-menu-enter:focus-visible { outline: none; }
 .section-menu-enter:focus-visible::after { outline: 2px solid var(--green); outline-offset: 3px; }
 .section-menu-admin-button { position: relative; z-index: 1; padding: 10px 14px; border: 1px solid var(--green); border-radius: 8px; background: var(--soft); color: var(--green); font: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; }

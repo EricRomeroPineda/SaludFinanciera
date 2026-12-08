@@ -51,6 +51,19 @@ export const sessionElapsed = (session, now) => Math.min(session.durationSeconds
   session.elapsedMs + (session.status === 'running' ? Math.max(0, now - session.startedAtMs) : 0))
 const currentSession = (state) => state.sessions.find((session) => active(session))
 
+export function purgeArchivedGroups(state) {
+  const ids = new Set(state.groups.filter((group) => group.archived).map((group) => group.id))
+  if (!ids.size) return false
+  if (state.sessions.some((session) => ids.has(session.groupId) && active(session))) {
+    throw invalid('Finaliza el temporizador del grupo antes de eliminar sus registros.', 409)
+  }
+  state.groups = state.groups.filter((group) => !ids.has(group.id))
+  state.sessions = state.sessions.filter((item) => !ids.has(item.groupId))
+  state.completions = state.completions.filter((item) => !ids.has(item.groupId))
+  state.days = state.days.filter((item) => !ids.has(item.groupId))
+  return true
+}
+
 function closeSession(state, session, now, status = 'finished') {
   recordSpan(session, now)
   session.elapsedMs = sessionElapsed(session, now)
@@ -149,6 +162,7 @@ export function applyHabitCommand(state, body, now, storeGroup = null) {
     } else if (command === 'archiveGroup') {
       if (session?.groupId === group.id) throw invalid('Finaliza el temporizador del grupo antes de eliminarlo.', 409)
       group.archived = true
+      purgeArchivedGroups(state)
     } else if (command === 'addActivity') {
       normalizeOrder(group)
       group.activities.push({ id: id(state), title: text(body.title, 160, 'Actividad'),
