@@ -1,5 +1,6 @@
 import { dailySpans, localDate, reportDate, timezone } from './habits.js'
 import { invalid } from './timer.js'
+import { routineScheduledOn } from '../../shared/routine-schedule.js'
 
 export function reportMonth(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}$/.test(value) || value.startsWith('0000')) throw invalid('Mes no válido.')
@@ -70,14 +71,14 @@ export function habitsOverview(state, now, zone, month) {
     const recorded = [...(rows.get(date)?.values() || [])]
     const snapshots = state.days.filter((day) => day.date === date)
     const ids = new Set([
-      ...state.groups.filter((group) => !group.archived).map((group) => group.id),
+      ...state.groups.filter((group) => !group.archived && routineScheduledOn(group.schedule, date)).map((group) => group.id),
       ...recorded.map((entry) => entry.groupId), ...snapshots.map((day) => day.groupId),
     ])
     const groups = [...ids].map((groupId) => {
       const current = state.groups.find((group) => group.id === groupId)
       const snapshot = snapshots.find((day) => day.groupId === groupId)
       const records = recorded.filter((entry) => entry.groupId === groupId)
-      const currentActivities = current && !current.archived
+      const currentActivities = current && !current.archived && routineScheduledOn(current.schedule, date)
         ? current.activities.filter((item) => !item.archived).sort((a, b) => a.position - b.position || a.id - b.id) : []
       const required = snapshot?.activities || currentActivities
       const activities = required.map((item) => {

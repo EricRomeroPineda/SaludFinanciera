@@ -21,6 +21,41 @@ test('calendar outcomes count required completions, not time or additional archi
 
 globalThis.customElements = { define() {} }
 const { AjoHabits } = await import('./habits.js')
+test('routine form offers all frequencies and saves the selected schedule with the group', () => {
+  const instance = component()
+  instance.data = data()
+  let sent
+  instance.send = (...args) => { sent = args }
+  const schedule = { frequency: 'once', startDate: '2026-12-01', date: '2027-03-14' }
+  instance.groupDraft = { title: 'Cumpleaños', goalDays: 1, schedule }
+  const markup = flatten(instance.renderGroupForm())
+  for (const label of ['Diaria', 'Semanal', 'Mensual', 'Anual', 'Fecha única']) assert.ok(markup.includes(label))
+  bindings(instance.renderGroupForm()).find((binding) => binding.event === 'submit')
+    .handler({ preventDefault() {}, currentTarget: { reportValidity: () => true } })
+  assert.deepEqual(sent, ['createGroup', { groupId: undefined, title: 'Cumpleaños', goalDays: 1, schedule }])
+  sent = null
+  instance.groupDraft = { ...instance.groupDraft, schedule: { ...schedule, frequency: 'weekly', weekdays: [] } }
+  bindings(instance.renderGroupForm()).find((binding) => binding.event === 'submit')
+    .handler({ preventDefault() {}, currentTarget: { reportValidity: () => true } })
+  assert.equal(sent, null)
+  assert.match(instance.error, /Revisa la programación/)
+})
+
+test('Panorama and Start show today schedules while management retains all routines', () => {
+  const instance = component()
+  instance.data = data()
+  const group = instance.data.groups[0]
+  group.schedule = { frequency: 'once', startDate: '2026-12-01', date: '2026-12-25' }
+  const view = flatten(instance.render())
+  const overview = view.slice(view.indexOf('id="panel-overview"'), view.indexOf('id="panel-start"'))
+  const start = view.slice(view.indexOf('id="panel-start"'), view.indexOf('id="panel-manage"'))
+  const manage = view.slice(view.indexOf('id="panel-manage"'), view.indexOf('<dialog'))
+  assert.doesNotMatch(overview, /class="routine-shortcut"/)
+  assert.doesNotMatch(start, /data-group-id=1/)
+  assert.match(manage, /data-group-id=1/)
+  assert.match(manage, /Fecha única · 2026-12-25/)
+})
+
 test('group deletion explicitly confirms permanent removal of all evidence; cancel sends nothing', (t) => {
   let question, command
   confirmation(t, (message) => { question = message; return false })

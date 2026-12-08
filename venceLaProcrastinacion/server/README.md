@@ -111,8 +111,8 @@ Todas las rutas requieren la cookie de sesión habitual, mediante `getUserId`:
 
   | Comando | Campos |
   | --- | --- |
-  | `createGroup` | `title`, `goalDays` |
-  | `editGroup` | `groupId`, `title`, `goalDays` |
+  | `createGroup` | `title`, `goalDays`, `schedule` |
+  | `editGroup` | `groupId`, `title`, `goalDays`, `schedule` |
   | `archiveGroup` | `groupId` |
   | `addActivity` | `groupId`, `title`, `durationSeconds` |
   | `editActivity` | `groupId`, `activityId`, `title`, `durationSeconds`, `position` |
@@ -125,6 +125,27 @@ Todas las rutas requieren la cookie de sesión habitual, mediante `getUserId`:
 
 Nombres: grupo 1–120 caracteres; actividad 1–160. Meta: entero 1–3650 días (21 inicial es solo
 un valor editable, no una promesa). Duración API: segundos enteros 60–14400; UI: minutos 1–240.
+
+`schedule` se persiste dentro del JSON existente; no necesita SQL. Admite:
+
+```json
+{ "frequency": "daily", "startDate": "2026-12-07" }
+{ "frequency": "weekly", "startDate": "2026-12-07", "weekdays": [1, 3, 7] }
+{ "frequency": "monthly", "startDate": "2026-12-07", "day": 31 }
+{ "frequency": "yearly", "startDate": "2026-12-07", "month": 2, "day": 29 }
+{ "frequency": "once", "startDate": "2026-12-07", "date": "2027-03-14" }
+```
+
+Cada línea es un objeto de ejemplo independiente. Semana: lunes=1 a domingo=7, sin duplicados y con al menos un día.
+Fecha única debe ser igual o posterior al inicio. Las fechas inexistentes en mensual/anual se ajustan al último
+día del mes. `schedule` omitido conserva compatibilidad: grupos antiguos sin programación son diarios; una
+edición que omite el campo no borra la configuración guardada. Las nuevas importaciones son diarias desde hoy.
+`scheduledToday` en cada grupo de la respuesta permite distinguir los días libres. `start`, `complete` y
+`completeGroup` rechazan fechas no programadas con 409 usando la zona horaria del registro. El calendario
+solo evalúa actividades actuales en días programados, pero conserva sesiones y snapshots reales de otras fechas.
+Editar el horario no cambia logros existentes ni permite reconstruir horarios históricos anteriores.
+No se cambia la programación durante un temporizador activo/pausado; sí se puede finalizar ese temporizador.
+
 Orden API: entero 1–100000, limitado a la última posición disponible si supera el tamaño del grupo.
 `editActivity` y `reorderActivity` insertan la actividad en esa posición y desplazan las demás;
 normalizan las posiciones activas a 1…N sin empates, en una sola escritura transaccional.

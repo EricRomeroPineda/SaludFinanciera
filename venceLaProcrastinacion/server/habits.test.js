@@ -22,6 +22,33 @@ function fixture(zone = 'America/Mexico_City', start = '2026-12-01T16:00:00Z') {
 }
 const activity = (activityId = 2) => ({ groupId: 1, activityId })
 
+test('routine schedules persist and disallow starts or completions outside scheduled local dates', () => {
+  const f = fixture()
+  const schedule = { frequency: 'yearly', startDate: '2026-12-01', month: 12, day: 2 }
+  f.send('editGroup', { groupId: 1, title: 'Cumpleaños', goalDays: 1, schedule })
+  assert.deepEqual(f.state.groups[0].schedule, schedule)
+  assert.equal(f.read().groups[0].scheduledToday, false)
+  for (const command of ['start', 'complete', 'completeGroup']) {
+    assert.throws(() => f.send(command, activity()), { statusCode: 409 })
+  }
+  f.advance(86400000)
+  assert.equal(f.read().groups[0].scheduledToday, true)
+  f.send('completeGroup', { groupId: 1 })
+  assert.deepEqual(f.read().groups[0].achievedDays, ['2026-12-02'])
+  assert.throws(() => f.send('editGroup', { groupId: 1, title: 'Mal', goalDays: 1,
+    schedule: { ...schedule, month: 13 } }), { statusCode: 400 })
+})
+
+test('creating a scheduled group validates input and cannot change its schedule during an active timer', () => {
+  const f = fixture()
+  const schedule = { frequency: 'daily', startDate: '2026-12-01' }
+  f.send('createGroup', { title: 'Diaria nueva', goalDays: 21, schedule })
+  assert.deepEqual(f.state.groups[1].schedule, schedule)
+  f.send('start', activity())
+  assert.throws(() => f.send('editGroup', { groupId: 1, title: 'Mi mañana', goalDays: 21,
+    schedule: { frequency: 'once', startDate: '2026-12-01', date: '2026-12-05' } }), { statusCode: 409 })
+})
+
 test('uncomplete revokes only today, preserves real sessions and other snapshots, and recompletion restores one achievement', () => {
   const f = fixture()
   f.send('completeGroup', { groupId: 1 })

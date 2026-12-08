@@ -5,6 +5,7 @@ import { renderOverview } from './overview-view.js'
 import { renderGroupProgress } from './group-progress.js'
 import { actionButtonContent, actionHelpRegion, ActionHelpController, actionIconStyles } from './action-icons.js'
 import { EditorDialogController, editorDialogStyles } from './editor-dialog.js'
+import { routineFrequencies, routineWeekdays, routineScheduledOn, routineScheduleLabel, validRoutineSchedule } from '../../shared/routine-schedule.js'
 import './store.js'
 
 const tabs = [
@@ -33,8 +34,11 @@ export class AjoHabits extends LitElement {
     p { line-height: 1.6; overflow-wrap: anywhere; }
     small, .muted { color: var(--muted); }
     label { display: grid; gap: 6px; margin: 12px 0; font-weight: 600; }
-    input, button { font: inherit; }
-    input { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--page); }
+    input, select, button { font: inherit; }
+    input, select { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--page); }
+    .schedule-weekdays { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .schedule-weekdays label { display: flex; align-items: center; gap: 8px; margin: 0; }
+    .schedule-weekdays input { width: 22px; height: 22px; }
     button { min-height: 44px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--soft); cursor: pointer; }
     button:disabled { opacity: .6; cursor: not-allowed; }
     .primary { background: var(--green); color: var(--on-accent, #fff); font-weight: 700; }
@@ -270,6 +274,10 @@ export class AjoHabits extends LitElement {
     if (this.date !== this.data.today || this.disabled || this.data.session) return
     group = this.data.groups.find((item) => item.id === group.id)
     if (!group) { this.error = 'La rutina ya no está disponible. Actualiza los datos.'; return }
+    if (!routineScheduledOn(group.schedule, this.data.today)) {
+      this.error = 'Esta rutina no está programada para hoy.'
+      return
+    }
     const activity = group.activities.find((item) => !item.archived && !item.completedToday)
     if (!activity) return
     this.selectTab('start')
@@ -454,19 +462,60 @@ export class AjoHabits extends LitElement {
 
   renderGroupForm() {
     const draft = this.groupDraft
+    const schedule = draft.schedule || { frequency: 'daily', startDate: this.data.today }
+    const changeSchedule = (fields) => { this.groupDraft = { ...this.groupDraft, schedule: { ...schedule, ...fields } } }
     return html`<form @submit=${(event) => {
       event.preventDefault()
       if (event.currentTarget?.reportValidity?.() === false) return
-      return this.send(draft.id ? 'editGroup' : 'createGroup', { groupId: draft.id, title: draft.title, goalDays: Number(draft.goalDays) })
+      if (!validRoutineSchedule(schedule)) {
+        this.error = 'Revisa la programación: selecciona los días y completa las fechas.'
+        return
+      }
+      return this.send(draft.id ? 'editGroup' : 'createGroup', { groupId: draft.id, title: draft.title, goalDays: Number(draft.goalDays), schedule })
     }}>
       <label>Nombre del grupo<input required maxlength="120" .value=${draft.title} ?disabled=${this.disabled}
         @input=${(event) => { this.groupDraft = { ...draft, title: event.target.value } }} /></label>
       <label>Meta de días acumulados<input type="number" min="1" max="3650" step="1" required
         .value=${String(draft.goalDays)} ?disabled=${this.disabled}
         @input=${(event) => { this.groupDraft = { ...draft, goalDays: event.target.value } }} /></label>
+      <label>Frecuencia de la rutina
+        <select .value=${schedule.frequency} ?disabled=${this.disabled} @change=${(event) => {
+          this.groupDraft = { ...this.groupDraft, schedule: { frequency: event.target.value,
+            startDate: schedule.startDate, weekdays: [], day: 1, month: 1, date: schedule.startDate } }
+        }}>
+          ${Object.entries(routineFrequencies).map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+        </select>
+      </label>
+      <label>Fecha de inicio<input type="date" required .value=${schedule.startDate}
+        ?disabled=${this.disabled} @input=${(event) => changeSchedule({ startDate: event.target.value })} /></label>
+      ${schedule.frequency === 'weekly' ? html`<fieldset class="schedule-weekdays" ?disabled=${this.disabled}>
+        <legend>Días de la semana · selecciona uno o varios</legend>
+        ${routineWeekdays.map((label, index) => html`<label>
+          <input type="checkbox" .checked=${schedule.weekdays.includes(index + 1)} @change=${(event) => {
+            changeSchedule({ weekdays: event.target.checked ? [...schedule.weekdays, index + 1].sort((a, b) => a - b)
+              : schedule.weekdays.filter((day) => day !== index + 1) })
+          }} />${label}</label>`)}
+      </fieldset>` : ''}
+      ${schedule.frequency === 'monthly' ? html`<label>Día del mes
+        <input type="number" required min="1" max="31" step="1" .value=${String(schedule.day)}
+          ?disabled=${this.disabled} @input=${(event) => changeSchedule({ day: Number(event.target.value) })} />
+      </label>` : ''}
+      ${schedule.frequency === 'yearly' ? html`<label>Mes y día · el año no se usa para la repetición
+        <input type="date" required .value=${`2000-${String(schedule.month).padStart(2, '0')}-${String(schedule.day).padStart(2, '0')}`}
+          ?disabled=${this.disabled} @input=${(event) => {
+            const [, month, day] = event.target.value.split('-')
+            changeSchedule({ month: Number(month), day: Number(day) })
+          }} />
+      </label>` : ''}
+      ${schedule.frequency === 'once' ? html`<label>Fecha de la rutina
+        <input type="date" required min=${schedule.startDate} .value=${schedule.date}
+          ?disabled=${this.disabled} @input=${(event) => changeSchedule({ date: event.target.value })} />
+      </label>` : ''}
+      <p class="muted">Solo aparece como pendiente en los días programados, desde la fecha de inicio.
+        En meses cortos se usa el último día del mes. No se inicia ni se completa automáticamente.</p>
       <div class="actions"><button type="submit" data-action-help aria-label="Guardar grupo"
-        title=${draft.id ? 'Guarda el nombre y la meta de días del grupo.' : 'Crea un grupo con el nombre y la meta de días indicados.'}
-        ?disabled=${this.disabled}>${actionButtonContent('save', 'Guardar grupo')}</button>
+        title=${draft.id ? 'Guarda el nombre, la meta y la programación del grupo.' : 'Crea un grupo con el nombre, la meta y la programación indicados.'}
+        ?disabled=${this.disabled || !draft.title.trim() || !validRoutineSchedule(schedule)}>${actionButtonContent('save', 'Guardar grupo')}</button>
         <button type="button" data-action-help aria-label="Cancelar edición del grupo" title="Cierra el formulario sin guardar; conserva el borrador." ?disabled=${this.busy}
           @click=${(event) => this.editorDialog.close(event)}>${actionButtonContent('x', 'Cancelar edición')}</button></div>
     </form>`
@@ -513,8 +562,11 @@ export class AjoHabits extends LitElement {
         <button data-action-help aria-label="Finalizar solo temporizador" title="Detiene el temporizador sin marcar la actividad terminada."
           ?disabled=${this.disabled} @click=${() => this.send('finish', { sessionId: session.id })}>${actionButtonContent('stop', 'Finalizar solo temporizador')}</button>
         <button class="primary" data-action-help aria-label="Terminada · Guardar y confirmar" title="Solicita confirmación para guardar el tiempo y marcar la actividad terminada hoy."
-          ?disabled=${this.disabled || !activity} @click=${() => this.complete(group, activity)}>${actionButtonContent('check', 'Terminada · Guardar y confirmar')}</button>
+          ?disabled=${this.disabled || !activity || !routineScheduledOn(group?.schedule, this.data.today)}
+          @click=${() => this.complete(group, activity)}>${actionButtonContent('check', 'Terminada · Guardar y confirmar')}</button>
       </div>
+      ${group && !routineScheduledOn(group.schedule, this.data.today)
+        ? html`<p>Hoy no corresponde esta rutina. Puedes finalizar el temporizador para guardar el tiempo medido, sin marcarla completada hoy.</p>` : ''}
     </article>`
   }
 
@@ -527,6 +579,7 @@ export class AjoHabits extends LitElement {
       preview.splice(drag.position - 1, 0, drag.activityId)
     }
     const next = activities.find((item) => !item.completedToday)
+    const unavailableToday = !routineScheduledOn(group.schedule, this.data.today)
     const locked = this.data.session?.groupId === group.id
     const key = manage ? `manage:${group.id}` : group.id
     const collapsed = this.collapsedGroups.includes(key)
@@ -551,16 +604,18 @@ export class AjoHabits extends LitElement {
           }}>${actionButtonContent('plus', 'Agregar actividad')}</button>
           <button class="action-edit" data-action-help title="Abre el nombre y la meta de días de este grupo para editarlos." ?disabled=${this.disabled} aria-label=${`Editar grupo: ${group.title}`}
             @click=${(event) => {
-              if (this.groupDraft.id !== group.id) this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays }
+              if (this.groupDraft.id !== group.id) this.groupDraft = { id: group.id, title: group.title, goalDays: group.goalDays,
+                schedule: group.schedule ? structuredClone(group.schedule) : { frequency: 'daily', startDate: this.data.today } }
               this.editor = 'group'; this.editorDialog.open(event)
             }}>${actionButtonContent('edit', 'Editar grupo')}</button>
           <button class="action-delete" data-action-help title="Solicita confirmación para eliminar definitivamente el grupo y todos sus registros y logros." ?disabled=${this.disabled || locked} aria-label=${`Eliminar grupo: ${group.title}`} @click=${() => this.archive(group)}>${actionButtonContent('trash', 'Eliminar grupo')}</button>
         ` : ''}
         </div>
       </div>
+      <p class="muted">${routineScheduleLabel(group.schedule)}${unavailableToday ? ' · No corresponde hoy' : ''}</p>
       ${collapsed ? renderGroupProgress(group, true) : ''}
       ${!manage && collapsed ? html`<button class="primary shortcut-button"
-        ?disabled=${this.disabled || !!this.data.session || !next} @click=${() => this.startRoutine(group)}>
+        ?disabled=${this.disabled || unavailableToday || !!this.data.session || !next} @click=${() => this.startRoutine(group)}>
         ${actionButtonContent('play', next ? 'Iniciar rutina' : 'Rutina completada')}</button>` : ''}
       <div id=${`group-details-${manage ? 'manage-' : ''}${group.id}`} ?hidden=${collapsed}>
       ${!manage ? html`
@@ -568,7 +623,7 @@ export class AjoHabits extends LitElement {
         <div class="actions">
           <button class="icon" data-action-help aria-label="Completar grupo" title=${`Completar grupo: ${group.title}. Marca todas las actividades como terminadas hoy, con confirmación. Sin temporizador no añade tiempo.`}
             aria-describedby=${`complete-group-help-${group.id}`}
-            ?disabled=${this.disabled || !group.activities.length || !next || (!!this.data.session && !locked)}
+            ?disabled=${this.disabled || unavailableToday || !group.activities.length || !next || (!!this.data.session && !locked)}
             @click=${() => this.completeGroup(group)}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 2h2v2h14l-3 5 3 5H6v8H4zm2 4v6h10.5l-1.8-3 1.8-3z" /></svg>
           </button>
@@ -576,7 +631,7 @@ export class AjoHabits extends LitElement {
         </div>` : ''}
       ${!manage ? html`${next ? html`<p><strong>Siguiente: ${next.title}</strong> · ${next.durationSeconds / 60} min</p>
         <button class="primary" data-action-help aria-label=${`Iniciar siguiente actividad: ${next.title}`} title="Inicia el temporizador de la primera actividad pendiente de este grupo."
-          ?disabled=${this.disabled || !!this.data.session}
+          ?disabled=${this.disabled || unavailableToday || !!this.data.session}
           @click=${() => this.send('start', { groupId: group.id, activityId: next.id })}>${actionButtonContent('play', 'Iniciar siguiente actividad')}</button>`
         : html`<p>${group.activities.length ? 'Todas las actividades de hoy están terminadas.' : 'Agrega actividades en Agregar y editar: un grupo vacío no suma días.'}</p>`}` : ''}
       ${manage ? html`<p id=${`reorder-help-${group.id}`}>Mantén presionado y arrastra los cuadritos arriba o abajo dentro del grupo.
@@ -590,13 +645,13 @@ export class AjoHabits extends LitElement {
           <strong>${activity.title}</strong> · ${activity.durationSeconds / 60} min · ${activity.completedToday ? 'Terminada hoy' : 'Pendiente hoy'}
           <div class="actions">
             ${!manage ? html`<label class="completion-check"><input type="checkbox" .checked=${activity.completedToday}
-              ?disabled=${this.disabled || (!activity.completedToday && !!this.data.session && !activityLocked)}
+              ?disabled=${this.disabled || (!activity.completedToday && (unavailableToday || !!this.data.session && !activityLocked))}
               aria-label=${`Terminada hoy: ${activity.title}`} @change=${(event) => {
                 event.target.checked = activity.completedToday
                 if (activity.completedToday) this.uncomplete(group, activity)
                 else this.complete(group, activity)
               }} />Terminada hoy</label>
-            <button data-action-help title="Inicia el temporizador de esta actividad con su duración asignada." ?disabled=${this.disabled || !!this.data.session || activity.completedToday}
+            <button data-action-help title="Inicia el temporizador de esta actividad con su duración asignada." ?disabled=${this.disabled || unavailableToday || !!this.data.session || activity.completedToday}
               aria-label=${`Iniciar: ${activity.title}`} @click=${() => this.send('start', { groupId: group.id, activityId: activity.id })}>${actionButtonContent('play', 'Iniciar actividad')}</button>` : html`
             <button class="icon grip" data-action-help ?disabled=${this.disabled || group.archived} aria-label=${`Mover actividad: ${activity.title}. Mantén presionado y arrastra; o pulsa para usar Subir/Bajar`}
               title="Mantén presionado y arrastra para mover dentro del grupo; o pulsa para abrir los controles Subir/Bajar." aria-expanded=${moving ? 'true' : 'false'}
@@ -659,7 +714,10 @@ export class AjoHabits extends LitElement {
         <p class="muted">El temporizador de grupos es independiente del de tareas libres.
           Llegar a cero guarda tiempo, pero no confirma Terminada. Cambiar de pestaña no detiene los temporizadores.</p>
         ${this.renderSession()}
-        <div class="routine-grid">${this.data?.groups.map((group) => this.renderGroup(group))}</div>
+        <div class="routine-grid">${this.data?.groups.filter((group) => routineScheduledOn(group.schedule, this.data.today) ||
+          this.data.session?.groupId === group.id).map((group) => this.renderGroup(group))}</div>
+        ${this.data && !this.data.groups.some((group) => routineScheduledOn(group.schedule, this.data.today))
+          ? html`<p>No hay rutinas programadas para hoy. Puedes consultar o cambiar las demás en Agregar y editar.</p>` : ''}
         ${this.data && !this.data.groups.length ? html`<p>Crea grupos y actividades en Agregar y editar.</p>` : ''}
         <slot name="task-focus"></slot>
       </section>

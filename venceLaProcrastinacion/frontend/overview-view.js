@@ -1,6 +1,7 @@
 import { html, svg } from 'lit'
 import { renderGroupProgress } from './group-progress.js'
 import { actionButtonContent } from './action-icons.js'
+import { routineScheduledOn, routineScheduleLabel } from '../../shared/routine-schedule.js'
 
 export function shiftMonth(month, offset) {
   const date = new Date(`${month}-01T12:00:00Z`)
@@ -26,6 +27,7 @@ export function renderOverview(host) {
   const overview = host.data?.overview
   if (!overview) return html`<p>Sincroniza para consultar el panorama.</p>`
   const selected = overview.days.find((day) => day.date === host.date)
+  const todayGroups = host.data.groups.filter((group) => routineScheduledOn(group.schedule, host.data.today))
   const maximum = Math.max(1, ...overview.days.map((day) => day.elapsedMs))
   const cells = [...Array(calendarOffset(overview.month)).fill(null), ...overview.days]
   while (cells.length % 7) cells.push(null)
@@ -33,9 +35,10 @@ export function renderOverview(host) {
     <h2>Panorama</h2>
     <p class="today-highlight">Zona horaria del registro: <strong>${host.data.timezone}</strong> · Hoy: <strong>${host.data.today}</strong></p>
     <h3>Rutinas para hoy</h3>
-    <div class="routine-grid">${host.data.groups.map((group) => html`<article class="routine-shortcut">
+    <div class="routine-grid">${todayGroups.map((group) => html`<article class="routine-shortcut">
       <div class="group-heading">${group.imageUrl ? html`<img class="group-photo" src=${group.imageUrl} alt="" />` : ''}
         <h4>${group.title}</h4></div>
+      <p class="muted">${routineScheduleLabel(group.schedule)}</p>
       <p>${group.activities.filter((activity) => !activity.archived && !activity.completedToday).length} actividades pendientes hoy</p>
       <button class="primary shortcut-button" ?disabled=${host.disabled || !!host.data.session ||
         !group.activities.some((activity) => !activity.archived && !activity.completedToday)}
@@ -46,7 +49,7 @@ export function renderOverview(host) {
       <button class="shortcut-button" ?disabled=${host.taskStartDisabled}
         @click=${() => host.startFreeTask(task)}>${actionButtonContent('play', 'Iniciar tarea')}</button>
     </article>`)}</div>
-    ${!host.data.groups.length && !host.tasks.some((task) => !task.completed) ? html`<p>Agrega una rutina o una tarea para comenzar.</p>` : ''}
+    ${!todayGroups.length ? html`<p>No hay rutinas programadas para hoy. Las demás siguen en Agregar y editar.</p>` : ''}
     <div class="actions" aria-label="Navegar por mes">
       <button data-action-help title="Muestra el panorama y el calendario del mes anterior." ?disabled=${host.busy || host.syncing} aria-label="Mes anterior"
         @click=${() => host.selectMonth(shiftMonth(overview.month, -1))}>${actionButtonContent('left', 'Mes anterior')}</button>
@@ -103,6 +106,8 @@ export function renderOverview(host) {
             aria-label=${`${day.date}: ${dayStatusLabel[routineDayStatus(day, host.data.today)]}, ${day.achieved} grupos logrados, ${day.completed} actividades completadas, ${host.timeLabel(day.elapsedMs)}`}
             @click=${() => host.selectDay(day.date)}>
             ${Number(day.date.slice(-2))}<small>${({ complete: '✓', partial: '●', none: '✕', future: '—', empty: '—' })[routineDayStatus(day, host.data.today)]}</small>
+            ${day.groups.some((group) => group.activities.some((activity) => activity.required))
+              ? html`<small>${day.groups.filter((group) => group.activities.some((activity) => activity.required)).length} rut.</small>` : ''}
           </button>` : ''}</td>`)}
       </tr>`)}</tbody>
     </table>

@@ -18,6 +18,24 @@ function fixture(start = '2026-12-01T16:00:00Z') {
 }
 const activity = { groupId: 1, activityId: 2 }
 
+test('calendar evaluates only scheduled dates, leaves off days neutral and preserves recorded snapshots after schedule changes', () => {
+  const f = fixture()
+  f.send('editGroup', { groupId: 1, title: 'Los martes', goalDays: 21,
+    schedule: { frequency: 'weekly', startDate: '2026-12-01', weekdays: [2] } })
+  let overview = f.read()
+  assert.equal(overview.days[0].groups.length, 1)
+  assert.equal(overview.days[1].groups.length, 0)
+  assert.equal(overview.days[7].groups.length, 1)
+  f.send('completeGroup', { groupId: 1 })
+  f.send('editGroup', { groupId: 1, title: 'Otra fecha', goalDays: 21,
+    schedule: { frequency: 'once', startDate: '2026-12-01', date: '2026-12-25' } })
+  overview = f.read()
+  assert.equal(overview.days[0].groups[0].snapshot, true)
+  assert.equal(overview.days[0].groups[0].title, 'Los martes')
+  assert.equal(overview.days[7].groups.length, 0)
+  assert.equal(overview.days[24].groups.length, 1)
+})
+
 test('monthly projection counts exact partial time, excludes pauses and lists every missing activity/group', () => {
   const f = fixture()
   f.send('createGroup', { title: 'Sin registros', goalDays: 3 })

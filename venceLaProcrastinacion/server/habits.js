@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { invalid, positiveId, text } from './timer.js'
+import { validRoutineSchedule, routineScheduledOn } from '../../shared/routine-schedule.js'
 
 export function timezone(value) {
   if (typeof value !== 'string' || value.length > 100 || /^[+-]/.test(value)) throw invalid('Zona horaria IANA no válida.')
@@ -142,6 +143,9 @@ export function applyHabitCommand(state, body, now, storeGroup = null) {
   if (!Number.isSafeInteger(body.version) || body.version !== state.version) throw invalid('El registro cambió. Actualiza y vuelve a intentarlo.', 409)
   state.timezone ||= zone
   const { command } = body
+  if (['createGroup', 'editGroup'].includes(command) && body.schedule !== undefined && !validRoutineSchedule(body.schedule)) {
+    throw invalid('Programación de rutina no válida. Revisa frecuencia, fecha de inicio y días seleccionados.')
+  }
   const session = currentSession(state)
   if (command === 'importGroup') {
     const templateId = positiveId(body.templateId)
@@ -149,16 +153,26 @@ export function applyHabitCommand(state, body, now, storeGroup = null) {
     if (state.groups.some((group) => group.templateId === templateId && !group.archived)) throw invalid('Ya agregaste este grupo a tus hábitos.', 409)
     state.groups.push({ id: id(state), templateId, title: storeGroup.title, goalDays: storeGroup.goalDays,
       imageUrl: storeGroup.imageUrl, archived: false,
+      schedule: { frequency: 'daily', startDate: localDate(now, zone) },
       activities: storeGroup.activities.map((activity, index) => ({ id: id(state), title: activity.title,
         durationSeconds: activity.durationSeconds, position: index + 1, archived: false })) })
   } else if (command === 'createGroup') {
     state.groups.push({ id: id(state), title: text(body.title, 120, 'Grupo'),
-      goalDays: integer(body.goalDays, 1, 3650, 'Meta de días'), activities: [], archived: false })
+      goalDays: integer(body.goalDays, 1, 3650, 'Meta de días'), activities: [], archived: false,
+      ...(body.schedule === undefined ? {} : { schedule: structuredClone(body.schedule) }) })
   } else if (['editGroup', 'archiveGroup', 'addActivity', 'editActivity', 'archiveActivity', 'reorderActivity', 'start', 'complete', 'uncomplete', 'completeGroup'].includes(command)) {
     const group = groupById(state, body.groupId)
+    if (['start', 'complete', 'completeGroup'].includes(command) && !routineScheduledOn(group.schedule, localDate(now, zone))) {
+      throw invalid('Esta rutina no está programada para hoy. Puedes modificar su programación en Agregar y editar.', 409)
+    }
     if (command === 'editGroup') {
+      if (body.schedule !== undefined && session?.groupId === group.id &&
+        JSON.stringify(body.schedule) !== JSON.stringify(group.schedule)) {
+        throw invalid('Finaliza el temporizador antes de cambiar la programación de esta rutina.', 409)
+      }
       group.title = text(body.title, 120, 'Grupo')
       group.goalDays = integer(body.goalDays, 1, 3650, 'Meta de días')
+      if (body.schedule !== undefined) group.schedule = structuredClone(body.schedule)
     } else if (command === 'archiveGroup') {
       if (session?.groupId === group.id) throw invalid('Finaliza el temporizador del grupo antes de eliminarlo.', 409)
       group.archived = true
@@ -264,7 +278,8 @@ export function habitsSnapshot(state, now, zone, selectedDate) {
     version: state.version, timezone: zone, today, date, serverNow: now,
     session: session ? { ...session, elapsedMs: sessionElapsed(session, now) } : null,
     groups: state.groups.filter((group) => !group.archived).map((group) => ({
-      ...group, achievedDays: state.days.filter((day) => day.groupId === group.id).map((day) => day.date).sort(),
+      ...group, scheduledToday: routineScheduledOn(group.schedule, today),
+      achievedDays: state.days.filter((day) => day.groupId === group.id).map((day) => day.date).sort(),
       activities: orderedActivities(group)
         .map((item) => ({ ...item, completedToday: state.completions.some((done) => done.activityId === item.id && done.date === today) })),
     })),
