@@ -235,6 +235,17 @@ La imagen se optimiza como WebP, sin recorte y conservando su proporción, hasta
 
 Con foto de fondo se aplica un velo del color del tema y tarjetas ligeramente translúcidas con desenfoque, sin reducir la opacidad de letras, iconos o imágenes. Encabezados y navegación llevan un fondo de apoyo; formularios y modales conservan fondos sólidos para facilitar la lectura. Los ajustes se aplican en Día/Noche y en lista/cuadrícula, y se retiran al quitar la foto. Si el dispositivo solicita reducir transparencias, se usan fondos sólidos.
 
+**Fondos independientes por apartado:** la paleta indica el espacio actual y guarda su imagen y presentación únicamente para ese espacio: Menú principal, Salud Financiera, Mi perfil, Almacenamiento, Ajo Momentum y los demás apartados, incluidos los administrativos. Las pestañas internas de Salud Financiera comparten su fondo; Mi perfil tiene uno independiente. Al cambiar de apartado se descarta el borrador sin guardar y se carga únicamente su fondo, sin usar la foto de otro apartado como respaldo. La imagen anterior a esta mejora queda solo en **Menú principal**; los demás empiezan con el color del tema. Los archivos siguen en la carpeta `perfil` del usuario, con referencias distintas.
+
+Con la migración 031 ya aplicada, ejecuta una sola vez **`server/migrations/032-section-backgrounds.sql`** en Workbench, con tu base seleccionada. Conserva las imágenes existentes como `menu`:
+
+```sql
+ALTER TABLE usuario_fondo
+  ADD COLUMN apartado VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'menu',
+  DROP PRIMARY KEY,
+  ADD PRIMARY KEY (id_usuario, apartado);
+```
+
 Aplica una sola vez **`server/migrations/031-user-background.sql`** antes de desplegar, con las migraciones anteriores aplicadas y tu base seleccionada en Workbench. SQL completo:
 
 ```sql

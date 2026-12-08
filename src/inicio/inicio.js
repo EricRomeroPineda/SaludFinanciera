@@ -9,7 +9,7 @@ import appearanceStyles from './appearance.css?inline'
 import styles from './styles.css?inline'
 import responsiveStyles from './responsive.css?inline'
 import { themes } from '../../shared/profile.js'
-import { backgroundModes, isBackgroundPhoto } from '../../shared/background.js'
+import { backgroundModes, backgroundSections, isBackgroundPhoto } from '../../shared/background.js'
 import packageInfo from '../../package.json' with { type: 'json' }
 import defaultAvatar from '../assets/default-avatar.svg'
 import './familia.js'
@@ -90,6 +90,10 @@ class Inicio extends LitElement {
     return this.user?.appearance || this.appearance || (this.user?.theme === 'oscuro' ? 'night' : 'day')
   }
 
+  get backgroundSection() {
+    return this.activeSection === 'finance' && this.activeTab === 'profile' ? 'profile' : this.activeSection || 'menu'
+  }
+
   async toggleAppearance() {
     if (this.savingTheme || this.submitting || this.backgroundBusy) return
     const appearance = this.effectiveAppearance === 'night' ? 'day' : 'night'
@@ -113,16 +117,20 @@ class Inicio extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has('user') && changed.get('user')?.id !== this.user?.id) {
+    const sectionChanged = (changed.has('activeSection') || changed.has('activeTab')) &&
+      this.loadedBackgroundSection !== this.backgroundSection
+    if (sectionChanged || (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
       this.backgroundVersion = (this.backgroundVersion || 0) + 1
       this.background = { photo: null, mode: 'stretched' }
       this.clearBackgroundDraft()
       this.backgroundError = ''
       this.backgroundNotice = ''
       this.backgroundLoading = false
+      this.loadedBackgroundSection = this.backgroundSection
+      this.showThemePicker = false
       if (this.user) this.loadBackground()
     }
-    if (changed.has('background') || (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
+    if (changed.has('background') || sectionChanged || (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
       const photo = this.background?.photo
       const mode = backgroundModes[this.background?.mode]
       if (this.user && isBackgroundPhoto(photo) && mode) {
@@ -570,7 +578,8 @@ class Inicio extends LitElement {
     this.backgroundLoading = true
     this.backgroundError = ''
     try {
-      const background = await apiRequest('/api/auth/background')
+      const section = this.backgroundSection || 'menu'
+      const background = await apiRequest(`/api/auth/background?section=${encodeURIComponent(section)}`)
       if (version !== this.backgroundVersion) return
       if ((background.photo && !isBackgroundPhoto(background.photo)) || !Object.hasOwn(backgroundModes, background.mode)) {
         throw new Error('La configuración de fondo recibida no es válida.')
@@ -609,12 +618,13 @@ class Inicio extends LitElement {
       return
     }
     const version = this.backgroundVersion
+    const section = this.backgroundSection || 'menu'
     this.backgroundBusy = true
     this.backgroundError = ''
     this.backgroundNotice = ''
     try {
       const file = this.backgroundFile
-      const background = await apiRequest(`/api/auth/background${!remove && file ? `?mode=${this.backgroundMode}` : ''}`, {
+      const background = await apiRequest(`/api/auth/background?section=${encodeURIComponent(section)}${!remove && file ? `&mode=${this.backgroundMode}` : ''}`, {
         method: remove ? 'DELETE' : file ? 'POST' : 'PUT',
         ...(!remove ? file ? { headers: { 'Content-Type': file.type }, body: file }
           : { body: JSON.stringify({ mode: this.backgroundMode }) } : {}),
@@ -641,8 +651,9 @@ class Inicio extends LitElement {
     const changed = Boolean(this.backgroundFile || this.backgroundMode !== this.background?.mode)
     const disabled = this.backgroundBusy || this.backgroundLoading || this.savingTheme || !editable
     return html`<section class="background-settings" aria-labelledby="background-title">
-      <h3 id="background-title">Foto de fondo</h3>
-      <p>Opcional. Se guarda en tu carpeta de perfil. El color elegido se mantiene detrás de la foto.</p>
+      <h3 id="background-title">Foto de fondo · ${backgroundSections[this.backgroundSection || 'menu']}</h3>
+      <p>Esta imagen y su presentación se guardan solo para este apartado, en tu carpeta de perfil.
+        Los demás apartados conservan sus propias fotos. El color elegido se mantiene detrás de la foto.</p>
       ${!editable ? html`<p>Verifica tu correo en Mi perfil para cargar una imagen de fondo.</p>` : ''}
       ${this.backgroundLoading ? html`<p role="status">Cargando configuración de fondo…</p>` : ''}
       <label>Seleccionar imagen (JPG, PNG o WebP, máximo 5 MB)

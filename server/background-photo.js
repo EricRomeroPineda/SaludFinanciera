@@ -6,7 +6,7 @@ import { pool } from './db.js'
 import { normalizeEvidence } from './evidence-files.js'
 import { readImage } from './evidence.js'
 import { ensureUserStorage, userFolder, userStoragePath } from './user-storage.js'
-import { backgroundModes } from '../shared/background.js'
+import { backgroundModes, backgroundSections } from '../shared/background.js'
 import { invalid } from '../saludFinanciera/server/validation.js'
 
 const pattern = /^\/api\/background-photo\/([1-9]\d*)\/([^/]+)\/([a-f0-9-]{36}\.webp)$/
@@ -49,12 +49,18 @@ async function verifiedUser(executor, userId, lock = false) {
   return rows[0]
 }
 
-export async function getBackground(userId) {
-  const [rows] = await pool.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ?', [userId])
+function validateSection(section) {
+  if (!Object.hasOwn(backgroundSections, section)) throw invalid('El apartado del fondo no es válido.')
+}
+
+export async function getBackground(userId, section = 'menu') {
+  validateSection(section)
+  const [rows] = await pool.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ? AND apartado = ?', [userId, section])
   return rows[0] || { photo: null, mode: 'stretched' }
 }
 
-export async function saveBackground(userId, mode, buffer = null, remove = false) {
+export async function saveBackground(userId, mode, buffer = null, remove = false, section = 'menu') {
+  validateSection(section)
   if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
   await verifiedUser(pool, userId)
   const image = buffer === null ? null : await sharp(await normalizeEvidence(buffer))
@@ -67,7 +73,7 @@ export async function saveBackground(userId, mode, buffer = null, remove = false
   try {
     await connection.beginTransaction()
     const user = await verifiedUser(connection, userId, true)
-    const [rows] = await connection.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ? FOR UPDATE', [userId])
+    const [rows] = await connection.execute('SELECT foto AS photo, modo AS mode FROM usuario_fondo WHERE id_usuario = ? AND apartado = ? FOR UPDATE', [userId, section])
     previous = rows[0]?.photo
     if (image) {
       const folder = userFolder(userId, user.correo)
@@ -82,12 +88,12 @@ export async function saveBackground(userId, mode, buffer = null, remove = false
       await connection.execute("INSERT INTO archivo_borrado_pendiente (tipo, referencia) VALUES ('perfil', ?)", [previous])
     }
     if (remove) {
-      await connection.execute('DELETE FROM usuario_fondo WHERE id_usuario = ?', [userId])
+      await connection.execute('DELETE FROM usuario_fondo WHERE id_usuario = ? AND apartado = ?', [userId, section])
     } else {
       await connection.execute(
-        `INSERT INTO usuario_fondo (id_usuario, foto, modo) VALUES (?, ?, ?)
+        `INSERT INTO usuario_fondo (id_usuario, foto, modo, apartado) VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE foto = VALUES(foto), modo = VALUES(modo)`,
-        [userId, photo || previous, mode],
+        [userId, photo || previous, mode, section],
       )
     }
     await connection.commit()
@@ -120,7 +126,9 @@ export async function handleBackgroundRoute(request, response, url, { getUserId,
   if (!userId) return true
   try {
     if (settings) {
-      if (request.method === 'GET') sendJson(response, 200, await getBackground(userId))
+      const section = url.searchParams.get('section') ?? 'menu'
+      validateSection(section)
+      if (request.method === 'GET') sendJson(response, 200, await getBackground(userId, section))
       else {
         await verifiedUser(pool, userId)
         const remove = request.method === 'DELETE'
@@ -128,12 +136,13 @@ export async function handleBackgroundRoute(request, response, url, { getUserId,
           : remove ? null : (await readJson(request))?.mode
         if (!remove && !Object.hasOwn(backgroundModes, mode)) throw invalid('Selecciona Mosaico, Centrado o Extendido.')
         const buffer = request.method === 'POST' ? await readImage(request) : null
-        sendJson(response, 200, await saveBackground(userId, mode, buffer, remove))
+        sendJson(response, 200, await saveBackground(userId, mode, buffer, remove, section))
       }
     } else {
       if (Number(match[1]) !== Number(userId)) throw invalid('Solo puedes consultar tu propio fondo.', 403)
-      const { photo } = await getBackground(userId)
-      if (photo !== url.pathname) throw invalid('No se encontró la imagen de fondo.', 404)
+      const [rows] = await pool.execute('SELECT foto AS photo FROM usuario_fondo WHERE id_usuario = ? AND foto = ? LIMIT 1', [userId, url.pathname])
+      const photo = rows[0]?.photo
+      if (!photo) throw invalid('No se encontró la imagen de fondo.', 404)
       let image
       try {
         image = await readBackgroundPhoto(photo)

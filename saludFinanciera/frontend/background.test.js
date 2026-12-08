@@ -67,7 +67,7 @@ test('background uploads save the raw file, mode changes reuse it and delete res
   values.backgroundFile = new File(['image'], 'background.png', { type: 'image/png' })
   values.backgroundMode = 'centered'
   await inicio.saveBackground.call(values)
-  assert.equal(calls[0].url, '/api/auth/background?mode=centered')
+  assert.equal(calls[0].url, '/api/auth/background?section=menu&mode=centered')
   assert.equal(calls[0].options.method, 'POST')
   assert.ok(calls[0].options.body instanceof File)
   assert.equal(values.background.photo, photo)
@@ -78,6 +78,45 @@ test('background uploads save the raw file, mode changes reuse it and delete res
   await inicio.saveBackground.call(values, true)
   assert.equal(calls[2].options.method, 'DELETE')
   assert.equal(values.background.photo, null)
+})
+
+test('uploads and presentation changes target the current section, including a separate profile background', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url)
+    return new Response(JSON.stringify({ photo, mode: 'centered' }))
+  })
+  const values = state()
+  const section = Object.getOwnPropertyDescriptor(inicio, 'backgroundSection').get
+  Object.defineProperty(values, 'backgroundSection', { get: () => section.call(values) })
+  for (const [activeSection, activeTab, target] of [
+    ['menu', 'overview', 'menu'], ['finance', 'overview', 'finance'], ['finance', 'cards', 'finance'],
+    ['finance', 'profile', 'profile'], ['storage', 'overview', 'storage'],
+  ]) {
+    Object.assign(values, { activeSection, activeTab })
+    await inicio.loadBackground.call(values)
+    assert.equal(calls.at(-1), `/api/auth/background?section=${target}`)
+    await inicio.saveBackground.call(values)
+    assert.equal(calls.at(-1), `/api/auth/background?section=${target}`)
+  }
+})
+
+test('changing section clears the previous image and uncommitted draft before loading the new background', () => {
+  const values = state()
+  Object.assign(values, { activeSection: 'storage', activeTab: 'overview', loadedBackgroundSection: 'menu',
+    background: { photo, mode: 'centered' }, backgroundPreview: 'draft', backgroundFile: {},
+    showThemePicker: true, style: { removeProperty() {} }, removeAttribute() {} })
+  Object.defineProperty(values, 'backgroundSection', {
+    get: () => Object.getOwnPropertyDescriptor(inicio, 'backgroundSection').get.call(values),
+  })
+  let requestedSection
+  values.loadBackground = () => { requestedSection = values.backgroundSection }
+  inicio.updated.call(values, new Map([['activeSection', 'menu']]))
+  assert.equal(values.background.photo, null)
+  assert.equal(values.backgroundFile, null)
+  assert.equal(values.backgroundPreview, '')
+  assert.equal(values.showThemePicker, false)
+  assert.equal(requestedSection, 'storage')
 })
 
 test('failed saves preserve the selected draft and restored settings cannot leak across user sessions', async (t) => {

@@ -23,16 +23,19 @@ async function setup(t) {
     else process.env.PROFILE_PHOTO_DIR = previous
     await rm(root, { recursive: true, force: true })
   })
-  const state = { root, user: { correo: 'ana@example.com', correo_verificado: 1 }, background: null, pending: [], calls: [] }
+  const state = { root, user: { correo: 'ana@example.com', correo_verificado: 1 }, backgrounds: {}, pending: [], calls: [] }
   let snapshot
   const execute = async (sql, params) => {
     state.calls.push({ sql, params })
     assert.equal((sql.match(/\?/g) || []).length, params.length)
     if (sql.includes('FROM usuario WHERE')) return params[0] === 7 ? [[state.user]] : [[]]
-    if (sql.includes('FROM usuario_fondo')) return [state.background ? [state.background] : []]
+    if (sql.includes('FROM usuario_fondo')) {
+      if (sql.includes('AND foto =')) return [Object.values(state.backgrounds).filter((background) => background.photo === params[1])]
+      return [state.backgrounds[params[1]] ? [state.backgrounds[params[1]]] : []]
+    }
     if (state.fail && sql.startsWith('INSERT INTO usuario_fondo')) throw new Error('Write failed')
-    if (sql.startsWith('INSERT INTO usuario_fondo')) state.background = { photo: params[1], mode: params[2] }
-    else if (sql.startsWith('DELETE FROM usuario_fondo')) state.background = null
+    if (sql.startsWith('INSERT INTO usuario_fondo')) state.backgrounds[params[3]] = { photo: params[1], mode: params[2] }
+    else if (sql.startsWith('DELETE FROM usuario_fondo')) delete state.backgrounds[params[1]]
     else if (sql.startsWith('INSERT INTO archivo_borrado_pendiente')) state.pending.push(params[0])
     else if (sql.startsWith('DELETE FROM archivo_borrado_pendiente')) state.pending = state.pending.filter((photo) => photo !== params[0])
     else assert.fail(sql)
@@ -40,7 +43,7 @@ async function setup(t) {
   }
   t.mock.method(pool, 'execute', execute)
   t.mock.method(pool, 'getConnection', async () => ({
-    beginTransaction: async () => { snapshot = structuredClone({ background: state.background, pending: state.pending }) },
+    beginTransaction: async () => { snapshot = structuredClone({ backgrounds: state.backgrounds, pending: state.pending }) },
     execute, commit: async () => {},
     rollback: async () => { Object.assign(state, snapshot) }, release() {},
   }))
@@ -61,6 +64,24 @@ test('verified users save backgrounds in perfil, preserve proportions and persis
     assert.deepEqual(await getBackground(7), { photo: saved.photo, mode })
   }
   assert.equal(state.pending.length, 0)
+})
+
+test('each section persists an independent image and mode without replacing or deleting another section', async (t) => {
+  const state = await setup(t)
+  const menu = await saveBackground(7, 'mosaic', image)
+  const finance = await saveBackground(7, 'centered', image, false, 'finance')
+  assert.notEqual(menu.photo, finance.photo)
+  assert.deepEqual(await getBackground(7), { photo: menu.photo, mode: 'mosaic' })
+  assert.deepEqual(await getBackground(7, 'finance'), { photo: finance.photo, mode: 'centered' })
+  assert.deepEqual(await getBackground(7, 'storage'), { photo: null, mode: 'stretched' })
+  await saveBackground(7, 'stretched', null, false, 'finance')
+  assert.equal((await getBackground(7)).mode, 'mosaic')
+  await saveBackground(7, null, null, true, 'finance')
+  assert.equal((await getBackground(7, 'finance')).photo, null)
+  assert.ok((await readFile(diskPath(state.root, menu.photo))).length)
+  assert.equal(state.pending.length, 0)
+  await assert.rejects(getBackground(7, 'invalid'), { statusCode: 400 })
+  await assert.rejects(saveBackground(7, 'centered', image, false, '../menu'), { statusCode: 400 })
 })
 
 test('replacement and removal delete the previous image; failed writes preserve the saved background', async (t) => {
