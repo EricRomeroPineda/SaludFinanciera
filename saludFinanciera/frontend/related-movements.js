@@ -1,6 +1,7 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
+import { editIcon } from './record-view.js'
 import sharedStyles from '../../src/inicio/styles.css?inline'
 import financeStyles from './styles.css?inline'
 import styles from './related-movements.css?inline'
@@ -49,6 +50,11 @@ class RelatedMovements extends LitElement {
     }
   }
 
+  movementAction(action, movement) {
+    if (this.familyView || movement.canEdit === false || movement.loanKind === 'desembolso') return
+    this.dispatchEvent(new CustomEvent(action, { detail: movement, bubbles: true, composed: true }))
+  }
+
   render() {
     return html`
       <section class="data-card" aria-label=${`Movimientos de ${this.label}`}>
@@ -65,7 +71,7 @@ class RelatedMovements extends LitElement {
           ` : this.items.length ? html`
             <div class="table-scroll" tabindex="0" role="region" aria-label="Detalle de movimientos">
               <table>
-                <thead><tr><th>ID movimiento</th><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th></tr></thead>
+                <thead><tr><th>ID movimiento</th><th>Fecha</th><th>Operación</th><th>Origen</th><th>Destino</th><th>Categoría</th><th>Descripción</th><th>Suscripción</th><th>Monto</th><th>Evidencia</th><th>Acciones</th></tr></thead>
                 <tbody>${this.items.map((item) => html`
                   <tr class=${`register-${movementRowType(item)}`}>
                     <td>${item.id}</td>
@@ -79,6 +85,14 @@ class RelatedMovements extends LitElement {
                     <td class="amount">${money.format(item.amount)}</td>
                     <td><movement-evidence .movementId=${item.id} .hasEvidence=${Boolean(item.hasEvidence)}
                       .readOnly=${this.familyView || item.canEdit === false}></movement-evidence></td>
+                    <td><div class="related-movement-actions">
+                      ${!this.familyView && item.canEdit !== false && item.loanKind !== 'desembolso' ? html`
+                        <button class="edit-button" type="button" aria-label=${`Editar movimiento ${item.id}`}
+                          title="Editar movimiento" @click=${() => this.movementAction('edit-movement', item)}>${editIcon()}</button>
+                        <button class="text-button delete-button" type="button" aria-label=${`Eliminar movimiento ${item.id}`}
+                          @click=${() => this.movementAction('delete-movement', item)}>Eliminar</button>
+                      ` : item.loanKind === 'desembolso' ? 'Desembolso fijo' : 'Solo consulta'}
+                    </div></td>
                   </tr>
                 `)}</tbody>
               </table>

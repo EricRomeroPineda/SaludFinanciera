@@ -144,6 +144,19 @@ test('affordability includes real cash accounts, card partial payments, subscrip
   assert.match(pending.message, /pendientes/)
 })
 
+test('free plans do not appear as missing schedule data or expected payments in Ajo', async (t) => {
+  const data = installAjoFixtures(t, pool)
+  data.plans[7] = [{ id: 88, name: 'Meta libre', goal: '1000', saved: '100', remaining: '900',
+    scheduleEnabled: 0, startDate: '2026-11-01', contribution: null, periodUnit: null }]
+  const snapshot = await loadAjoSnapshot(7, 'individual', now)
+  assert.equal(snapshot.plans[0].scheduleEnabled, false)
+  const goals = answerAjoFinance(snapshot, { message: '' }, 'goals', now)
+  assert.equal(goals.plans[0].scheduleEnabled, false)
+  const result = await processAjoMessage(7, { message: 'Si aparto $100 hoy, ¿cuánto me queda hasta el día 15?' }, now)
+  assert.equal(result.payments.some((row) => row.kind === 'plan'), false)
+  assert.equal(result.pendingData.some((message) => message.includes('Meta libre')), false)
+})
+
 test('comparison distinguishes no prior records from recorded zero without a percentage', async (t) => {
   installAjoFixtures(t, pool)
   const snapshot = await loadAjoSnapshot(7, 'individual', now)

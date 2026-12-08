@@ -51,9 +51,10 @@ export async function loadAjoSnapshot(userId, view = 'individual', now = new Dat
       confirmedPaymentAmount: amount(row.confirmedPaymentAmount),
       ownerId: row.ownerId || userId, canEdit: view === 'individual',
     })),
-    plans: dashboard.plans.map(({ id, name, goal, saved, remaining, nextContributionDate, contribution, configured, completed }) => ({
+    plans: dashboard.plans.map(({ id, name, goal, saved, remaining, nextContributionDate, contribution, configured, completed, scheduleEnabled }) => ({
       id, name, goal: amount(goal), saved: amount(saved), remaining: amount(remaining),
       nextContributionDate, contribution: amount(contribution), configured, completed,
+      scheduleEnabled: scheduleEnabled !== false && Number(scheduleEnabled) !== 0,
     })),
     loans: dashboard.loans.map(({ id, name, type, remaining, commitmentDate }) => ({
       id, name, type, remaining: amount(remaining), commitmentDate,
@@ -113,7 +114,8 @@ function projectionPendingData(snapshot, accounts) {
     ...snapshot.schedules.subscriptions.filter((row) => String(row.status).toLowerCase() === 'activa'
       && (!row.billingDay || row.cost == null || !row.startDate))
       .map((row) => `${row.name}: importe o fecha de cobro pendiente.`),
-    ...snapshot.plans.filter((row) => !row.completed && !row.configured).map((row) => `${row.name}: configura la aportación y su fecha.`),
+    ...snapshot.plans.filter((row) => row.scheduleEnabled !== false && !row.completed && !row.configured)
+      .map((row) => `${row.name}: configura la aportación y su fecha.`),
   ]
 }
 

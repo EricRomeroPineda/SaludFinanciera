@@ -70,6 +70,23 @@ test('weekly markers repeat only on their weekday and month-end days clamp for l
   assert.ok(!calendarEvents('2026-11', data).some((item) => item.subscriptionId === 99))
 })
 
+test('custom and annual plan markers use the same recurrence as forecasts; free plans have none', () => {
+  const data = { accounts: [], subscriptions: [], plans: [
+    { id: 1, name: 'Libre', configured: true, scheduleEnabled: 0, periodUnit: 'mes', contributionDay: 18 },
+    { id: 2, name: 'Cada 10 días', configured: true, periodUnit: 'personalizado',
+      startDate: '2026-11-05', intervalDays: 10, contribution: '50' },
+    { id: 3, name: 'Anual', configured: true, periodUnit: 'anio',
+      startDate: '2026-11-01', annualDate: '2000-11-20', contribution: '100' },
+  ] }
+  const events = calendarEvents('2026-11', data)
+  assert.equal(events.some((event) => event.planId === 1), false)
+  assert.deepEqual(events.filter((event) => event.planId === 2).map((event) => event.date),
+    ['2026-11-05', '2026-11-15', '2026-11-25'])
+  assert.deepEqual(events.filter((event) => event.planId === 3).map((event) => event.date), ['2026-11-20'])
+  assert.equal(calendarEvents('2026-12', data).some((event) => event.planId === 3), false)
+  assert.deepEqual(calendarEvents('2027-11', data).filter((event) => event.planId === 3).map((event) => event.date), ['2027-11-20'])
+})
+
 test('calendar API queries all monthly movements for the owner and returns editable relationships and markers', async (t) => {
   const calls = []
   t.mock.method(pool, 'execute', async (sql, params) => {

@@ -455,9 +455,31 @@ Las tarjetas de crédito usan su fecha límite exacta registrada, sin repetirla 
 
 Debajo aparece **Registro general**, por defecto con todos los movimientos del usuario conectado, sin filtro de categoría ni límite de 250. El selector permite consultar opcionalmente el **año seleccionado** o el **mes seleccionado**; el calendario incorpora un campo para cambiar directamente de año y un botón Actualizar registros. La tabla incluye fecha guardada en `movimiento.fecha`, operación, origen, destino, categoría, plan, suscripción, monto y acciones de editar/eliminar. Pulsar la fecha de una fila abre ese día en el calendario, incluso si pertenece a otro mes o año. El backend conserva siempre el filtro del usuario autenticado; los contadores diarios y categorías del calendario corresponden al mes visible. La fecha usada es la capturada en el formulario, no una fecha de creación adicional. Los errores muestran opción de reintentar, no se presentan como registros vacíos.
 
+Los detalles de movimientos al seleccionar **Tarjetas, Planes futuros, Suscripciones y Deudores** también incluyen **Editar** y **Eliminar**. Editar abre el mismo modal, sin salir del visor, con fecha, monto, descripción, cuentas, categoría y relación actuales; los ingresos de nómina conservan su distribución de presupuesto. Eliminar solicita confirmación y revierte los saldos mediante la operación existente. Al guardar o eliminar se actualizan el historial y los resúmenes relacionados, conservando la selección. La vista familiar y los movimientos recibidos o archivados siguen siendo de solo consulta; el desembolso inicial de préstamos permanece fijo, pero sus abonos se pueden editar o eliminar. Esta mejora no requiere migraciones ni SQL adicional en MySQL.
+
 **Registrar categoría**, tanto en Movimiento como dentro del modal, solicita nombre y tipo ingreso/gasto. Usa `POST /api/categories` autenticado y las columnas existentes `id`, `id_ahorros`, `nombre`, `tipo`, insertando `id_ahorros = NULL`. Las categorías son **compartidas**, como el catálogo existente; no se presume una columna de usuario que la tabla no tiene. Se rechazan nombres vacíos, tipos inválidos y duplicados con el mismo nombre/tipo en el catálogo sin ahorro. Las nuevas categorías se incorporan al selector del formulario (filtrado por operación); no requieren migración.
 
 ## Planes futuros
+
+### Programación opcional, anual y personalizada
+
+El formulario conserva **Fecha de inicio**, precargada con hoy para nuevos planes, como dato del inicio del registro. **¿Registrar por fechas?** permite elegir **No** para aportar libremente: se ocultan unidad de periodo, aportación esperada y día/intervalo; no se generan recordatorios ni proyecciones. El plan conserva su meta, progreso, fecha de inicio, datos de depósito y movimientos. Los planes existentes mantienen la programación anterior.
+
+Al elegir **Sí**, las unidades disponibles son **Semana**, **Mes**, **Año** y **Personalizada**. Semana usa lunes–domingo; mes usa un día del 1 al 31. Personalizada solicita un número entero entre **1 y 36500 días**, con 30 como sugerencia: la primera fecha es el inicio y las siguientes se calculan cada N días exactos, no cada mes ni a partir del último abono. Año abre un calendario nativo para elegir una fecha; se repiten su mes y día cada año, ignorando el año seleccionado y respetando la fecha de inicio. El 29 de febrero se ajusta al 28 en años no bisiestos y vuelve al 29 cuando corresponde. El calendario, las tarjetas y las estimaciones usan la misma programación. No se crean movimientos automáticamente.
+
+**Guardar plan** solo se habilita cuando todos los campos visibles obligatorios son válidos. Al editar, el botón dice **Actualizar** y exige además un cambio respecto a los valores iniciales; si se revierte el cambio vuelve a deshabilitarse. Los campos de programación ocultos se guardan como NULL, sin conservar una programación activa accidentalmente. Los abonos y ahorros existentes no se modifican al desactivar la programación.
+
+Antes de desplegar el backend, respalda la base y ejecuta **una sola vez** `server/migrations/028-flexible-plan-schedule.sql` en Workbench, con la base `salud_financiera` seleccionada. Requiere las migraciones anteriores de planes ya aplicadas. SQL completo:
+
+```sql
+ALTER TABLE plan_futuro
+  MODIFY COLUMN unidad_periodo VARCHAR(20) NULL,
+  ADD COLUMN programado TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  ADD COLUMN intervalo_dias INT UNSIGNED NULL,
+  ADD COLUMN fecha_aportacion_anual DATE NULL;
+```
+
+`programado = 1` conserva el comportamiento de los registros existentes. La unidad pasa a texto para admitir `personalizado` además de `semana`, `mes` y `anio`; las nuevas columnas no afectan la meta ni el ahorro. No repitas el SQL si ya existen las tres columnas. Despliega también `saludFinanciera/plan-calculations.js`, `saludFinanciera/server/modules.js`, `saludFinanciera/server/calendar-events.js` y los archivos frontend modificados.
 
 ### Fecha de inicio de planes y suscripciones
 
@@ -471,7 +493,7 @@ El visor usa tarjetas con **meta fija, ahorrado, faltante y barra de progreso**.
 
 Ahorrado es exclusivamente la suma de todos los `movimiento.monto` vinculados por `id_plan_futuro` y por el mismo usuario, sin el límite de 250 del historial. No admite captura manual. Al crear, editar, reasignar o eliminar movimientos se sincroniza `plan_futuro.monetizado` en la misma transacción; las lecturas también calculan la suma para incluir registros anteriores. Las aportaciones se registran desde una cuenta en Movimiento, seleccionando el plan. Su categoría fija **Ahorro** se deriva de esa relación al consultar, también para registros antiguos; no se crea una categoría manual duplicada ni se cambia el esquema MySQL. Se conserva el identificador interno `investment` por compatibilidad, aunque en pantalla se muestra Ahorro.
 
-Al crear o editar se capturan nombre, monto objetivo, frecuencia semanal o mensual, **aportación por periodo** y **día de aportación**. Semanal muestra lunes–domingo y guarda 1–7 en `dia_aportacion`; mensual solicita un número del 1 al 31. El importe positivo se guarda en `aportacion_periodo DECIMAL(15,2)`. Los periodos faltantes se calculan como `ceil(max(meta − monetizado, 0) / aportacion_periodo)`, sin captura manual ni uso del valor antiguo de `periodos_faltantes`. La columna anterior queda sin uso; el dato actualizado se calcula al consultar, no se guarda allí.
+Al crear o editar se capturan nombre, monto objetivo y fecha de inicio; si se activa la programación se solicita además frecuencia, **aportación por periodo** y **día, fecha anual o intervalo de aportación**. Semanal muestra lunes–domingo y guarda 1–7 en `dia_aportacion`; mensual solicita un número del 1 al 31. El importe positivo se guarda en `aportacion_periodo DECIMAL(15,2)`. En planes programados, los periodos faltantes se calculan como `ceil(max(meta − monetizado, 0) / aportacion_periodo)`, sin captura manual ni uso del valor antiguo de `periodos_faltantes`. La columna anterior queda sin uso; el dato actualizado se calcula al consultar, no se guarda allí.
 
 La fecha estimada distribuye el pendiente en las próximas fechas del día elegido. Hoy cuenta si todavía no se registró una aportación hoy; si ya se aportó, se proyecta la siguiente cuota después del último movimiento vinculado. Si pasa un día programado y aún falta dinero, la estimación se recorre al siguiente periodo. Una aportación insuficiente puede requerir otro periodo; una mayor reduce los periodos necesarios. Se pueden registrar varios abonos para completar una cuota. No se crean cargos automáticos ni se guarda un historial de cuotas incumplidas. Los meses cortos usan su último día y recuperan el día configurado en los meses siguientes. Ejemplo: $950 pendientes / $200 mensuales = cinco aportaciones, con la última de $150. La proyección se actualiza al consultar y cada minuto en pantalla. Al completar la meta muestra cero periodos y omite futuras fechas.
 
@@ -479,7 +501,7 @@ Panorama muestra solo un resumen compacto de hasta cuatro planes visibles: nombr
 
 Las tarjetas de Planes futuros muestran los días hasta la próxima aportación, con el mismo aviso azul de Suscripciones y alerta cuando faltan dos días o menos; hoy muestra **¡Hoy es día de aportar!**. El botón **Registrar movimiento** abre Movimiento como gasto con el plan preseleccionado. Al pulsar una tarjeta (o Enter/Espacio con foco) aparece debajo la tabla de todos sus movimientos, sin límite de 250, filtrados por `id_plan_futuro` y usuario. La tabla se actualiza al recargar los datos después de guardar movimientos. La papelera abre un modal de confirmación; los planes con movimientos no se pueden eliminar y el error se muestra sin borrar el historial.
 
-**Requiere `dia_aportacion` y `aportacion_periodo`.** Si aún no existen, respalda la base y aplica una sola vez `server/migrations/002-future-plan-schedule.sql`. No lo repitas si ya agregaste ambas columnas manualmente. No requiere fecha inicial ni modifica la columna generada `faltante`. Los planes anteriores sin aportación/día, incluidos los anuales, se muestran con aviso para configurar frecuencia semanal o mensual al editarlos. Reinicia el backend y despliega también `saludFinanciera/plan-calculations.js`.
+**Requiere `dia_aportacion` y `aportacion_periodo`.** Si aún no existen, respalda la base y aplica una sola vez `server/migrations/002-future-plan-schedule.sql`. No lo repitas si ya agregaste ambas columnas manualmente. Esa migración no requiere fecha inicial ni modifica la columna generada `faltante`. Los planes anteriores sin programación completa se muestran con aviso para configurarla al editar o elegir aportaciones libres. Para las opciones nuevas aplica también la migración 028 indicada arriba. Reinicia el backend y despliega también `saludFinanciera/plan-calculations.js`.
 
 ## Suscripciones
 

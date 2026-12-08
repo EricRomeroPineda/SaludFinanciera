@@ -5,6 +5,7 @@ th, td { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; 
 th { background: var(--soft); color: var(--muted); }
 td { color: var(--ink); }
 .amount { white-space: nowrap; font-weight: 700; }
+.related-movement-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .register-income { --row-background: var(--positive-bg); --row-color: var(--positive); }
 .register-expense { --row-background: var(--negative-bg); --row-color: var(--negative); }
 .register-transfer { --row-background: var(--transfer-bg); --row-color: var(--transfer); }

@@ -8,6 +8,8 @@ export async function getPlans(userId) {
             COALESCE(t.saved, 0) AS saved, p.meta - COALESCE(t.saved, 0) AS remaining,
             p.mostrar AS visible, p.unidad_periodo AS periodUnit,
             p.aportacion_periodo AS contribution, p.dia_aportacion AS contributionDay,
+            p.programado AS scheduleEnabled, p.intervalo_dias AS intervalDays,
+            DATE_FORMAT(p.fecha_aportacion_anual, '%Y-%m-%d') AS annualDate,
             DATE_FORMAT(p.fecha_inicio, '%Y-%m-%d') AS startDate,
             DATE_FORMAT(t.lastContributionDate, '%Y-%m-%d') AS lastContributionDate
      FROM plan_futuro AS p
@@ -49,22 +51,42 @@ function planFields(input) {
   const name = requiredText(input.name, 'El nombre de la meta', 100)
   const goal = decimal(input.goal, 'La meta')
   const startDate = requiredDate(input.startDate, 'La fecha de inicio')
-  const unitPeriod = input.unitPeriod
-  if (!['semana', 'mes'].includes(unitPeriod)) {
-    throw invalid('Selecciona un periodo semanal o mensual.')
+  if (input.scheduleEnabled !== undefined && typeof input.scheduleEnabled !== 'boolean') {
+    throw invalid('Selecciona si el plan se registra por fechas.')
   }
-  const contribution = decimal(input.contribution, 'La aportación por periodo')
-  const contributionDay = Number(input.contributionDay)
-  const maxDay = unitPeriod === 'semana' ? 7 : 31
-  if (!Number.isInteger(contributionDay) || contributionDay < 1 || contributionDay > maxDay) {
-    throw invalid(unitPeriod === 'semana'
-      ? 'Selecciona un día de lunes a domingo.' : 'El día de aportación debe estar entre 1 y 31.')
+  const scheduleEnabled = input.scheduleEnabled !== false
+  const unitPeriod = scheduleEnabled ? input.unitPeriod : null
+  let contribution = null
+  let contributionDay = null
+  let intervalDays = null
+  let annualDate = null
+  if (scheduleEnabled) {
+    if (!['semana', 'mes', 'anio', 'personalizado'].includes(unitPeriod)) {
+      throw invalid('Selecciona un periodo semanal, mensual, anual o personalizado.')
+    }
+    contribution = decimal(input.contribution, 'La aportación por periodo')
+    if (unitPeriod === 'personalizado') {
+      intervalDays = Number(input.intervalDays)
+      if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 36500) {
+        throw invalid('El intervalo de aportación debe ser un número entero entre 1 y 36500 días.')
+      }
+    } else if (unitPeriod === 'anio') {
+      annualDate = requiredDate(input.annualDate, 'La fecha de aportación anual')
+    } else {
+      contributionDay = Number(input.contributionDay)
+      const maxDay = unitPeriod === 'semana' ? 7 : 31
+      if (!Number.isInteger(contributionDay) || contributionDay < 1 || contributionDay > maxDay) {
+        throw invalid(unitPeriod === 'semana'
+          ? 'Selecciona un día de lunes a domingo.' : 'El día de aportación debe estar entre 1 y 31.')
+      }
+    }
   }
 
   const visible = input.visible === undefined
     ? true
     : input.visible === true || input.visible === 1 || input.visible === '1'
   return { name, goal, unitPeriod, contribution, contributionDay, startDate, visible,
+    scheduleEnabled, intervalDays, annualDate,
     depositDetails: depositDetails(input.depositDetails) }
 }
 
@@ -72,11 +94,13 @@ export async function createPlan(userId, input) {
   const fields = planFields(input)
   const [result] = await pool.execute(
     `INSERT INTO plan_futuro
-       (id_usuario, nombre, meta, monetizado, mostrar, unidad_periodo, aportacion_periodo, dia_aportacion, fecha_inicio, datos_deposito)
-     VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+       (id_usuario, nombre, meta, monetizado, mostrar, unidad_periodo, aportacion_periodo, dia_aportacion,
+        fecha_inicio, programado, intervalo_dias, fecha_aportacion_anual, datos_deposito)
+     VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId, fields.name, fields.goal, fields.visible,
-      fields.unitPeriod, fields.contribution, fields.contributionDay, fields.startDate, fields.depositDetails,
+      fields.unitPeriod, fields.contribution, fields.contributionDay, fields.startDate,
+      fields.scheduleEnabled, fields.intervalDays, fields.annualDate, fields.depositDetails,
     ],
   )
 
@@ -88,11 +112,13 @@ export async function updatePlan(userId, idValue, input) {
   const fields = planFields(input)
   const [result] = await pool.execute(
     `UPDATE plan_futuro
-     SET nombre = ?, meta = ?, mostrar = ?, unidad_periodo = ?, aportacion_periodo = ?, dia_aportacion = ?, fecha_inicio = ?, datos_deposito = ?
+     SET nombre = ?, meta = ?, mostrar = ?, unidad_periodo = ?, aportacion_periodo = ?, dia_aportacion = ?,
+         fecha_inicio = ?, programado = ?, intervalo_dias = ?, fecha_aportacion_anual = ?, datos_deposito = ?
      WHERE id = ? AND id_usuario = ?`,
     [
       fields.name, fields.goal, fields.visible, fields.unitPeriod,
-      fields.contribution, fields.contributionDay, fields.startDate, fields.depositDetails, id, userId,
+      fields.contribution, fields.contributionDay, fields.startDate,
+      fields.scheduleEnabled, fields.intervalDays, fields.annualDate, fields.depositDetails, id, userId,
     ],
   )
   if (!result.affectedRows) throw invalid('No se encontró el plan de tu usuario.', 404)

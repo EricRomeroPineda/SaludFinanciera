@@ -30,6 +30,9 @@ const dateFormatter = new Intl.DateTimeFormat('es-MX', {
   month: 'short',
   day: 'numeric',
 })
+const annualDateFormatter = new Intl.DateTimeFormat('es-MX', {
+  day: 'numeric', month: 'long', timeZone: 'UTC',
+})
 const weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
 function localDateInput() {
@@ -67,6 +70,9 @@ class SaludFinanciera extends LitElement {
     showPlanForm: { state: true },
     editingPlan: { state: true },
     planUnit: { state: true },
+    planScheduled: { state: true },
+    planFormValid: { state: true },
+    planFormChanged: { state: true },
     selectedPlan: { state: true },
     pendingDeletePlan: { state: true },
     movementOperation: { state: true },
@@ -122,6 +128,10 @@ class SaludFinanciera extends LitElement {
     this.showPlanForm = false
     this.editingPlan = null
     this.planUnit = ''
+    this.planScheduled = true
+    this.planFormValid = false
+    this.planFormChanged = false
+    this.planFormBaseline = null
     this.selectedPlan = null
     this.pendingDeletePlan = null
     this.movementOperation = 'expense'
@@ -160,6 +170,12 @@ class SaludFinanciera extends LitElement {
       const form = this.renderRoot.querySelector('#plan-form')
       form?.scrollIntoView({ block: 'start', behavior: 'smooth' })
       form?.querySelector('[name="startDate"]')?.focus({ preventScroll: true })
+      if (form?.elements) {
+        this.planFormBaseline = this.planFormSnapshot(form)
+        this.updatePlanFormState(form)
+      }
+    } else if (this.showPlanForm && (changed.has('planScheduled') || changed.has('planUnit'))) {
+      this.updatePlanFormState(this.renderRoot.querySelector('#plan-form'))
     }
     if (changed.has('showMovementForm')) {
       const dialog = this.renderRoot.querySelector('#movement-dialog')
@@ -241,7 +257,9 @@ class SaludFinanciera extends LitElement {
       : tabs.find(([id]) => id === this.activeTab)?.[1] || 'Panorama'
 
     return html`
-      <main class="dashboard">
+      <main class="dashboard"
+        @edit-movement=${(event) => this.startMovementEdit(event.detail)}
+        @delete-movement=${(event) => this.handleDeleteMovement(event.detail.id)}>
         <div class="finance-topbar">
         <button class="quiet-button back-to-menu" type="button" @click=${() => {
           this.dispatchEvent(new CustomEvent('back-to-menu', { bubbles: true, composed: true }))
@@ -332,26 +350,68 @@ class SaludFinanciera extends LitElement {
     }
   }
 
+  openPlanForm(plan = null) {
+    if (this.submitting || this.familyView || (this.showPlanForm && this.editingPlan === plan)) return
+    this.activeTab = 'plans'
+    this.editingPlan = plan
+    this.planUnit = ['semana', 'mes', 'anio', 'personalizado'].includes(plan?.periodUnit) ? plan.periodUnit : ''
+    this.planScheduled = plan ? plan.scheduleEnabled !== false && Number(plan.scheduleEnabled) !== 0 : true
+    this.planFormValid = false
+    this.planFormChanged = false
+    this.planFormBaseline = null
+    this.error = ''
+    this.showPlanForm = true
+  }
+
+  planFormInput(form) {
+    const data = new FormData(form)
+    const scheduleEnabled = data.get('scheduleEnabled') !== 'no'
+    const unitPeriod = scheduleEnabled ? data.get('unitPeriod') || null : null
+    return {
+      name: String(data.get('name') || '').trim(),
+      goal: data.get('goal'),
+      startDate: data.get('startDate'),
+      scheduleEnabled,
+      unitPeriod,
+      contribution: scheduleEnabled ? data.get('contribution') : null,
+      contributionDay: ['semana', 'mes'].includes(unitPeriod) ? data.get('contributionDay') : null,
+      intervalDays: unitPeriod === 'personalizado' ? data.get('intervalDays') : null,
+      annualDate: unitPeriod === 'anio' ? data.get('annualDate') : null,
+      depositDetails: String(data.get('depositDetails') || '').trim(),
+      visible: data.has('visible'),
+    }
+  }
+
+  planFormSnapshot(form) {
+    const input = this.planFormInput(form)
+    for (const name of ['goal', 'contribution', 'contributionDay', 'intervalDays']) {
+      if (input[name] != null && input[name] !== '') input[name] = Number(input[name])
+    }
+    return JSON.stringify(input)
+  }
+
+  updatePlanFormState(form) {
+    if (!form?.elements) return
+    this.planFormValid = [...form.elements].every((element) => !element.willValidate || element.validity.valid)
+      && Boolean(form.elements.namedItem('name')?.value.trim())
+    this.planFormChanged = this.planFormSnapshot(form) !== this.planFormBaseline
+  }
+
   async handleCreatePlan(event) {
     event.preventDefault()
+    if (this.submitting || this.familyView) return
+    if (event.currentTarget.elements) {
+      this.updatePlanFormState(event.currentTarget)
+      if (!this.planFormValid || (this.editingPlan && !this.planFormChanged)) return
+    }
     this.error = ''
     this.submitting = true
-    const formData = new FormData(event.currentTarget)
 
     try {
       const id = this.editingPlan?.id
       await apiRequest(id ? `/api/plans/${id}` : '/api/plans', {
         method: id ? 'PUT' : 'POST',
-        body: JSON.stringify({
-          name: formData.get('name'),
-          goal: formData.get('goal'),
-          unitPeriod: formData.get('unitPeriod') || null,
-          contribution: formData.get('contribution'),
-          contributionDay: formData.get('contributionDay'),
-          startDate: formData.get('startDate'),
-          depositDetails: formData.get('depositDetails'),
-          visible: formData.has('visible'),
-        }),
+        body: JSON.stringify(this.planFormInput(event.currentTarget)),
       })
       this.showPlanForm = false
       this.editingPlan = null
@@ -551,17 +611,24 @@ class SaludFinanciera extends LitElement {
   }
 
   async handleDeleteMovement(movementId) {
+    if (this.familyView || this.submitting) return
     if (!window.confirm('¿Eliminar este movimiento y revertir sus saldos?')) return
     this.error = ''
+    this.submitting = true
+    let deleted = false
     try {
       await apiRequest(`/api/movements/${movementId}`, { method: 'DELETE' })
+      deleted = true
       await this.refreshDashboard()
     } catch (error) {
-      this.error = error.message
+      this.error = `${deleted ? 'El movimiento se eliminó, pero no se pudo actualizar la información: ' : ''}${error.message}`
+    } finally {
+      this.submitting = false
     }
   }
 
   startMovementEdit(movement) {
+    if (this.familyView || this.submitting) return
     this.resetMovementAccounts()
     this.movementCategoryId = undefined
     this.movementBudgetAmount = undefined
@@ -614,12 +681,9 @@ class SaludFinanciera extends LitElement {
         if (action.target === 'account' && !account) throw new Error('La cuenta ya no está disponible en esta vista.')
         this.activeTab = 'cards'
         this.selectedCard = account || null
-      } else if (action.target === 'create-goal') {
+      }       else if (action.target === 'create-goal') {
         if (this.familyView) throw new Error('Cambia a Individual para crear una meta.')
-        this.activeTab = 'plans'
-        this.editingPlan = null
-        this.planUnit = 'mes'
-        this.showPlanForm = true
+        this.openPlanForm()
       } else if (action.target === 'goals') this.activeTab = 'plans'
       else if (action.target === 'debts') this.activeTab = 'debtors'
       else if (action.target === 'subscriptions') this.activeTab = 'subscriptions'
@@ -1299,51 +1363,83 @@ class SaludFinanciera extends LitElement {
         <div class="section-heading viewer-heading">
           <div><p class="eyebrow">METAS FINANCIERAS</p><h2>Planes futuros</h2></div>
           ${viewToggle(this.plansListView, () => { this.plansListView = !this.plansListView })}
-          <button class="primary-button compact-button" type="button" ?hidden=${this.familyView} @click=${() => {
-            this.editingPlan = null
-            this.planUnit = ''
-            this.showPlanForm = !this.showPlanForm
-          }}>
+          <button class="primary-button compact-button" type="button" ?hidden=${this.familyView} ?disabled=${this.submitting}
+            @click=${() => this.showPlanForm ? (this.showPlanForm = false) : this.openPlanForm()}>
             ${this.showPlanForm ? 'Cancelar' : html`${addIcon()}Nuevo plan`}
           </button>
         </div>
-        ${this.showPlanForm ? html`
-          <form id="plan-form" class="module-form" @submit=${this.handleCreatePlan}>
+        ${this.showPlanForm && !this.familyView ? keyed(this.editingPlan?.id || 'new', html`
+          <form id="plan-form" class="module-form" @submit=${this.handleCreatePlan}
+            @input=${(event) => this.updatePlanFormState(event.currentTarget)}
+            @change=${async (event) => {
+              const form = event.currentTarget
+              await this.updateComplete
+              this.updatePlanFormState(form)
+            }}>
             <h3 class="form-hint">${this.editingPlan ? `Editar plan: ${this.editingPlan.name}` : 'Nuevo plan'}</h3>
             <label>Fecha de inicio<input name="startDate" type="date" min="1000-01-01" max="9999-12-31"
-              .value=${this.editingPlan?.startDate || ''} required />
-              <small>Desde esta fecha se programan las aportaciones.</small>
+              .value=${this.editingPlan ? this.editingPlan.startDate || '' : localDateInput()} required />
+              <small>Fecha de inicio del registro del plan; se conserva aunque no programes aportaciones.</small>
             </label>
             <label>Nombre de la meta<input name="name" maxlength="100" .value=${this.editingPlan?.name || ''} required /></label>
-            <label>Monto objetivo<input name="goal" type="number" min="0.01" step="0.01" .value=${this.editingPlan?.goal || ''} required /></label>
-            <label>Unidad de periodo
-              <select name="unitPeriod" required .value=${this.planUnit}
-                @change=${(event) => { this.planUnit = event.currentTarget.value }}>
-                <option value="" ?selected=${!['semana', 'mes'].includes(this.planUnit)}>Selecciona la frecuencia</option>
-                <option value="semana" ?selected=${this.planUnit === 'semana'}>Semana</option>
-                <option value="mes" ?selected=${this.planUnit === 'mes'}>Mes</option>
+            <label>Monto objetivo<input name="goal" type="number" min="0.01" max="9999999999999.99" step="0.01"
+              .value=${this.editingPlan?.goal || ''} required /></label>
+            <label>¿Registrar por fechas?
+              <select name="scheduleEnabled" .value=${this.planScheduled === false ? 'no' : 'si'}
+                @change=${(event) => { this.planScheduled = event.currentTarget.value === 'si' }}>
+                <option value="si" ?selected=${this.planScheduled !== false}>Sí · Programar aportaciones</option>
+                <option value="no" ?selected=${this.planScheduled === false}>No · Aportar cuando yo decida</option>
               </select>
             </label>
-            <label>Aportación por periodo<input name="contribution" type="number" min="0.01" step="0.01" .value=${this.editingPlan?.contribution ?? ''} required /></label>
-            ${this.planUnit === 'semana' ? html`
-              <label>Día de aportación
-                <select name="contributionDay" required>
-                  <option value="">Selecciona un día</option>
-                  ${weekdays.map((day, index) => html`<option value=${index + 1}
-                    ?selected=${this.editingPlan?.periodUnit === 'semana' && Number(this.editingPlan.contributionDay) === index + 1}>${day}</option>`)}
+            ${this.planScheduled !== false ? html`
+              <label>Unidad de periodo
+                <select name="unitPeriod" required .value=${this.planUnit}
+                  @change=${(event) => { this.planUnit = event.currentTarget.value }}>
+                  <option value="" ?selected=${!['semana', 'mes', 'anio', 'personalizado'].includes(this.planUnit)}>Selecciona la frecuencia</option>
+                  <option value="semana" ?selected=${this.planUnit === 'semana'}>Semana</option>
+                  <option value="mes" ?selected=${this.planUnit === 'mes'}>Mes</option>
+                  <option value="anio" ?selected=${this.planUnit === 'anio'}>Año</option>
+                  <option value="personalizado" ?selected=${this.planUnit === 'personalizado'}>Personalizada · Cada cierto número de días</option>
                 </select>
               </label>
-            ` : html`
-              <label>Día del mes de aportación<input name="contributionDay" type="number" min="1" max="31" step="1"
-                .value=${this.editingPlan?.periodUnit === 'mes' ? this.editingPlan.contributionDay ?? '' : ''} required /></label>
-            `}
+              <label>Aportación por periodo<input name="contribution" type="number" min="0.01" max="9999999999999.99" step="0.01"
+                .value=${this.editingPlan?.contribution ?? ''} required /></label>
+              ${this.planUnit === 'semana' ? html`
+                <label>Día de aportación
+                  <select name="contributionDay" required>
+                    <option value="">Selecciona un día</option>
+                    ${weekdays.map((day, index) => html`<option value=${index + 1}
+                      ?selected=${this.editingPlan?.periodUnit === 'semana' && Number(this.editingPlan.contributionDay) === index + 1}>${day}</option>`)}
+                  </select>
+                </label>
+              ` : this.planUnit === 'mes' ? html`
+                <label>Día del mes de aportación<input name="contributionDay" type="number" min="1" max="31" step="1"
+                  .value=${this.editingPlan?.periodUnit === 'mes' ? this.editingPlan.contributionDay ?? '' : ''} required /></label>
+              ` : this.planUnit === 'personalizado' ? html`
+                <label>Aportar cada cuántos días<input name="intervalDays" type="number" min="1" max="36500" step="1"
+                  .value=${this.editingPlan?.intervalDays ?? 30} required />
+                  <small>Ejemplo: cada 30 días. La primera aportación se programa en la fecha de inicio y las siguientes cada N días.</small>
+                </label>
+              ` : this.planUnit === 'anio' ? html`
+                <label>Mes y día de aportación anual<input name="annualDate" type="date" min="1000-01-01" max="9999-12-31"
+                  .value=${this.editingPlan?.annualDate || ''} required />
+                  <small>Elige una fecha en el calendario. Se repiten su mes y día cada año; el año seleccionado no cambia el inicio del plan.</small>
+                </label>
+              ` : ''}
+            ` : ''}
             <label class="card-deposit"><span class="deposit-content"><span class="deposit-label">Datos de depósito (opcional)</span><input name="depositDetails" maxlength="500"
               placeholder="Banco, titular, cuenta, CLABE o referencia" .value=${this.editingPlan?.depositDetails || ''} /></span><copy-deposit field></copy-deposit></label>
             <label class="checkbox-label"><input name="visible" type="checkbox" ?checked=${this.editingPlan ? Boolean(Number(this.editingPlan.visible)) : true} /> Mostrar en el panorama</label>
-            <p class="form-hint">Ahorrado suma las aportaciones vinculadas al plan, clasificadas automáticamente como Ahorro. Los periodos faltantes son el faltante dividido entre la aportación, redondeado hacia arriba. La fecha se estima con los próximos días de aportación y se recorre si quedan aportaciones pendientes; la meta no cambia. En meses cortos se usa su último día.</p>
-            <div class="form-actions"><button class="primary-button compact-button" ?disabled=${this.submitting}>${this.submitting ? 'Guardando…' : 'Guardar plan'}</button></div>
+            <p class="form-hint">Ahorrado suma las aportaciones vinculadas al plan, clasificadas automáticamente como Ahorro.
+              ${this.planScheduled === false
+                ? 'Puedes aportar cualquier monto cuando decidas, sin recordatorios ni fechas estimadas.'
+                : 'Los periodos faltantes se calculan con la aportación esperada. La fecha estimada se recorre si quedan aportaciones pendientes; la meta no cambia. En meses cortos se usa su último día.'}</p>
+            <div class="form-actions"><button class="primary-button compact-button"
+              ?disabled=${this.submitting || !this.planFormValid || (Boolean(this.editingPlan) && !this.planFormChanged)}>
+              ${this.submitting ? 'Guardando…' : this.editingPlan ? 'Actualizar' : 'Guardar plan'}
+            </button></div>
           </form>
-        ` : ''}
+        `) : ''}
         ${items.length
           ? html`<div class=${this.plansListView ? 'record-list' : 'card-grid'}>${items.map((item) => this.renderPlanCard(item))}</div>`
           : this.emptyMessage('No tienes planes futuros registrados.')}
@@ -1357,8 +1453,15 @@ class SaludFinanciera extends LitElement {
     const progress = Number(plan.goal) > 0
       ? Math.min(100, Math.max(0, Number(plan.saved) / Number(plan.goal) * 100)) : 0
     const progressLabel = Math.floor(progress * 10) / 10
+    const unscheduled = plan.scheduleEnabled === false || Number(plan.scheduleEnabled) === 0
     const periodsLabel = plan.periodUnit === 'semana' ? 'Semanas faltantes'
-      : plan.periodUnit === 'anio' ? 'Años faltantes' : 'Meses faltantes'
+      : plan.periodUnit === 'anio' ? 'Años faltantes' : plan.periodUnit === 'personalizado' ? 'Aportaciones faltantes' : 'Meses faltantes'
+    const frequency = { semana: 'semanal', mes: 'mensual', anio: 'anual', personalizado: 'personalizado' }[plan.periodUnit]
+    const contributionLabel = plan.periodUnit === 'semana' ? weekdays[Number(plan.contributionDay) - 1]
+      : plan.periodUnit === 'personalizado' ? `Cada ${plan.intervalDays} días desde el inicio`
+        : plan.periodUnit === 'anio' && projection.configured
+          ? annualDateFormatter.format(new Date(`${plan.annualDate}T00:00:00Z`))
+          : `Día ${plan.contributionDay} de cada mes`
     return html`
       <article class="plan-card ${this.selectedPlan?.id === plan.id ? 'selected' : ''}" tabindex="0"
         aria-label=${`Plan ${plan.name}. Ver movimientos`}
@@ -1372,7 +1475,7 @@ class SaludFinanciera extends LitElement {
           }
         }}>
         <div class="credit-card-heading">
-          <span>${plan.periodUnit === 'semana' ? 'Plan semanal' : plan.periodUnit === 'mes' ? 'Plan mensual' : plan.periodUnit === 'anio' ? 'Plan anual' : 'Plan sin configurar'}</span>
+          <span>${unscheduled ? 'Plan sin programación' : frequency ? `Plan ${frequency}` : 'Plan sin configurar'}</span>
           <span class="status-tag ${projection.completed ? '' : 'pending'}">${projection.completed ? 'Meta completada' : 'En progreso'}</span>
         </div>
         <h3>${plan.name}</h3>
@@ -1390,26 +1493,26 @@ class SaludFinanciera extends LitElement {
         ${projection.configured ? html`
           <dl class="card-dates">
             <div><dt>Fecha de inicio</dt><dd>${plan.startDate ? this.formatDate(plan.startDate) : 'Sin definir; configura al editar'}</dd></div>
-            <div><dt>Aportación ${plan.periodUnit === 'semana' ? 'semanal' : 'mensual'}</dt><dd>${this.formatMoney(plan.contribution)}</dd></div>
-            <div><dt>Día de aportación</dt><dd>${plan.periodUnit === 'semana' ? weekdays[Number(plan.contributionDay) - 1] : `Día ${plan.contributionDay} de cada mes`}</dd></div>
+            <div><dt>Aportación ${frequency === 'personalizado' ? 'por intervalo' : frequency}</dt><dd>${this.formatMoney(plan.contribution)}</dd></div>
+            <div><dt>Día de aportación</dt><dd>${contributionLabel}</dd></div>
             <div><dt>${periodsLabel}</dt><dd>${projection.periodsRemaining}</dd></div>
             ${!projection.completed ? html`
               <div><dt>Próxima aportación</dt><dd>${projection.nextContributionDate ? this.formatDate(projection.nextContributionDate) : 'Fuera del rango de fechas'}</dd></div>
               <div class="card-payment"><dt>Finalización estimada</dt><dd>${projection.estimatedCompletionDate ? this.formatDate(projection.estimatedCompletionDate) : 'Fuera del rango de fechas; revisa la aportación'}</dd></div>
             ` : ''}
           </dl>
-        ` : html`<p class="plan-note">Edita el plan para configurar la frecuencia semanal o mensual, el día y la aportación esperada.</p>`}
+        ` : html`
+          <dl class="card-dates"><div><dt>Fecha de inicio</dt><dd>${plan.startDate ? this.formatDate(plan.startDate) : 'Sin definir; configura al editar'}</dd></div></dl>
+          <p class="plan-note">${unscheduled ? 'Aportaciones libres, sin programación por fechas.'
+            : 'Edita el plan para configurar la frecuencia, el día o intervalo y la aportación esperada.'}</p>
+        `}
         ${!Number(plan.visible) ? html`<p class="plan-note">Oculto en el panorama</p>` : ''}
         ${plan.depositDetails ? renderDeposit(plan.depositDetails) : ''}
         <div class="card-actions" ?hidden=${this.familyView}>
           <button class="text-button" type="button" ?disabled=${this.submitting}
             @click=${() => this.startPlanMovement(plan)}>Registrar movimiento</button>
-          <button class="edit-button" type="button" aria-label=${`Editar plan ${plan.name}`} title="Editar plan" @click=${() => {
-            this.activeTab = 'plans'
-            this.editingPlan = plan
-            this.planUnit = ['semana', 'mes'].includes(plan.periodUnit) ? plan.periodUnit : ''
-            this.showPlanForm = true
-          }}>${editIcon()}</button>
+          <button class="edit-button" type="button" ?disabled=${this.submitting}
+            aria-label=${`Editar plan ${plan.name}`} title="Editar plan" @click=${() => this.openPlanForm(plan)}>${editIcon()}</button>
           <button class="card-trash-button" type="button" ?disabled=${this.submitting}
             aria-label=${`Eliminar ${plan.name}`} title="Eliminar plan" @click=${() => this.requestDeletePlan(plan)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1456,9 +1559,7 @@ class SaludFinanciera extends LitElement {
           </div>
         </div>
         <financial-calendar .familyView=${this.familyView} .revision=${this.dashboard}
-          @register-movement=${(event) => this.openCalendarMovement(event.detail)}
-          @edit-movement=${(event) => this.startMovementEdit(event.detail)}
-          @delete-movement=${(event) => this.handleDeleteMovement(event.detail.id)}></financial-calendar>
+          @register-movement=${(event) => this.openCalendarMovement(event.detail)}></financial-calendar>
       </section>
     `
   }

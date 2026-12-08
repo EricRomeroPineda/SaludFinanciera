@@ -26,6 +26,10 @@ test('related plan movements query complete history and automatically classify p
 test('related movements retain account/subscription filters and reject invalid relations or IDs', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params) => {
     assert.match(sql, /WHERE \(m\.id_usuario = \? OR m\.id_usuario_destino = \?\)/)
+    assert.match(sql, /m\.id_categoria AS categoryId/)
+    assert.match(sql, /cat\.tipo AS categoryType/)
+    assert.match(sql, /m\.id_suscripcion AS subscriptionId/)
+    assert.match(sql, /b\.necesidades AS budgetNeeds, b\.gustos AS budgetWants, b\.ahorro AS budgetSavings/)
     if (params.length === 4) {
       assert.match(sql, /\(m\.id_cuenta_origen = \? OR m\.id_cuenta_destino = \?\)/)
       assert.deepEqual(params, [7, 7, 8, 8])
@@ -55,10 +59,10 @@ test('creating and editing plans persist the schedule but never accept a manual 
   assert.deepEqual(await createPlan(7, { ...input, saved: '999', monetizado: '999' }), { id: 8 })
   assert.match(calls[0].sql, /monetizado/)
   assert.match(calls[0].sql, /VALUES \(\?, \?, \?, 0,/)
-  assert.deepEqual(calls[0].params, [7, 'Vacaciones', '300.00', true, 'mes', '100.00', 18, '2026-11-18', null])
+  assert.deepEqual(calls[0].params, [7, 'Vacaciones', '300.00', true, 'mes', '100.00', 18, '2026-11-18', true, null, null, null])
   await updatePlan(7, 8, { ...input, saved: '999', monetizado: '999' })
   assert.doesNotMatch(calls[1].sql, /monetizado\s*=/)
-  assert.deepEqual(calls[1].params, ['Vacaciones', '300.00', true, 'mes', '100.00', 18, '2026-11-18', null, 8, 7])
+  assert.deepEqual(calls[1].params, ['Vacaciones', '300.00', true, 'mes', '100.00', 18, '2026-11-18', true, null, null, null, 8, 7])
 })
 
 test('plan API rejects invalid amounts, units and contribution days before SQL', async (t) => {
@@ -69,6 +73,12 @@ test('plan API rejects invalid amounts, units and contribution days before SQL',
     { contributionDay: 0 }, { contributionDay: 32 }, { contributionDay: 1.5 },
     { unitPeriod: 'semana', contributionDay: 8 }, { unitPeriod: 'anio' }, { unitPeriod: null },
     { startDate: null }, { startDate: '' }, { startDate: '2026-02-29' },
+    { scheduleEnabled: 'no' }, { scheduleEnabled: null },
+    { unitPeriod: 'personalizado', intervalDays: 0 },
+    { unitPeriod: 'personalizado', intervalDays: 1.5 },
+    { unitPeriod: 'personalizado', intervalDays: 36501 },
+    { unitPeriod: 'personalizado', intervalDays: '' },
+    { unitPeriod: 'anio', annualDate: '2027-02-29' },
   ]) {
     await assert.rejects(createPlan(7, { ...input, ...changes }), { statusCode: 400 })
     await assert.rejects(updatePlan(7, 8, { ...input, ...changes }), { statusCode: 400 })
@@ -78,13 +88,41 @@ test('plan API rejects invalid amounts, units and contribution days before SQL',
 
 test('weekly and monthly boundaries are supported and client periods are ignored', async (t) => {
   t.mock.method(pool, 'execute', async (sql, params) => {
-    assert.ok([1, 7, 31].includes(params.at(-3)))
+    assert.ok([1, 7, 31].includes(params[6]))
     assert.doesNotMatch(sql, /periodos_faltantes/)
     return [{ insertId: 8 }]
   })
   await createPlan(7, { ...input, unitPeriod: 'semana', contributionDay: 1, periodsRemaining: 999 })
   await createPlan(7, { ...input, unitPeriod: 'semana', contributionDay: 7 })
   await createPlan(7, { ...input, contributionDay: 31 })
+})
+
+test('unscheduled plans keep their start date but clear all schedule fields on create and update', async (t) => {
+  const calls = []
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    assert.equal((sql.match(/\?/g) || []).length, params.length)
+    calls.push(params)
+    return [{ insertId: 8, affectedRows: 1 }]
+  })
+  const free = { ...input, scheduleEnabled: false, contribution: '', intervalDays: 30, annualDate: '2026-12-01' }
+  await createPlan(7, free)
+  await updatePlan(7, 8, free)
+  assert.deepEqual(calls[0], [7, 'Vacaciones', '300.00', true, null, null, null, '2026-11-18', false, null, null, null])
+  assert.deepEqual(calls[1], ['Vacaciones', '300.00', true, null, null, null, '2026-11-18', false, null, null, null, 8, 7])
+  await assert.rejects(createPlan(7, { ...free, startDate: '' }), { statusCode: 400 })
+})
+
+test('annual and custom plans persist their own schedule without reusing the monthly day', async (t) => {
+  const calls = []
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    assert.equal((sql.match(/\?/g) || []).length, params.length)
+    calls.push(params)
+    return [{ insertId: 8, affectedRows: 1 }]
+  })
+  await createPlan(7, { ...input, unitPeriod: 'personalizado', intervalDays: 30 })
+  assert.deepEqual(calls[0].slice(4, 11), ['personalizado', '100.00', null, '2026-11-18', true, 30, null])
+  await updatePlan(7, 8, { ...input, unitPeriod: 'anio', annualDate: '2028-02-29' })
+  assert.deepEqual(calls[1].slice(3, 10), ['anio', '100.00', null, '2026-11-18', true, null, '2028-02-29'])
 })
 
 test('editing a nonexistent or foreign plan returns 404', async (t) => {

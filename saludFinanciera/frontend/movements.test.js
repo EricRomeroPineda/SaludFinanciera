@@ -314,6 +314,63 @@ test('general register colors income green, expenses red and card payments blue 
     assert.match(detail, /Transferencia \/ pago a tarjeta · Azul/)
   }
 })
+test('all related histories offer editing and deletion only for editable movements', () => {
+  const related = components.get('finance-related-movements').prototype
+  for (const relation of ['account', 'plan', 'subscription', 'loan']) {
+    const ctx = { ...methods(related), relation, label: 'Detalle', items: [movement] }
+    const markup = text(ctx.render())
+    assert.match(markup, /<th>Acciones<\/th>/)
+    assert.match(markup, /Editar movimiento 11/)
+    assert.match(markup, /Eliminar movimiento 11/)
+    for (const item of [{ ...movement, canEdit: false }, { ...movement, loanKind: 'desembolso' }]) {
+      const readOnly = text(ctx.render.call({ ...ctx, items: [item] }))
+      assert.doesNotMatch(readOnly, /Editar movimiento 11|Eliminar movimiento 11/)
+      assert.match(readOnly, item.loanKind === 'desembolso' ? /Desembolso fijo/ : /Solo consulta/)
+    }
+    assert.doesNotMatch(text(ctx.render.call({ ...ctx, familyView: true })), /Editar movimiento 11|Eliminar movimiento 11/)
+  }
+})
+
+test('related movement actions bubble across module shadow roots and preserve the full record', () => {
+  const related = components.get('finance-related-movements').prototype
+  const events = []
+  const ctx = { dispatchEvent: (event) => events.push(event) }
+  for (const action of ['edit-movement', 'delete-movement']) {
+    related.movementAction.call(ctx, action, movement)
+    const event = events.at(-1)
+    assert.equal(event.type, action)
+    assert.equal(event.detail, movement)
+    assert.equal(event.bubbles, true)
+    assert.equal(event.composed, true)
+    related.movementAction.call({ ...ctx, familyView: true }, action, movement)
+    related.movementAction.call(ctx, action, { ...movement, canEdit: false })
+    related.movementAction.call(ctx, action, { ...movement, loanKind: 'desembolso' })
+  }
+  assert.equal(events.length, 2)
+})
+
+test('editing from related histories preserves the selected viewer, subscription and salary budget', () => {
+  const ctx = financeState({ activeTab: 'subscriptions' })
+  const subscriptionMovement = { ...movement, planId: null, categoryId: null, subscriptionId: 9 }
+  ctx.startMovementEdit(subscriptionMovement)
+  assert.equal(ctx.activeTab, 'subscriptions')
+  assert.equal(ctx.movementMode, 'subscription')
+  assert.equal(ctx.editingMovement.subscriptionId, 9)
+  assert.match(text(ctx.renderMovementForm()), /name="subscriptionId" required .value=9/)
+  const salary = { ...movement, planId: null, originAccountId: null, destinationAccountId: 2,
+    categoryId: 10, category: 'Sueldo', categoryType: 'ingreso',
+    budgetNeeds: 60, budgetWants: 20, budgetSavings: 20 }
+  ctx.dashboard.categories.push({ id: 10, name: 'Sueldo', type: 'ingreso' })
+  ctx.startMovementEdit(salary)
+  assert.equal(ctx.activeTab, 'subscriptions')
+  assert.equal(ctx.movementOperation, 'income')
+  assert.equal(ctx.editingMovement.categoryId, 10)
+  assert.equal(ctx.editingMovement.budgetNeeds, 60)
+  assert.equal(ctx.editingMovement.budgetWants, 20)
+  assert.equal(ctx.editingMovement.budgetSavings, 20)
+  assert.match(text(ctx.renderMovementForm()), /<salary-budget-form/)
+})
+
 test('monthly table retains more than 250 movements and empty/error/loading states are distinct', () => {
   const ctx = calendarState()
   ctx.data.movements = Array.from({ length: 301 }, (_, index) => ({ ...movement, id: index + 1 }))

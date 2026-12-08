@@ -193,6 +193,64 @@ test('plan forms capture contribution and scheduled day, never manual savings or
   assert.match(weekly, /<select name="contributionDay"/)
 })
 
+test('free plan forms keep the start date and hide all scheduling fields and forecasts', () => {
+  const ctx = state({ showPlanForm: true, planScheduled: false })
+  const markup = text(ctx.renderPlans())
+  assert.match(markup, /name="scheduleEnabled"/)
+  assert.match(markup, /name="startDate" type="date"[^>]*required/)
+  assert.doesNotMatch(markup, /name="(?:unitPeriod|contribution|contributionDay|intervalDays|annualDate)"/)
+  const card = text(ctx.renderPlanCard({ ...plan, scheduleEnabled: 0, startDate: '2026-11-18' }))
+  assert.match(card, /Plan sin programación/)
+  assert.match(card, /Fecha de inicio/)
+  assert.doesNotMatch(card, /Edita el plan para configurar|Finalización estimada|Próxima aportación/)
+})
+
+test('custom plans request a day interval and annual plans expose a calendar', () => {
+  const custom = text(state({ showPlanForm: true, planUnit: 'personalizado' }).renderPlans())
+  assert.match(custom, /name="intervalDays" type="number" min="1" max="36500" step="1"/)
+  assert.match(custom, /\.value=30 required/)
+  assert.doesNotMatch(custom, /name="contributionDay"|name="annualDate"/)
+  const annual = text(state({ showPlanForm: true, planUnit: 'anio' }).renderPlans())
+  assert.match(annual, /name="annualDate" type="date"[^>]*required/)
+  assert.doesNotMatch(annual, /name="contributionDay"|name="intervalDays"/)
+  assert.match(text(state().renderPlanCard({ ...plan, periodUnit: 'anio', annualDate: '2028-02-29' })), /29 de febrero/)
+})
+
+test('plan save requires a valid form and updates require changes from the initial values', () => {
+  for (const [editingPlan, planFormValid, planFormChanged, disabled, label] of [
+    [null, false, false, true, 'Guardar plan'], [null, true, true, false, 'Guardar plan'],
+    [plan, true, false, true, 'Actualizar'], [plan, true, true, false, 'Actualizar'],
+    [plan, false, true, true, 'Actualizar'],
+  ]) {
+    const markup = text(state({ showPlanForm: true, editingPlan, planFormValid, planFormChanged }).renderPlans())
+    assert.ok(markup.includes(`?disabled=${disabled}>\n              ${label}`))
+  }
+})
+
+test('plan validity and dirty detection update on edits, reverting a change and blank names', (t) => {
+  const values = new Map([['name', 'Meta'], ['goal', '100.00'], ['startDate', '2026-11-18'],
+    ['scheduleEnabled', 'no'], ['visible', 'on']])
+  t.mock.method(globalThis, 'FormData', function () { return values })
+  const name = { value: 'Meta', willValidate: true, validity: { valid: true } }
+  const elements = [name]
+  elements.namedItem = () => name
+  const form = { elements }
+  const ctx = state()
+  ctx.planFormBaseline = ctx.planFormSnapshot(form)
+  ctx.updatePlanFormState(form)
+  assert.equal(ctx.planFormValid, true)
+  assert.equal(ctx.planFormChanged, false)
+  values.set('goal', '101')
+  ctx.updatePlanFormState(form)
+  assert.equal(ctx.planFormChanged, true)
+  values.set('goal', '100')
+  ctx.updatePlanFormState(form)
+  assert.equal(ctx.planFormChanged, false)
+  name.value = '   '
+  ctx.updatePlanFormState(form)
+  assert.equal(ctx.planFormValid, false)
+})
+
 test('editing either module exposes the start date first, including existing records without a date', () => {
   const subscriptions = components.get('finance-subscriptions').prototype
   for (const startDate of [null, '2026-11-18']) {
@@ -256,7 +314,8 @@ for (const editing of [false, true]) {
     assert.equal(request.path, editing ? '/api/plans/8' : '/api/plans')
     assert.equal(request.options.method, editing ? 'PUT' : 'POST')
     assert.deepEqual(JSON.parse(request.options.body), {
-      name: 'Vacaciones', goal: '300.00', unitPeriod: 'mes', contribution: '100.00', contributionDay: '18', startDate: '2026-11-18', visible: true,
+      name: 'Vacaciones', goal: '300.00', unitPeriod: 'mes', contribution: '100.00', contributionDay: '18',
+      startDate: '2026-11-18', visible: true, scheduleEnabled: true, intervalDays: null, annualDate: null, depositDetails: '',
     })
     assert.equal(ctx.error, '')
     assert.equal(ctx.showPlanForm, false)

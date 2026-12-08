@@ -69,3 +69,40 @@ test('legacy schedules require configuration and dates outside the supported ran
   }
   assert.equal(project({ contribution: '0.01', goal: '9999999999999.99' }).estimatedCompletionDate, null)
 })
+
+test('unscheduled plans have no forecast even when old schedule fields remain in the input', () => {
+  for (const scheduleEnabled of [false, 0]) {
+    assert.deepEqual(project({ scheduleEnabled }), {
+      configured: false, completed: false, periodsRemaining: null,
+      nextContributionDate: null, estimatedCompletionDate: null,
+    })
+    assert.equal(project({ scheduleEnabled, saved: '1000' }).periodsRemaining, 0)
+  }
+})
+
+test('custom schedules count exact days from the start, not calendar months or the last payment', () => {
+  const custom = { periodUnit: 'personalizado', startDate: '2026-11-18', intervalDays: 30 }
+  assert.equal(project(custom).nextContributionDate, '2026-11-18')
+  assert.equal(project(custom).estimatedCompletionDate, '2027-03-18')
+  assert.equal(project(custom, new Date(2026, 10, 19)).nextContributionDate, '2026-12-18')
+  assert.equal(project({ ...custom, lastContributionDate: '2026-11-18' }).nextContributionDate, '2026-12-18')
+  assert.equal(project(custom, new Date(2027, 0, 18)).nextContributionDate, '2027-02-16')
+  assert.equal(project({ ...custom, intervalDays: 1 }).estimatedCompletionDate, '2026-11-22')
+  assert.equal(project({ ...custom, intervalDays: 36500 }).configured, true)
+  for (const intervalDays of [0, null, 1.5, 36501]) {
+    assert.equal(project({ ...custom, intervalDays }).configured, false)
+  }
+})
+
+test('annual plans repeat the chosen month and day, respect start and clamp leap days', () => {
+  const annual = { periodUnit: 'anio', startDate: '2026-11-18', annualDate: '2000-12-20' }
+  assert.equal(project(annual).nextContributionDate, '2026-12-20')
+  assert.equal(project(annual).estimatedCompletionDate, '2030-12-20')
+  assert.equal(project({ ...annual, lastContributionDate: '2026-12-20' }, new Date(2026, 11, 20))
+    .nextContributionDate, '2027-12-20')
+  assert.equal(project({ ...annual, startDate: '2027-12-21' }).nextContributionDate, '2028-12-20')
+  const leap = { ...annual, annualDate: '2028-02-29', goal: '400', saved: '0' }
+  assert.equal(project(leap, new Date(2027, 1, 28)).nextContributionDate, '2027-02-28')
+  assert.equal(project(leap, new Date(2027, 1, 28)).estimatedCompletionDate, '2028-02-29')
+  assert.equal(project({ ...leap, annualDate: '2027-02-29' }).configured, false)
+})

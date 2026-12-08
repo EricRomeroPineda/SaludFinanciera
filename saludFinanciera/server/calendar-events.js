@@ -1,5 +1,6 @@
 import { isCreditAccount } from '../account-types.js'
 import { nextScheduledDate } from '../schedule.js'
+import { nextPlanContributionDate } from '../plan-calculations.js'
 
 export function calendarEvents(month, { accounts, subscriptions, plans, loans = [] }) {
   const [year, monthNumber] = month.split('-').map(Number)
@@ -8,12 +9,14 @@ export function calendarEvents(month, { accounts, subscriptions, plans, loans = 
   const recurring = (kind, item, frequency, day, extra = {}) => {
     let from = new Date(Date.UTC(year, monthNumber - 1, 1))
     const end = new Date(Date.UTC(year, monthNumber - 1, lastDay))
-    let date = nextScheduledDate(frequency, day, from, item.startDate)
+    const nextDate = (anchor) => kind === 'plan'
+      ? nextPlanContributionDate(item, anchor) : nextScheduledDate(frequency, day, anchor, item.startDate)
+    let date = nextDate(from)
     while (date && date <= end) {
       events.push({ kind, date: date.toISOString().slice(0, 10), label: item.name, ...extra })
       from = new Date(date)
       from.setUTCDate(from.getUTCDate() + 1)
-      date = nextScheduledDate(frequency, day, from, item.startDate)
+      date = nextDate(from)
     }
   }
   for (const account of accounts) {
@@ -36,7 +39,7 @@ export function calendarEvents(month, { accounts, subscriptions, plans, loans = 
     })
   }
   for (const plan of plans) {
-    if (!plan.configured || plan.completed) continue
+    if (!plan.configured || plan.completed || plan.scheduleEnabled === false || Number(plan.scheduleEnabled) === 0) continue
     recurring('plan', plan, plan.periodUnit, plan.contributionDay, {
       planId: plan.id, amount: plan.contribution,
       ...(plan.depositDetails ? { depositDetails: plan.depositDetails } : {}),

@@ -891,7 +891,8 @@ export class AjoChat extends LitElement {
     </section>`
     if (data.intent === 'goals') return html`<section class="data-card"><h3>Metas</h3>
       ${data.plans.length ? data.plans.map((plan) => html`<p>${plan.name}: ${money(plan.saved)} de ${money(plan.goal)}.
-        Próxima aportación: ${formattedDate(plan.nextContributionDate)} · ${money(plan.contribution)}.</p>`) : html`<p>No hay metas registradas.</p>`}
+        ${plan.scheduleEnabled === false ? 'Aportaciones libres, sin programación por fechas.'
+          : `Próxima aportación: ${formattedDate(plan.nextContributionDate)} · ${money(plan.contribution)}.`}</p>`) : html`<p>No hay metas registradas.</p>`}
     </section>`
     if (data.intent === 'debts') return html`<section class="data-card"><h3>Deudas y préstamos</h3>
       ${data.accounts.map((account) => html`<p>${account.name}: deuda ${money(account.debt)}.</p>`)}
