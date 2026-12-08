@@ -1,4 +1,6 @@
 import { pool } from './db.js'
+import sharp from 'sharp'
+import { recordImageShape } from '../shared/record-image-shapes.js'
 import { readImage } from './evidence.js'
 import { catalogImageUrl, getCatalogRules } from './card-catalog.js'
 import { resolveCardRule } from '../shared/card-catalog.js'
@@ -53,11 +55,22 @@ export async function getRecordImageInfo(userId, relation, id, familyView = fals
   )
   const [users] = await pool.execute('SELECT correo, correo_verificado FROM usuario WHERE id = ?', [userId])
   const custom = images[0]?.archivo
+  let shape = 'square'
+  if (custom) {
+    try {
+      const metadata = await sharp(await readRecordImage(custom)).metadata()
+      shape = recordImageShape(metadata.width, metadata.height)
+    } catch (error) {
+      console.error('[IMAGEN PERSONAL] No se pudo consultar el formato:', error.code || error.message)
+      throw invalid('No se pudo leer la imagen personal. Revisa el archivo y los permisos del servidor.', 503)
+    }
+  }
   const rule = !custom && record.name && record.type
     ? resolveCardRule(await getCatalogRules(), record.name, record.type) : null
   return {
     imageUrl: custom ? recordImageUrl(relation, id, custom) : rule ? catalogImageUrl(rule) : null,
     custom: Boolean(custom),
+    shape,
     canEdit: !familyView && Number(record.ownerId) === Number(userId)
       && Boolean(users[0]?.correo) && Number(users[0]?.correo_verificado) === 1,
   }

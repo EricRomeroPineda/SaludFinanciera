@@ -14,6 +14,7 @@ class CardCatalogImage extends LitElement {
     name: { type: String }, type: { type: String }, source: { state: true }, loaded: { state: true },
     relation: { type: String }, recordId: { type: Number }, readOnly: { type: Boolean },
     canEdit: { state: true }, custom: { state: true }, error: { state: true }, notice: { state: true },
+    shape: { state: true },
   }
   static styles = css`
     :host { display: none; }
@@ -23,6 +24,10 @@ class CardCatalogImage extends LitElement {
       object-fit: contain; object-position: center; }
     :host([editable]), :host([failed]) { display: block; width: auto; height: auto; margin: 0 0 10px; }
     .image-frame { position: relative; width: 80px; height: 80px; }
+    :host([rectangle]) { width: 120px; }
+    .image-frame.rectangle { width: 120px; }
+    img.personal { padding: 0; border: 0; box-shadow: 0 0 0 1px var(--line); }
+    img.rectangle { width: 120px; }
     .placeholder { display: grid; place-items: center; box-sizing: border-box; width: 80px; height: 80px;
       border: 1px dashed var(--line); border-radius: 8px; background: var(--soft); color: var(--muted); font-size: 11px; }
     .image-edit { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center;
@@ -42,6 +47,7 @@ class CardCatalogImage extends LitElement {
     this.loaded = false
     this.canEdit = false
     this.custom = false
+    this.shape = 'square'
     this.error = ''
     this.notice = ''
     this.reload = () => this.resolve()
@@ -76,6 +82,8 @@ class CardCatalogImage extends LitElement {
     if (!record || recordKey !== this.recordKey) {
       this.canEdit = false
       this.custom = false
+      this.shape = 'square'
+      this.removeAttribute('rectangle')
       this.notice = ''
       this.removeAttribute('editable')
     }
@@ -89,6 +97,9 @@ class CardCatalogImage extends LitElement {
         this.source = info.imageUrl || ''
         this.canEdit = !this.readOnly && info.canEdit
         this.custom = info.custom
+        this.shape = info.custom && info.shape === 'rectangle' ? 'rectangle' : 'square'
+        if (this.shape === 'rectangle') this.setAttribute('rectangle', '')
+        else this.removeAttribute('rectangle')
         if (this.canEdit) this.setAttribute('editable', '')
         else this.removeAttribute('editable')
         return
@@ -136,7 +147,9 @@ class CardCatalogImage extends LitElement {
   }
 
   render() {
-    const image = this.source ? html`<img src=${this.source} alt="" width="80" height="80"
+    const rectangle = this.custom && this.shape === 'rectangle'
+    const image = this.source ? html`<img class=${this.custom ? `personal${rectangle ? ' rectangle' : ''}` : ''}
+      src=${this.source} alt="" width=${rectangle ? 120 : 80} height="80"
       @load=${() => { this.loaded = true; this.setAttribute('loaded', '') }}
       @error=${() => {
         this.loaded = false
@@ -149,7 +162,7 @@ class CardCatalogImage extends LitElement {
       }} />` : ''
     if (!this.relation || !this.recordId) return image
     return html`
-      ${this.source || this.canEdit ? html`<div class="image-frame">
+      ${this.source || this.canEdit ? html`<div class=${`image-frame${rectangle ? ' rectangle' : ''}`}>
         ${this.source ? image : html`<span class="placeholder">Sin imagen</span>`}
         ${this.canEdit && !this.readOnly ? html`<button class="image-edit" type="button"
           aria-label=${`Cambiar imagen de ${this.name || 'la tarjeta'}`} title="Cambiar imagen"
@@ -159,6 +172,7 @@ class CardCatalogImage extends LitElement {
         <button class="retry" type="button" @click=${(event) => { event.stopPropagation(); this.resolve() }}>Reintentar imagen</button>` : ''}
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
       ${this.canEdit && !this.readOnly ? html`<photo-editor variant="card" .label=${this.name} .src=${this.loaded ? this.source : ''}
+        .initialShape=${this.shape}
         .savePhoto=${(blob) => this.saveImage(blob)}
         .restorePhoto=${this.custom ? () => this.restoreImage() : null}
         @click=${(event) => event.stopPropagation()}></photo-editor>` : ''}

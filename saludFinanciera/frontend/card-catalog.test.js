@@ -51,13 +51,26 @@ test('optional image uses 80px square contain styling and is invisible until suc
   let visible = false
   const state = { source: '/api/card-images/1/version.webp', setAttribute: () => { visible = true }, removeAttribute: () => { visible = false } }
   const template = image.render.call(state)
-  assert.match(text(template), /width="80" height="80"/)
+  assert.match(text(template), /width=80 height="80"/)
   const callbacks = template.values.filter((value) => typeof value === 'function')
   callbacks[0]()
   assert.equal(visible, true)
   callbacks[1]()
   assert.equal(visible, false)
   assert.match(text(template), /alt=""/)
+})
+
+test('personal rectangles use a 120 by 80 frame and reopen the editor in the saved format', () => {
+  const markup = text(image.render.call({
+    source: '/personal.webp', custom: true, shape: 'rectangle', relation: 'plan', recordId: 9, canEdit: true,
+  }))
+  assert.match(markup, /class=personal rectangle/)
+  assert.match(markup, /width=120 height="80"/)
+  assert.match(markup, /class=image-frame rectangle/)
+  assert.match(markup, /\.initialShape=rectangle/)
+  const styles = components.get('card-catalog-image').styles.cssText
+  assert.match(styles, /img\.personal \{ padding: 0; border: 0;/)
+  assert.match(styles, /\.image-frame\.rectangle \{ width: 120px;/)
 })
 
 test('finance card uses a full-card entry button and an independent admin action', () => {

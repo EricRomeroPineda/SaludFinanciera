@@ -107,8 +107,8 @@ test('personal images are isolated by record and stored in the verified email fo
     assert.match(reference, /^ana@example\.com\/tarjetas\/[a-f0-9-]{36}\.webp$/)
     const image = await readFile(join(root, reference))
     const metadata = await sharp(image).metadata()
-    assert.equal(metadata.width, 600)
-    assert.equal(metadata.height, 600)
+    assert.equal(metadata.width, 160)
+    assert.equal(metadata.height, 80)
     assert.equal(metadata.format, 'webp')
     assert.equal((await getRecordImageInfo(7, relation, 9)).imageUrl, result.imageUrl)
   }
@@ -122,6 +122,20 @@ test('personal images are isolated by record and stored in the verified email fo
   assert.equal(restored.custom, false)
   assert.equal(restored.imageUrl, '/api/card-images/3/admin-version.webp')
   assert.equal(state.images.size, 3)
+})
+
+test('saved square and rectangular outputs retain their shape and report it for reopening the editor', async (t) => {
+  database(t)
+  await storage(t)
+  for (const [width, height, shape] of [[600, 600, 'square'], [900, 600, 'rectangle']]) {
+    const edited = await sharp({ create: { width, height, channels: 4, background: '#147d64' } }).webp().toBuffer()
+    await saveRecordImage(7, 'plan', 9, edited)
+    const info = await getRecordImageInfo(7, 'plan', 9)
+    assert.equal(info.shape, shape)
+    const normalized = await sharp(await normalizeRecordImage(edited)).metadata()
+    assert.equal(normalized.width, width)
+    assert.equal(normalized.height, height)
+  }
 })
 
 test('image reads check current family membership and reject obsolete versions', async (t) => {

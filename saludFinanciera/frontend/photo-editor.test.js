@@ -86,8 +86,8 @@ function text(value) {
 test('card editor keeps the profile tools, uses square cropping and previews the actual 80px card size', () => {
   const markup = text(methods.render.call({ variant: 'card', label: 'Viaje', zoom: 1, restorePhoto() {} }))
   assert.match(markup, /Ajustar imagen de Viaje/)
-  assert.match(markup, /class=square width="600" height="600"/)
-  assert.match(markup, /id="card-preview" width="80" height="80"/)
+  assert.match(markup, /class=square width=600 height=600/)
+  assert.match(markup, /id="card-preview" class=square width=80 height=80/)
   assert.match(markup, /Zoom/)
   assert.match(markup, /Posición horizontal/)
   assert.match(markup, /Posición vertical/)
@@ -133,4 +133,39 @@ test('the card preview renders the same cropped canvas at its actual displayed s
     renderRoot: { querySelector: (selector) => selector === 'canvas' ? canvas : preview },
   })
   assert.deepEqual(previewDraw, [canvas, 0, 0, 80, 80])
+})
+
+test('rectangle selection uses matching 3:2 output and preview without a CSS square constraint', () => {
+  const markup = text(methods.render.call({ variant: 'card', shape: 'rectangle', zoom: 1 }))
+  assert.match(markup, /Formato de la imagen/)
+  assert.match(markup, /Cuadrado · 1:1/)
+  assert.match(markup, /Rectángulo horizontal · 3:2/)
+  assert.match(markup, /class=rectangle width=900 height=600/)
+  assert.match(markup, /id="card-preview" class=rectangle width=120 height=80/)
+  assert.match(Component.styles.cssText, /canvas\.square, canvas\.rectangle.*aspect-ratio: auto/)
+})
+
+test('card opening fits the whole image and centers using both canvas dimensions at every rotation', () => {
+  for (const [outputWidth, outputHeight] of [[600, 600], [900, 600]]) {
+    for (const [width, height] of [[1200, 800], [800, 1200]]) {
+      for (const angle of [0, 90, 180, 270]) {
+        let translation
+        let scale
+        const context = {
+          clearRect() {}, save() {}, restore() {}, rotate() {}, drawImage() {},
+          translate(...args) { translation = args },
+          scale(x) { scale = x },
+        }
+        methods.draw.call({
+          variant: 'card', image: { naturalWidth: width, naturalHeight: height }, angle,
+          zoom: 1, positionX: 0, positionY: 0, flipX: false, flipY: false,
+          renderRoot: { querySelector: (selector) => selector === 'canvas'
+            ? { width: outputWidth, height: outputHeight, getContext: () => context } : null },
+        })
+        assert.deepEqual(translation, [outputWidth / 2, outputHeight / 2])
+        assert.ok((angle % 180 ? height : width) * scale <= outputWidth)
+        assert.ok((angle % 180 ? width : height) * scale <= outputHeight)
+      }
+    }
+  }
 })

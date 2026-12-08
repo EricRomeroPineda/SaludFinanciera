@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'lit'
+import { recordImageShapes } from '../../shared/record-image-shapes.js'
 
 class PhotoEditor extends LitElement {
   static properties = {
@@ -6,6 +7,7 @@ class PhotoEditor extends LitElement {
     zoom: { state: true }, angle: { state: true }, flipX: { state: true }, flipY: { state: true },
     positionX: { state: true }, positionY: { state: true },
     variant: {}, label: {}, savePhoto: { attribute: false }, restorePhoto: { attribute: false },
+    initialShape: {}, shape: { state: true },
   }
 
   static styles = css`
@@ -16,12 +18,15 @@ class PhotoEditor extends LitElement {
     h2 { margin: 0 0 16px; font-size: 20px; }
     canvas { display: block; width: min(100%, 300px); height: auto; aspect-ratio: 1; border-radius: 50%;
       margin: 16px auto; background: #ddd; outline: 2px solid var(--line, #888); }
-    canvas.square { border-radius: 8px; }
+    canvas.square, canvas.rectangle { border-radius: 8px; aspect-ratio: auto; background: var(--surface, white); }
     .card-preview { display: flex; align-items: center; gap: 12px; padding: 14px;
       border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
     .card-preview canvas { box-sizing: border-box; flex: 0 0 80px; width: 80px; height: 80px;
-      padding: 5px; border: 1px solid var(--line); border-radius: 8px;
+      padding: 0; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--line);
       margin: 0; outline: none; background: var(--surface); }
+    .card-preview canvas.rectangle { flex-basis: 120px; width: 120px; }
+    select { padding: 9px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--surface); color: inherit; font: inherit; }
     .card-preview strong { font-size: 14px; overflow-wrap: anywhere; }
     button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     label { display: grid; gap: 5px; margin: 14px 0; font-size: 14px; }
@@ -38,6 +43,7 @@ class PhotoEditor extends LitElement {
   constructor() {
     super()
     this.busy = false
+    this.shape = 'square'
     this.reset()
   }
 
@@ -56,6 +62,7 @@ class PhotoEditor extends LitElement {
     this.error = ''
     this.image = null
     this.source = ''
+    this.shape = this.initialShape === 'rectangle' ? 'rectangle' : 'square'
     this.reset()
     if (this.src) await this.load(this.src)
   }
@@ -124,14 +131,16 @@ class PhotoEditor extends LitElement {
       preview?.getContext('2d').clearRect(0, 0, preview.width, preview.height)
     }
     if (!this.image) return
-    const size = canvas.width
+    const outputWidth = canvas.width
+    const outputHeight = canvas.height
     const { naturalWidth: width, naturalHeight: height } = this.image
     const rotated = this.angle % 180 !== 0
-    const scale = Math.max(size / (rotated ? height : width), size / (rotated ? width : height)) * this.zoom
-    const overflowX = Math.max(0, (rotated ? height : width) * scale - size) / 2
-    const overflowY = Math.max(0, (rotated ? width : height) * scale - size) / 2
+    const fit = this.variant === 'card' ? Math.min : Math.max
+    const scale = fit(outputWidth / (rotated ? height : width), outputHeight / (rotated ? width : height)) * this.zoom
+    const overflowX = Math.abs((rotated ? height : width) * scale - outputWidth) / 2
+    const overflowY = Math.abs((rotated ? width : height) * scale - outputHeight) / 2
     context.save()
-    context.translate(size / 2 + overflowX * this.positionX / 100, size / 2 + overflowY * this.positionY / 100)
+    context.translate(outputWidth / 2 + overflowX * this.positionX / 100, outputHeight / 2 + overflowY * this.positionY / 100)
     context.rotate(this.angle * Math.PI / 180)
     context.scale(scale * (this.flipX ? -1 : 1), scale * (this.flipY ? -1 : 1))
     context.drawImage(this.image, -width / 2, -height / 2)
@@ -198,6 +207,7 @@ class PhotoEditor extends LitElement {
 
   render() {
     const card = this.variant === 'card'
+    const dimensions = recordImageShapes[card && this.shape === 'rectangle' ? 'rectangle' : 'square']
     return html`<dialog aria-labelledby="photo-title" @close=${this.close} @cancel=${(event) => {
       if (card && this.busy) event.preventDefault()
       else this.close()
@@ -209,10 +219,18 @@ class PhotoEditor extends LitElement {
         @click=${() => this.renderRoot.querySelector('input[type=file]').click()}>Seleccionar otra foto</button>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       ${this.busy ? html`<p role="status">Procesando imagen…</p>` : ''}
-      <canvas class=${card ? 'square' : ''} width="600" height="600" role="img"
-        aria-label=${card ? 'Ajuste cuadrado de la imagen de tarjeta' : 'Vista previa circular de la foto'}></canvas>
-      ${card ? html`<p>Vista previa · 80 × 80 px</p><div class="card-preview">
-        <canvas id="card-preview" width="80" height="80" role="img" aria-label="Vista previa en la tarjeta"></canvas>
+      ${card ? html`<label>Formato de la imagen
+        <select aria-label="Formato de la imagen" .value=${this.shape || 'square'} ?disabled=${this.busy}
+          @change=${(event) => { this.shape = event.target.value; this.reset() }}>
+          <option value="square" ?selected=${this.shape !== 'rectangle'}>Cuadrado · 1:1</option>
+          <option value="rectangle" ?selected=${this.shape === 'rectangle'}>Rectángulo horizontal · 3:2</option>
+        </select>
+      </label>` : ''}
+      <canvas class=${card ? this.shape || 'square' : ''} width=${dimensions.width} height=${dimensions.height} role="img"
+        aria-label=${card ? 'Área de ajuste de la imagen de tarjeta' : 'Vista previa circular de la foto'}></canvas>
+      ${card ? html`<p>Vista previa · ${dimensions.previewWidth} × ${dimensions.previewHeight} px</p><div class="card-preview">
+        <canvas id="card-preview" class=${this.shape || 'square'} width=${dimensions.previewWidth} height=${dimensions.previewHeight}
+          role="img" aria-label="Vista previa en la tarjeta"></canvas>
         <strong>${this.label || 'Mi tarjeta'}</strong>
       </div>` : ''}
       <label>Zoom ${Number(this.zoom).toFixed(1)}×
@@ -232,7 +250,7 @@ class PhotoEditor extends LitElement {
           @click=${() => { this.flipY = !this.flipY }}>Invertir vertical</button>
         <button type="button" ?disabled=${!this.source || this.busy} @click=${this.reset}>Restablecer</button>
       </div>
-      <p>${card ? 'El recuadro muestra el recorte y la vista previa reproduce el tamaño de la tarjeta. Guardar sube la imagen únicamente a tu espacio personal.'
+      <p>${card ? 'La imagen se abre completa, sin recortarla automáticamente. El área elegida y la vista previa coinciden con lo que se guarda y se muestra en tu tarjeta. Usa zoom y posición para ajustar el encuadre.'
         : 'El círculo muestra cómo se verá tu foto. Aplica el ajuste y pulsa Guardar perfil para subirla al servidor.'}</p>
       <div class="actions">
         <button type="button" ?disabled=${card && this.busy} @click=${() => this.renderRoot.querySelector('dialog').close()}>Cancelar</button>

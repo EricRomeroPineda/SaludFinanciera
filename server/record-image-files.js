@@ -15,7 +15,8 @@ function imagePath(reference) {
 
 export async function normalizeRecordImage(buffer) {
   return sharp(await normalizeEvidence(buffer))
-    .resize(600, 600, { fit: 'cover' }).webp({ quality: 90 }).toBuffer()
+    .resize({ width: 900, height: 600, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 90 }).toBuffer()
 }
 
 export async function writeRecordImage(userId, email, buffer) {
