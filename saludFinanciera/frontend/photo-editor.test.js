@@ -142,7 +142,10 @@ test('rectangle selection uses matching 3:2 output and preview without a CSS squ
   assert.match(markup, /Rectángulo horizontal · 3:2/)
   assert.match(markup, /class=rectangle width=900 height=600/)
   assert.match(markup, /id="card-preview" class=rectangle width=120 height=80/)
-  assert.match(Component.styles.cssText, /canvas\.square, canvas\.rectangle.*aspect-ratio: auto/)
+  const styles = Component.styles.cssText
+  assert.match(styles, /canvas\.square \{ aspect-ratio: 1 \/ 1;/)
+  assert.match(styles, /canvas\.rectangle \{ aspect-ratio: 3 \/ 2;/)
+  assert.match(styles, /\.card-preview canvas\.rectangle \{ flex: 0 0 120px; width: 120px; height: 80px; aspect-ratio: 3 \/ 2;/)
 })
 
 test('card opening fits the whole image and centers using both canvas dimensions at every rotation', () => {

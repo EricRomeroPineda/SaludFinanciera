@@ -18,13 +18,15 @@ class PhotoEditor extends LitElement {
     h2 { margin: 0 0 16px; font-size: 20px; }
     canvas { display: block; width: min(100%, 300px); height: auto; aspect-ratio: 1; border-radius: 50%;
       margin: 16px auto; background: #ddd; outline: 2px solid var(--line, #888); }
-    canvas.square, canvas.rectangle { border-radius: 8px; aspect-ratio: auto; background: var(--surface, white); }
-    .card-preview { display: flex; align-items: center; gap: 12px; padding: 14px;
+    canvas.square, canvas.rectangle { border-radius: 8px; background: var(--surface, white); }
+    canvas.square { aspect-ratio: 1 / 1; }
+    canvas.rectangle { aspect-ratio: 3 / 2; }
+    .card-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px;
       border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
     .card-preview canvas { box-sizing: border-box; flex: 0 0 80px; width: 80px; height: 80px;
       padding: 0; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--line);
       margin: 0; outline: none; background: var(--surface); }
-    .card-preview canvas.rectangle { flex-basis: 120px; width: 120px; }
+    .card-preview canvas.rectangle { flex: 0 0 120px; width: 120px; height: 80px; aspect-ratio: 3 / 2; }
     select { padding: 9px; border: 1px solid var(--line); border-radius: 8px;
       background: var(--surface); color: inherit; font: inherit; }
     .card-preview strong { font-size: 14px; overflow-wrap: anywhere; }

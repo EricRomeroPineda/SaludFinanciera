@@ -61,16 +61,22 @@ test('optional image uses 80px square contain styling and is invisible until suc
 })
 
 test('personal rectangles use a 120 by 80 frame and reopen the editor in the saved format', () => {
-  const markup = text(image.render.call({
-    source: '/personal.webp', custom: true, shape: 'rectangle', relation: 'plan', recordId: 9, canEdit: true,
-  }))
-  assert.match(markup, /class=personal rectangle/)
-  assert.match(markup, /width=120 height="80"/)
-  assert.match(markup, /class=image-frame rectangle/)
-  assert.match(markup, /\.initialShape=rectangle/)
+  for (const relation of ['account', 'plan', 'subscription', 'loan']) {
+    for (const readOnly of [false, true]) {
+      const markup = text(image.render.call({
+        source: '/personal.webp', custom: true, shape: 'rectangle', relation, recordId: 9, canEdit: true, readOnly,
+      }))
+      assert.match(markup, /class=personal rectangle/)
+      assert.match(markup, /width=120 height="80"/)
+      assert.match(markup, /class=image-frame rectangle/)
+      if (!readOnly) assert.match(markup, /\.initialShape=rectangle/)
+    }
+  }
   const styles = components.get('card-catalog-image').styles.cssText
   assert.match(styles, /img\.personal \{ padding: 0; border: 0;/)
-  assert.match(styles, /\.image-frame\.rectangle \{ width: 120px;/)
+  assert.match(styles, /:host\(\[rectangle\]\) \{ width: 120px; min-width: 120px; flex-shrink: 0;/)
+  assert.match(styles, /\.image-frame\.rectangle \{ width: 120px; height: 80px; aspect-ratio: 3 \/ 2;/)
+  assert.match(styles, /img\.rectangle \{ width: 120px; height: 80px; aspect-ratio: 3 \/ 2;/)
 })
 
 test('finance card uses a full-card entry button and an independent admin action', () => {

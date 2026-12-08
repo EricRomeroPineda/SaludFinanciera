@@ -24,10 +24,10 @@ class CardCatalogImage extends LitElement {
       object-fit: contain; object-position: center; }
     :host([editable]), :host([failed]) { display: block; width: auto; height: auto; margin: 0 0 10px; }
     .image-frame { position: relative; width: 80px; height: 80px; }
-    :host([rectangle]) { width: 120px; }
-    .image-frame.rectangle { width: 120px; }
+    :host([rectangle]) { width: 120px; min-width: 120px; flex-shrink: 0; }
+    .image-frame.rectangle { width: 120px; height: 80px; aspect-ratio: 3 / 2; }
     img.personal { padding: 0; border: 0; box-shadow: 0 0 0 1px var(--line); }
-    img.rectangle { width: 120px; }
+    img.rectangle { width: 120px; height: 80px; aspect-ratio: 3 / 2; }
     .placeholder { display: grid; place-items: center; box-sizing: border-box; width: 80px; height: 80px;
       border: 1px dashed var(--line); border-radius: 8px; background: var(--soft); color: var(--muted); font-size: 11px; }
     .image-edit { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center;
