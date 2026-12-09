@@ -4,6 +4,7 @@ import { movementLabel, movementOrigin, movementDestination, movementRowType } f
 import { addIcon, editIcon, trashIcon, movementActionStyles } from './record-view.js'
 import './movement-evidence.js'
 import './google-calendar-sync.js'
+import './calendar-whatsapp.js'
 import calendarStyles from './calendario.css?inline'
 
 const currency = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -216,6 +217,7 @@ class FinancialCalendar extends LitElement {
           </div>
           <google-calendar-sync .month=${this.month} .familyView=${this.familyView}
             .revision=${this.revision} .disabled=${this.loading || Boolean(this.error)}></google-calendar-sync>
+          <calendar-whatsapp .familyView=${this.familyView}></calendar-whatsapp>
           ${this.error ? html`<p class="calendar-empty" role="alert">${this.error}</p>
             <button class="calendar-action" type="button" @click=${this.loadMonth}>Reintentar</button>` : ''}
           ${this.loading ? html`<p class="calendar-loading" role="status">Cargando calendario…</p>` : ''}

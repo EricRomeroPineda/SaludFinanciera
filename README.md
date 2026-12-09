@@ -1,5 +1,43 @@
 # Salud Financiera
 
+## WhatsApp automático del calendario
+
+En **Salud financiera → Calendario → Notificaciones por WhatsApp**, cada usuario
+guarda en MySQL la activación, su número internacional, la hora diaria y la zona
+horaria (por defecto `America/Mexico_City`). Activarlo autoriza enviar los detalles
+financieros a ese número mediante la instancia de Evolution API del servidor;
+no se envían estos avisos a los contactos de préstamos.
+
+Con respaldo previo, aplica una sola vez **`server/migrations/035-calendar-whatsapp.sql`**
+y despliega frontend y backend juntos. Conserva en el entorno privado de Node:
+`WHATSAPP_ENABLED=true`, `WHATSAPP_API_URL`, `WHATSAPP_INSTANCE` y
+`WHATSAPP_API_KEY`. No subas claves reales a Git ni las envíes al navegador.
+La instancia debe estar conectada a WhatsApp. No requiere nuevas dependencias.
+
+El backend revisa cada minuto mientras está funcionando, sin depender del
+navegador. A partir de la hora elegida envía **un mensaje por evento de hoy**:
+tarjeta (nombre, fecha, importe y pendiente descontando abonos/confirmaciones),
+deuda por pagar o cobrar (persona, compromiso, principal, abonos, saldo, cuenta
+y notas), servicio/suscripción (nombre, costo, frecuencia y forma de pago) y
+plan (aportación, meta, ahorro y pendiente). Incluye datos de depósito cuando
+corresponden. Reutiliza las recurrencias del calendario y omite tarjetas pagadas,
+préstamos liquidados, suscripciones inactivas, referencias sin fecha de inicio
+y planes terminados o no programados. No registra ni efectúa pagos.
+
+Una clave única usuario/fecha/evento reserva cada intento **antes** de llamar a
+Evolution API y evita duplicados entre procesos o reinicios. Los fallos se
+registran y aparecen en **Últimos intentos**; no se reintentan automáticamente,
+porque una respuesta perdida puede corresponder a un mensaje ya aceptado.
+“Enviado” indica aceptación del proveedor, no entrega o lectura. Si el servidor
+reinicia después del horario, procesa lo pendiente de ese mismo día; no
+recupera días anteriores. Desactivarlo evita nuevos intentos, pero no cancela
+mensajes que el proveedor ya recibió. Debe mantenerse el backend encendido.
+Borrar los datos financieros desactiva esta opción y elimina el número y los
+intentos guardados; borrar la cuenta elimina también todo el historial.
+
+Validación sin enviar mensajes reales:
+`node --test saludFinanciera/server/calendar-whatsapp.test.js server/whatsapp.test.js saludFinanciera/frontend/calendar-whatsapp.test.js`.
+
 ## Almacenamiento privado web
 
 La sección Almacenamiento se integra en el menú, el backend y las sesiones existentes.

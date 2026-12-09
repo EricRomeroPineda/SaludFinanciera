@@ -1,4 +1,5 @@
 import { handleSubscriptionRoute } from '../suscripciones/routes.js'
+import { handleCalendarWhatsAppRoute } from './calendar-whatsapp.js'
 import {
   createAccount,
   confirmAccountPayment,
@@ -36,6 +37,7 @@ export async function handleFinanceRoute(request, response, url, { getUserId, re
     sendJson(response, 200, await getFamilyView(userId, resource, url))
     return true
   }
+  if (await handleCalendarWhatsAppRoute(request, response, url, { getUserId, readJson, sendJson })) return true
   if (await handleSubscriptionRoute(request, response, url, { getUserId, readJson, sendJson })) return true
   if (route === 'GET /api/family-transfer-accounts') {
     const userId = await getUserId(request, response)
