@@ -5,6 +5,7 @@ import {
   calendarNotificationClock, calendarWhatsAppMessages, getCalendarWhatsAppSettings,
   handleCalendarWhatsAppRoute, processCalendarWhatsAppNotifications,
   saveCalendarWhatsAppSettings, validateCalendarWhatsAppSettings,
+  sendCalendarWhatsAppTest, getCalendarWhatsAppHistory,
 } from './calendar-whatsapp.js'
 import { handleFinanceRoute } from './routes.js'
 
@@ -83,7 +84,8 @@ test('clock respects user timezone including midnight, year boundaries and dayli
 })
 
 test('settings require explicit consent, an international phone, time and a valid timezone', () => {
-  assert.deepEqual(validateCalendarWhatsAppSettings({ ...settings, phone: '+52 (555) 555-5555' }), settings)
+  assert.deepEqual(validateCalendarWhatsAppSettings({ ...settings, phone: '+52 (555) 555-5555' }),
+    { ...settings, country: null, templates: {} })
   assert.equal(validateCalendarWhatsAppSettings({ ...settings, enabled: false, phone: '' }).phone, null)
   assert.equal(validateCalendarWhatsAppSettings({ ...settings, timeZone: 'UTC' }).timeZone, 'UTC')
   for (const invalid of [
@@ -101,7 +103,7 @@ function notifierDatabase() {
     async execute(sql, params) {
       if (sql.startsWith('SELECT id,')) return [[{ ...user }]]
       if (sql.startsWith('SELECT whatsapp')) return [[{ ...user }]]
-      const key = params.slice(-3).join('/')
+      const key = (sql.startsWith('INSERT') ? params.slice(0, 3) : params.slice(-3)).join('/')
       if (sql.startsWith('INSERT')) {
         if (deliveries.has(key)) throw Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' })
         deliveries.set(key, 'pendiente')
@@ -210,10 +212,10 @@ test('settings are persisted to the session user and exposed without provider cr
     return [[{ date, event: 'card-1', status: 'enviado', error: null }]]
   })
   const result = await saveCalendarWhatsAppSettings(7, { ...settings, enabled: false, id: 99 })
-  assert.deepEqual(calls[0].params, [0, settings.phone, settings.time, settings.timeZone, 7])
-  assert.deepEqual(result.settings, { ...settings, enabled: false })
+  assert.deepEqual(calls[0].params, [0, settings.phone, settings.time, settings.timeZone, null, '{}', 7])
+  assert.deepEqual(result.settings, { ...settings, enabled: false, country: null, templates: {} })
   assert.ok(calls.slice(1).every(({ params }) => params[0] === 7))
-  assert.deepEqual(Object.keys(await getCalendarWhatsAppSettings(7)).sort(), ['configured', 'deliveries', 'settings'])
+  assert.deepEqual(Object.keys(await getCalendarWhatsAppSettings(7)).sort(), ['configured', 'deliveries', 'hasMore', 'page', 'settings'])
 })
 
 test('settings routes authenticate writes and family mode stays read-only', async () => {
@@ -222,7 +224,85 @@ test('settings routes authenticate writes and family mode stays read-only', asyn
       getUserId: async () => null, readJson: () => assert.fail('Must not read'), sendJson: () => assert.fail('Must not succeed'),
     }), true)
   }
+  assert.equal(await handleCalendarWhatsAppRoute({ method: 'POST' }, {}, new URL('http://localhost/api/calendar/whatsapp/test'), {
+    getUserId: async () => null, readJson: () => assert.fail('Must not read'), sendJson: () => assert.fail('Must not succeed'),
+  }), true)
   await assert.rejects(handleFinanceRoute({ method: 'PUT' }, {}, new URL('http://localhost/api/calendar/whatsapp?view=family'), {
     getUserId: async () => 7, readJson: () => assert.fail('Must not read'), sendJson: () => assert.fail('Must not succeed'),
   }), { statusCode: 403 })
+})
+
+test('the daily notifier applies saved per-type messages and records the exact text', async () => {
+  const state = notifierDatabase()
+  state.user.templates = JSON.stringify({ card: 'No olvides {nombre}. Fecha: {fecha}.' })
+  await processCalendarWhatsAppNotifications(new Date('2026-12-09T15:00:00Z'), state.options)
+  assert.equal(state.sends.length, 3)
+  assert.match(state.sends.find(({ text }) => text.includes('Pago de tarjeta')).text,
+    /No olvides Tarjeta BBVA\. Fecha: 2026-12-09/)
+})
+
+test('country and per-type templates are validated and kept in user settings', () => {
+  const personalized = { ...settings, country: 'MX', templates: { card: 'Mi tarjeta {nombre} vence el {fecha}.' } }
+  assert.deepEqual(validateCalendarWhatsAppSettings(personalized), personalized)
+  for (const input of [
+    { country: 'XX' }, { country: 'US' }, { templates: { unknown: 'Hola' } },
+    { templates: { card: '' } }, { templates: { card: '{importe}' } },
+    { templates: { card: '{nombre' } }, { templates: { card: 'a'.repeat(501) } },
+  ]) assert.throws(() => validateCalendarWhatsAppSettings({ ...settings, ...input }), { statusCode: 400 })
+  const messages = calendarWhatsAppMessages(date, fixtures(), personalized.templates)
+  assert.match(messages.find((item) => item.key === 'card-1').text, /Mi tarjeta Tarjeta BBVA vence el 2026-12-09/)
+  assert.match(messages.find((item) => item.key === 'card-1').text, /Pendiente por pagar:.*1,200\.00/)
+})
+
+test('all supported types can send a personalized explicit test only to the saved number', async () => {
+  for (const type of ['card', 'loan_receivable', 'loan_payable', 'subscription', 'plan']) {
+    const calls = []
+    const sends = []
+    const result = await sendCalendarWhatsAppTest(7, { type, confirm: true, phone: '19999999999' }, {
+      configured: () => true, now: new Date('2026-12-09T15:00:00Z'),
+      database: { async execute(sql, params) {
+        calls.push({ sql, params })
+        if (sql.startsWith('SELECT')) return [[{ ...settings, templates: { [type]: 'Mi aviso de {nombre} del {fecha}.' } }]]
+        return [{ affectedRows: 1 }]
+      } },
+      send: async (phone, text) => sends.push({ phone, text }),
+    })
+    assert.equal(result.ok, true)
+    assert.equal(sends.length, 1)
+    assert.equal(sends[0].phone, settings.phone)
+    assert.match(sends[0].text, /PRUEBA/)
+    assert.match(sends[0].text, /Mi aviso de/)
+    assert.match(sends[0].text, /2026-12-09/)
+    assert.deepEqual(calls[1].params, [7])
+    assert.equal(calls[2].params[0], 7)
+    assert.equal(calls[2].params[3], sends[0].text)
+    assert.match(calls[3].sql, /estado = 'enviado'/)
+  }
+})
+
+test('tests require consent and a known type and rate-limit persisted attempts before sending', async () => {
+  const send = () => assert.fail('Must not send')
+  for (const input of [{ type: 'card' }, { type: 'unknown', confirm: true }]) {
+    await assert.rejects(sendCalendarWhatsAppTest(7, input, { send }), { statusCode: 400 })
+  }
+  await assert.rejects(sendCalendarWhatsAppTest(7, { type: 'card', confirm: true }, {
+    configured: () => true, send,
+    database: { async execute(sql) {
+      return sql.startsWith('SELECT') ? [[settings]] : [{ affectedRows: 0 }]
+    } },
+  }), { statusCode: 429 })
+})
+
+test('history paginates all attempts while keeping the authenticated user scope', async (t) => {
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    assert.deepEqual(params, [7])
+    assert.match(sql, /mensaje AS message/)
+    assert.match(sql, /LIMIT 51 OFFSET 100/)
+    return [Array.from({ length: 51 }, (_, id) => ({ id }))]
+  })
+  const history = await getCalendarWhatsAppHistory(7, 2)
+  assert.equal(history.deliveries.length, 50)
+  assert.equal(history.hasMore, true)
+  assert.equal(history.page, 2)
+  await assert.rejects(getCalendarWhatsAppHistory(7, -1), { statusCode: 400 })
 })

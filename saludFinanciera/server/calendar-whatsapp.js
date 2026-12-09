@@ -1,4 +1,5 @@
 import { pool } from '../../server/db.js'
+import { randomUUID } from 'node:crypto'
 import { normalizeWhatsAppPhone } from '../../shared/loan-whatsapp.js'
 import { sendWhatsAppText, whatsAppConfigured } from '../../server/whatsapp.js'
 import { cardPaymentStatus } from '../account-summary.js'
@@ -7,10 +8,15 @@ import { getPlans } from './modules.js'
 import { getLoans } from './loans.js'
 import { getSubscriptions } from '../suscripciones/service.js'
 import { invalid } from './validation.js'
+import {
+  whatsAppCountries, calendarWhatsAppTypes, calendarWhatsAppTemplateError,
+  renderCalendarWhatsAppMessage, calendarWhatsAppTestMessage,
+} from '../../shared/calendar-whatsapp.js'
 
 const settingsFields = `whatsapp_calendario_activo AS enabled,
   whatsapp_calendario_telefono AS phone, whatsapp_calendario_hora AS time,
-  whatsapp_calendario_zona AS timeZone`
+  whatsapp_calendario_zona AS timeZone, whatsapp_calendario_pais AS country,
+  whatsapp_calendario_mensajes AS templates`
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 
 export function calendarNotificationClock(now, timeZone) {
@@ -38,19 +44,43 @@ export function validateCalendarWhatsAppSettings(input) {
   } catch {
     throw invalid('Selecciona una zona horaria válida.')
   }
-  return { enabled: input.enabled, phone, time: input.time, timeZone: input.timeZone }
+  const country = input.country == null ? null : whatsAppCountries.find((item) => item.code === input.country)
+  if (input.country != null && !country) throw invalid('Selecciona un país disponible.')
+  if (phone && country && !phone.startsWith(country.dial)) throw invalid('El número no coincide con el código del país seleccionado.')
+  const templates = input.templates ?? {}
+  if (!templates || typeof templates !== 'object' || Array.isArray(templates)
+    || Object.keys(templates).some((key) => !Object.hasOwn(calendarWhatsAppTypes, key))) {
+    throw invalid('Selecciona tipos de notificación válidos.')
+  }
+  for (const template of Object.values(templates)) {
+    const error = calendarWhatsAppTemplateError(template)
+    if (error) throw invalid(error)
+  }
+  return { enabled: input.enabled, phone, time: input.time, timeZone: input.timeZone,
+    country: country?.code || null, templates }
+}
+
+function readSettings(row) {
+  const templates = typeof row.templates === 'string' ? JSON.parse(row.templates) : row.templates || {}
+  return { ...row, country: row.country || null, templates, enabled: Boolean(row.enabled) }
+}
+
+export async function getCalendarWhatsAppHistory(userId, page = 0) {
+  if (!Number.isSafeInteger(page) || page < 0 || page > 100000) throw invalid('La página del historial no es válida.')
+  const [rows] = await pool.execute(
+    `SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS date, evento AS event,
+            estado AS status, error, mensaje AS message
+     FROM calendario_whatsapp_envio WHERE id_usuario = ?
+     ORDER BY id DESC LIMIT 51 OFFSET ${page * 50}`, [userId],
+  )
+  return { deliveries: rows.slice(0, 50), hasMore: rows.length > 50, page }
 }
 
 export async function getCalendarWhatsAppSettings(userId) {
   const [rows] = await pool.execute(`SELECT ${settingsFields} FROM usuario WHERE id = ?`, [userId])
   if (!rows.length) throw invalid('No se encontró tu usuario.', 404)
-  const [deliveries] = await pool.execute(
-    `SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS date, evento AS event,
-            estado AS status, error
-     FROM calendario_whatsapp_envio WHERE id_usuario = ?
-     ORDER BY id DESC LIMIT 10`, [userId],
-  )
-  return { settings: { ...rows[0], enabled: Boolean(rows[0].enabled) }, configured: whatsAppConfigured(), deliveries }
+  return { settings: readSettings(rows[0]), configured: whatsAppConfigured(),
+    ...await getCalendarWhatsAppHistory(userId) }
 }
 
 export async function saveCalendarWhatsAppSettings(userId, input) {
@@ -60,22 +90,78 @@ export async function saveCalendarWhatsAppSettings(userId, input) {
   }
   await pool.execute(
     `UPDATE usuario SET whatsapp_calendario_activo = ?, whatsapp_calendario_telefono = ?,
-     whatsapp_calendario_hora = ?, whatsapp_calendario_zona = ? WHERE id = ?`,
-    [settings.enabled ? 1 : 0, settings.phone, settings.time, settings.timeZone, userId],
+     whatsapp_calendario_hora = ?, whatsapp_calendario_zona = ?,
+     whatsapp_calendario_pais = ?, whatsapp_calendario_mensajes = ? WHERE id = ?`,
+    [settings.enabled ? 1 : 0, settings.phone, settings.time, settings.timeZone,
+      settings.country, JSON.stringify(settings.templates), userId],
   )
   return getCalendarWhatsAppSettings(userId)
 }
 
 export async function handleCalendarWhatsAppRoute(request, response, url, { getUserId, readJson, sendJson }) {
+  if (url.pathname === '/api/calendar/whatsapp/test' && request.method === 'POST') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    sendJson(response, 200, await sendCalendarWhatsAppTest(userId, await readJson(request)))
+    return true
+  }
   if (url.pathname !== '/api/calendar/whatsapp' || !['GET', 'PUT'].includes(request.method)) return false
   const userId = await getUserId(request, response)
   if (!userId) return true
+  if (request.method === 'GET' && url.searchParams.has('page')) {
+    const pageText = url.searchParams.get('page')
+    if (!/^\d+$/.test(pageText)) throw invalid('La página del historial no es válida.')
+    sendJson(response, 200, await getCalendarWhatsAppHistory(userId, Number(pageText)))
+    return true
+  }
   sendJson(response, 200, request.method === 'GET'
     ? await getCalendarWhatsAppSettings(userId) : await saveCalendarWhatsAppSettings(userId, await readJson(request)))
   return true
 }
 
-export function calendarWhatsAppMessages(date, data) {
+export async function sendCalendarWhatsAppTest(userId, input, {
+  database = pool, send = sendWhatsAppText, configured = whatsAppConfigured, now = new Date(),
+} = {}) {
+  if (input.confirm !== true) throw invalid('Confirma el envío de prueba a tu número guardado.')
+  if (typeof input.type !== 'string' || !Object.hasOwn(calendarWhatsAppTypes, input.type)) {
+    throw invalid('Selecciona un tipo de notificación válido.')
+  }
+  if (!configured()) throw invalid('WhatsApp no está configurado en el servidor.', 409)
+  const [rows] = await database.execute(`SELECT ${settingsFields} FROM usuario WHERE id = ?`, [userId])
+  if (!rows.length) throw invalid('No se encontró tu usuario.', 404)
+  const settings = readSettings(rows[0])
+  if (!normalizeWhatsAppPhone(settings.phone)) throw invalid('Guarda primero tu número de WhatsApp.')
+  const [claim] = await database.execute(
+    `UPDATE usuario SET whatsapp_calendario_ultima_prueba = UTC_TIMESTAMP()
+     WHERE id = ? AND (whatsapp_calendario_ultima_prueba IS NULL
+       OR whatsapp_calendario_ultima_prueba <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE))`, [userId],
+  )
+  if (!claim.affectedRows) throw invalid('Espera un minuto antes de enviar otra prueba.', 429)
+  const date = calendarNotificationClock(now, settings.timeZone).date
+  const text = calendarWhatsAppTestMessage(input.type, settings.templates[input.type], date)
+  const event = `test-${input.type}-${randomUUID()}`
+  await database.execute(
+    'INSERT INTO calendario_whatsapp_envio (id_usuario, fecha, evento, mensaje) VALUES (?, ?, ?, ?)',
+    [userId, date, event, text],
+  )
+  try {
+    await send(settings.phone, text)
+  } catch (error) {
+    await database.execute(
+      "UPDATE calendario_whatsapp_envio SET estado = 'fallido', error = ? WHERE id_usuario = ? AND fecha = ? AND evento = ?",
+      [error.message.slice(0, 255), userId, date, event],
+    )
+    console.error(`[WHATSAPP] Falló la prueba del usuario ${userId}: ${error.message}`)
+    throw Object.assign(invalid(error.message, 502), { expose: true })
+  }
+  await database.execute(
+    "UPDATE calendario_whatsapp_envio SET estado = 'enviado', error = NULL WHERE id_usuario = ? AND fecha = ? AND evento = ?",
+    [userId, date, event],
+  )
+  return { ok: true, notice: 'Evolution API aceptó la prueba. Revisa tu WhatsApp; esto no confirma su entrega ni lectura.' }
+}
+
+export function calendarWhatsAppMessages(date, data, templates = {}) {
   const events = calendarEvents(date.slice(0, 7), data).filter((event) => event.date === date && !event.reference)
   return events.flatMap((event) => {
     let key
@@ -116,10 +202,16 @@ export function calendarWhatsAppMessages(date, data) {
         `Ahorro registrado: ${money.format(Number(plan.saved))}.`,
         `Pendiente de la meta: ${money.format(Math.max(0, Number(plan.goal) - Number(plan.saved)))}.`]
     }
-    lines.push(`Fecha del evento: ${date}.`)
-    if (event.depositDetails) lines.push(`Datos de depósito: ${event.depositDetails}`)
-    lines.push('Recordatorio de LifeKit · Salud financiera. No registra ni realiza pagos.')
-    return [{ key, text: lines.join('\n') }]
+    const type = event.kind === 'loan' ? (event.loanType === 'me_deben' ? 'loan_receivable' : 'loan_payable') : event.kind
+    const name = event.kind === 'loan' ? data.loans.find((item) => Number(item.id) === Number(event.loanId)).name : event.label
+    const [introduction, ...details] = lines
+    const decorated = details.map((line) => `${line.startsWith('Abonos') || line.startsWith('Ahorro') ? '✅'
+      : line.startsWith('Cuenta') || line.startsWith('Forma') ? '🏦'
+        : line.startsWith('Fecha') ? '📅' : line.startsWith('Notas') ? '📝'
+          : line.startsWith('Frecuencia') ? '🔄' : line.startsWith('Meta') ? '🎯' : '💰'} ${line}`)
+    if (event.depositDetails) decorated.push(`🏦 Datos de depósito: ${event.depositDetails}`)
+    return [{ key, text: renderCalendarWhatsAppMessage(type,
+      templates[type] || introduction, name, date, decorated) }]
   })
 }
 
@@ -154,15 +246,15 @@ export async function processCalendarWhatsAppNotifications(now = new Date(), {
     try {
       const clock = calendarNotificationClock(now, user.timeZone)
       if (clock.time < user.time) continue
-      const messages = calendarWhatsAppMessages(clock.date, await loadData(user.id, clock.date))
+      const messages = calendarWhatsAppMessages(clock.date, await loadData(user.id, clock.date), readSettings(user).templates)
       for (const message of messages) {
         const [current] = await database.execute(`SELECT ${settingsFields} FROM usuario WHERE id = ?`, [user.id])
         if (!current[0]?.enabled || current[0].phone !== user.phone || current[0].time !== user.time || current[0].timeZone !== user.timeZone) break
         try {
           // Reserve before sending: an uncertain network response must never produce a duplicate.
           await database.execute(
-            'INSERT INTO calendario_whatsapp_envio (id_usuario, fecha, evento) VALUES (?, ?, ?)',
-            [user.id, clock.date, message.key],
+            'INSERT INTO calendario_whatsapp_envio (id_usuario, fecha, evento, mensaje) VALUES (?, ?, ?, ?)',
+            [user.id, clock.date, message.key, message.text],
           )
         } catch (error) {
           if (error.code === 'ER_DUP_ENTRY') continue

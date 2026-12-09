@@ -86,7 +86,9 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
     await connection.execute('DELETE FROM movimiento WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM calendario_whatsapp_envio WHERE id_usuario = ?', [targetId])
     await connection.execute(
-      'UPDATE usuario SET whatsapp_calendario_activo = 0, whatsapp_calendario_telefono = NULL WHERE id = ?', [targetId],
+      `UPDATE usuario SET whatsapp_calendario_activo = 0, whatsapp_calendario_telefono = NULL,
+       whatsapp_calendario_pais = NULL, whatsapp_calendario_mensajes = NULL,
+       whatsapp_calendario_ultima_prueba = NULL WHERE id = ?`, [targetId],
     )
     await connection.execute('DELETE FROM ajo_evaluacion_mensual WHERE id_usuario = ?', [targetId])
     await connection.execute('DELETE FROM ajo_consejo_cache WHERE id_usuario = ?', [targetId])

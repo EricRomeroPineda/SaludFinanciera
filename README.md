@@ -2,17 +2,38 @@
 
 ## WhatsApp automático del calendario
 
-En **Salud financiera → Calendario → Notificaciones por WhatsApp**, cada usuario
-guarda en MySQL la activación, su número internacional, la hora diaria y la zona
+En **Salud financiera → Calendario → Notificaciones por WhatsApp**, con su ícono,
+o en **Perfil → WhatsApp en mi perfil**, cada usuario
+guarda en MySQL la activación, el país, su número internacional, la hora diaria y la zona
 horaria (por defecto `America/Mexico_City`). Activarlo autoriza enviar los detalles
 financieros a ese número mediante la instancia de Evolution API del servidor;
 no se envían estos avisos a los contactos de préstamos.
 
 Con respaldo previo, aplica una sola vez **`server/migrations/035-calendar-whatsapp.sql`**
-y despliega frontend y backend juntos. Conserva en el entorno privado de Node:
+y después **`server/migrations/036-calendar-whatsapp-customization.sql`**.
+Si ya aplicaste la 035, ejecuta únicamente la 036. Despliega frontend y backend juntos.
+Conserva en el entorno privado de Node:
 `WHATSAPP_ENABLED=true`, `WHATSAPP_API_URL`, `WHATSAPP_INSTANCE` y
 `WHATSAPP_API_KEY`. No subas claves reales a Git ni las envíes al navegador.
 La instancia debe estar conectada a WhatsApp. No requiere nuevas dependencias.
+
+El número, el país y los mensajes empiezan deshabilitados para edición; usa sus
+lápices y **Guardar configuración** para personalizarlos. El selector incluye
+países habituales y permite un número internacional completo para otros países.
+Calendario y Perfil utilizan exactamente los mismos ajustes y rutas autenticadas.
+La tabla de tipos permite personalizar el texto inicial para tarjetas, deudores
+que te deben, deudas que pagas, suscripciones/servicios y aportaciones. Admite
+hasta 500 caracteres y las variables `{nombre}` y `{fecha}`; los detalles
+financieros reales se agregan siempre, con iconos, para conservar la información.
+
+Cada tipo incluye **Vista previa de prueba** y **Probar**: con confirmación,
+envía un mensaje de datos ficticios al número guardado, usando el mensaje guardado
+de ese tipo, incluso si la automatización está desactivada. Guarda primero tus
+ediciones. Hay un límite persistente de una prueba por usuario por minuto.
+Abrir el formulario o la vista previa nunca envía mensajes.
+El **Historial de notificaciones** muestra todos los intentos, incluidas pruebas,
+en páginas de 50 registros, con fecha, evento, texto y estado. Los mensajes de
+intentos anteriores a la migración 036 no se pueden reconstruir.
 
 El backend revisa cada minuto mientras está funcionando, sin depender del
 navegador. A partir de la hora elegida envía **un mensaje por evento de hoy**:
@@ -26,13 +47,13 @@ y planes terminados o no programados. No registra ni efectúa pagos.
 
 Una clave única usuario/fecha/evento reserva cada intento **antes** de llamar a
 Evolution API y evita duplicados entre procesos o reinicios. Los fallos se
-registran y aparecen en **Últimos intentos**; no se reintentan automáticamente,
+registran y aparecen en **Historial de notificaciones**; no se reintentan automáticamente,
 porque una respuesta perdida puede corresponder a un mensaje ya aceptado.
 “Enviado” indica aceptación del proveedor, no entrega o lectura. Si el servidor
 reinicia después del horario, procesa lo pendiente de ese mismo día; no
 recupera días anteriores. Desactivarlo evita nuevos intentos, pero no cancela
 mensajes que el proveedor ya recibió. Debe mantenerse el backend encendido.
-Borrar los datos financieros desactiva esta opción y elimina el número y los
+Borrar los datos financieros desactiva esta opción y elimina el número, país, mensajes y los
 intentos guardados; borrar la cuenta elimina también todo el historial.
 
 Validación sin enviar mensajes reales:

@@ -14,6 +14,7 @@ import packageInfo from '../../package.json' with { type: 'json' }
 import defaultAvatar from '../assets/default-avatar.svg'
 import './familia.js'
 import './email-settings.js'
+import '../../saludFinanciera/frontend/calendar-whatsapp.js'
 import './photo-editor.js'
 import './access-recovery.js'
 import '../../saludFinanciera/frontend/card-catalog-admin.js'
@@ -1004,6 +1005,11 @@ class Inicio extends LitElement {
             ${this.submitting ? 'Guardando…' : 'Guardar perfil'}
           </button>
         </form>
+      </section>
+      <section class="data-card profile-settings">
+        <div class="section-heading"><h2>WhatsApp y notificaciones</h2></div>
+        <p>Configura tu número, país y mensajes de notificación. Los cambios se comparten con el calendario de Salud financiera.</p>
+        <calendar-whatsapp .profile=${true}></calendar-whatsapp>
       </section>
       <account-removal .userId=${this.user?.id} .userName=${this.user?.name}
         @account-removed=${this.handleAccountRemoved}></account-removal>
