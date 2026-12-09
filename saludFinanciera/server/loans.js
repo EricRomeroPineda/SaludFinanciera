@@ -3,6 +3,7 @@ import { queueRecordImageRemoval } from '../../server/record-images.js'
 import { decimal, invalid, positiveId, requiredDate, requiredText, depositDetails } from './validation.js'
 import { saveMovementInTransaction } from './movements.js'
 import { normalizeWhatsAppPhone } from '../../shared/loan-whatsapp.js'
+import { cents } from './loan-ledger.js'
 
 export async function getLoans(userId) {
   const [rows] = await pool.execute(
@@ -17,11 +18,13 @@ export async function getLoans(userId) {
             p.hora_notificacion_whatsapp AS notificationTime,
             (SELECT e.estado FROM calendario_whatsapp_envio e
              WHERE e.id_usuario = p.id_usuario AND e.evento = CONCAT('collection-loan-', p.id)
-               AND e.fecha_compromiso = p.fecha_compromiso ORDER BY e.id DESC LIMIT 1) AS notificationStatus,
+               AND e.fecha_compromiso = p.fecha_compromiso
+               AND e.destinatario = p.telefono_whatsapp ORDER BY e.id DESC LIMIT 1) AS notificationStatus,
             (SELECT COALESCE(c.estado, 0) FROM calendario_whatsapp_envio e
              LEFT JOIN whatsapp_confirmacion c ON c.id_mensaje = e.id_mensaje
              WHERE e.id_usuario = p.id_usuario AND e.evento = CONCAT('collection-loan-', p.id)
-               AND e.fecha_compromiso = p.fecha_compromiso ORDER BY e.id DESC LIMIT 1) AS notificationReceipt,
+               AND e.fecha_compromiso = p.fecha_compromiso
+               AND e.destinatario = p.telefono_whatsapp ORDER BY e.id DESC LIMIT 1) AS notificationReceipt,
             COALESCE(a.paid, 0) AS paid, p.monto - COALESCE(a.paid, 0) AS remaining
      FROM prestamo p
      LEFT JOIN cuenta c ON c.id = p.id_cuenta AND c.id_usuario = p.id_usuario
@@ -119,6 +122,7 @@ export async function createLoan(userId, input) {
 export async function updateLoan(userId, id, input) {
   const { name, commitmentDate, notes } = details(input)
   const contact = communication(input)
+  const principal = input.principal === undefined ? null : decimal(input.principal, 'El monto')
   return transaction(async (connection) => {
     const [rows] = await connection.execute(
       `SELECT tipo AS type, DATE_FORMAT(fecha_inicio, '%Y-%m-%d') AS startDate
@@ -126,6 +130,14 @@ export async function updateLoan(userId, id, input) {
     )
     if (!rows.length) throw invalid('No se encontró el préstamo de tu usuario.', 404)
     if (commitmentDate < rows[0].startDate) throw invalid('La fecha compromiso no puede ser anterior al inicio.')
+    if (principal !== null) {
+      const [payments] = await connection.execute(
+        `SELECT COALESCE(SUM(monto), 0) AS paid
+         FROM movimiento WHERE id_usuario = ? AND id_prestamo = ? AND clase_prestamo = 'abono'`,
+        [userId, id],
+      )
+      if (cents(principal) < cents(payments[0].paid)) throw invalid('El monto del préstamo no puede ser menor a lo ya abonado.', 409)
+    }
     const accountId = await validateAccount(connection, userId, input.accountId)
     await connection.execute(
       `UPDATE prestamo SET persona = ?, fecha_compromiso = ?, id_cuenta = ?, notas = ?, datos_deposito = ?,
@@ -133,6 +145,9 @@ export async function updateLoan(userId, id, input) {
       [name, commitmentDate, accountId, notes, rows[0].type === 'debo' ? depositDetails(input.depositDetails) : null,
         contact.enabled, contact.phone, contact.message, id, userId],
     )
+    if (principal !== null) {
+      await connection.execute('UPDATE prestamo SET monto = ? WHERE id = ? AND id_usuario = ?', [principal, id, userId])
+    }
     if (!contact.enabled) {
       await connection.execute(
         'UPDATE prestamo SET notificacion_whatsapp_automatica = 0 WHERE id = ? AND id_usuario = ?',

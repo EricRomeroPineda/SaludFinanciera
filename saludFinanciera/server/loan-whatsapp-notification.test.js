@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   previewLoanWhatsAppNotification, sendLoanWhatsAppNotification, handleLoanWhatsAppNotificationRoute,
-  saveLoanWhatsAppAutomatic, processLoanWhatsAppAutomatic,
+  saveLoanWhatsAppAutomatic, processLoanWhatsAppAutomatic, deleteLoanWhatsAppMessage,
 } from './loan-whatsapp-notification.js'
 import { handleFinanceRoute } from './routes.js'
 import { pool } from '../../server/db.js'
@@ -14,15 +14,15 @@ function fixture() {
   const owner = { name: 'Carlos', phone: '525522222222', timeZone: 'America/Mexico_City' }
   const statements = []
   const sends = []
-  let claimed = false
+  const claimed = new Set()
   const options = {
     configured: () => true, now: new Date('2026-12-09T15:00:00Z'),
     loadLoans: async (userId) => { assert.equal(userId, 7); return [loan] },
     database: { async execute(sql, params) {
       statements.push({ sql, params })
       if (sql.startsWith('SELECT p.id')) return [[{ id: loan.id, userId: 7,
-        time: loan.notificationTime, commitmentDate: loan.commitmentDate, timeZone: owner.timeZone }]]
-      if (sql.startsWith('SELECT id FROM calendario_whatsapp_envio')) return [claimed ? [{ id: 1 }] : []]
+        time: loan.notificationTime, commitmentDate: loan.commitmentDate, timeZone: owner.timeZone, recipient: loan.whatsAppPhone }]]
+      if (sql.startsWith('SELECT id FROM calendario_whatsapp_envio')) return [claimed.has(params[3]) ? [{ id: 1 }] : []]
       if (sql.startsWith('SELECT nombre')) {
         assert.deepEqual(params, [7])
         return [[owner]]
@@ -32,8 +32,8 @@ function fixture() {
         return [[{ depositDetails: 'CLABE: 012345678901234567' }]]
       }
       if (sql.startsWith('INSERT')) {
-        if (claimed) throw Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' })
-        claimed = true
+        if (claimed.has(params[6])) throw Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' })
+        claimed.add(params[6])
       }
       return [{ affectedRows: 1 }]
     } },
@@ -74,7 +74,7 @@ test('confirmation sends only to saved debtor, records exact message and cannot 
   assert.equal(result.ok, true)
   assert.deepEqual(state.sends, [{ phone: state.loan.whatsAppPhone, text: preview.text }])
   const insert = state.statements.find(({ sql }) => sql.startsWith('INSERT'))
-  assert.deepEqual(insert.params, [7, '2026-12-09', 'collection-loan-8', preview.text, '2026-12-09', state.loan.whatsAppPhone])
+  assert.deepEqual(insert.params, [7, '2026-12-09', 'collection-loan-8', preview.text, '2026-12-09', state.loan.whatsAppPhone, state.loan.whatsAppPhone])
   await assert.rejects(sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options), { statusCode: 409 })
   assert.equal(state.sends.length, 1)
 })
@@ -205,10 +205,10 @@ test('history authenticates ownership and returns exact message with commitment 
   let owned = true
   t.mock.method(pool, 'execute', async (sql, params) => {
     calls.push({ sql, params })
-    if (sql.startsWith('SELECT id FROM prestamo')) return [owned ? [{ id: 8 }] : []]
+    if (sql.includes('FROM prestamo WHERE id')) return [owned ? [{ id: 8, phone: '525511111111' }] : []]
     return [[row]]
   })
-  assert.deepEqual((await getLoanWhatsAppHistory(7, 8)).messages, [row])
+  assert.deepEqual((await getLoanWhatsAppHistory(7, 8)).messages, [{ ...row, isCurrentRecipient: false }])
   assert.deepEqual(calls[0].params, [8, 7])
   assert.deepEqual(calls[1].params, [7, 'collection-loan-8'])
   assert.match(calls[1].sql, /LEFT JOIN whatsapp_confirmacion/)
@@ -223,5 +223,64 @@ test('collection send persists provider message id for delivery correlation', as
   state.options.send = async () => ({ messageId: 'provider-message-1' })
   await sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options)
   const update = state.statements.find(({ sql }) => sql.includes('id_mensaje = ?'))
-  assert.deepEqual(update.params, ['provider-message-1', 7, '2026-12-09', 'collection-loan-8'])
+  assert.deepEqual(update.params, ['provider-message-1', 7, '2026-12-09', 'collection-loan-8', state.loan.whatsAppPhone])
+})
+
+test('changing debtor number allows a new manual or automatic attempt without modifying the old recipient', async () => {
+  for (const automatic of [false, true]) {
+    const state = fixture()
+    Object.assign(state.loan, { automaticNotification: 1, notificationTime: '09:00' })
+    const preview = await previewLoanWhatsAppNotification(7, 8, state.options)
+    await sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options)
+    state.loan.whatsAppPhone = '525533333333'
+    if (automatic) await processLoanWhatsAppAutomatic(state.options.now, state.options)
+    else {
+      const next = await previewLoanWhatsAppNotification(7, 8, state.options)
+      await sendLoanWhatsAppNotification(7, 8, { confirm: true, token: next.token }, state.options)
+    }
+    assert.deepEqual(state.sends.map((send) => send.phone), ['525511111111', '525533333333'])
+    const updates = state.statements.filter(({ sql }) => sql.startsWith('UPDATE calendario_whatsapp_envio'))
+    assert.ok(updates.every(({ sql }) => sql.includes('clave_destinatario = ?')))
+    assert.deepEqual(updates.map(({ params }) => params.at(-1)), ['525511111111', '525533333333'])
+  }
+})
+
+test('history distinguishes current, old and unknown recipients', async (t) => {
+  t.mock.method(pool, 'execute', async (sql) => {
+    if (sql.includes('FROM prestamo WHERE id')) return [[{ id: 8, phone: '525511111111' }]]
+    return [[{ recipient: '525511111111' }, { recipient: '525533333333' }, { recipient: null }]]
+  })
+  const history = await getLoanWhatsAppHistory(7, 8)
+  assert.deepEqual(history.messages.map((message) => message.isCurrentRecipient), [true, false, false])
+})
+
+test('message deletion requires confirmation, ownership and a finished attempt', async () => {
+  const calls = []
+  let rows = []
+  const options = { database: { async execute(sql, params) {
+    calls.push({ sql, params })
+    return sql.startsWith('SELECT') ? [rows] : [{ affectedRows: 1 }]
+  } } }
+  await assert.rejects(deleteLoanWhatsAppMessage(7, 8, 12, {}, options), { statusCode: 400 })
+  assert.equal(calls.length, 0)
+  await assert.rejects(deleteLoanWhatsAppMessage(7, 8, 12, { confirm: true }, options), { statusCode: 404 })
+  rows = [{ status: 'pendiente' }]
+  await assert.rejects(deleteLoanWhatsAppMessage(7, 8, 12, { confirm: true }, options), { statusCode: 409 })
+  assert.ok(calls.every(({ sql }) => sql.startsWith('SELECT')))
+  rows = [{ status: 'enviado' }]
+  assert.deepEqual(await deleteLoanWhatsAppMessage(7, 8, 12, { confirm: true }, options), { ok: true })
+  assert.deepEqual(calls.at(-1).params, [8, 12, 7, 'collection-loan-8'])
+  assert.match(calls.at(-1).sql, /INNER JOIN prestamo/)
+  assert.match(calls.at(-1).sql, /e.estado <> 'pendiente'/)
+})
+
+test('history deletion route authenticates before reading confirmation and rejects family mutations', async () => {
+  const url = new URL('http://localhost/api/loans/8/whatsapp-history/12')
+  assert.equal(await handleLoanWhatsAppNotificationRoute({ method: 'DELETE' }, {}, url, {
+    getUserId: async () => null, readJson: () => assert.fail('Must not read'), sendJson: () => assert.fail('Must not send'),
+  }), true)
+  url.searchParams.set('view', 'family')
+  await assert.rejects(handleFinanceRoute({ method: 'DELETE' }, {}, url, {
+    getUserId: async () => 7, readJson: () => assert.fail('Must not read'), sendJson: () => assert.fail('Must not send'),
+  }), { statusCode: 403 })
 })

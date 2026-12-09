@@ -46,6 +46,11 @@ function ledger(t) {
         if (loan) loan.automaticNotification = 0
         return [{ affectedRows: loan ? 1 : 0 }]
       }
+      if (sql.startsWith('UPDATE prestamo SET monto')) {
+        const loan = state.loans.find((loan) => loan.id === params[1] && loan.userId === params[2])
+        if (loan) loan.principal = params[0]
+        return [{ affectedRows: loan ? 1 : 0 }]
+      }
       if (sql.startsWith('UPDATE prestamo')) {
         const [name, commitmentDate, accountId, notes, depositDetails, communicationEnabled, whatsAppPhone, whatsAppMessage, id, userId] = params
         Object.assign(state.loans.find((loan) => loan.id === id && loan.userId === userId),
@@ -174,7 +179,7 @@ test('failed new loan disbursement rolls back the loan itself and never leaves h
   assert.equal(state.loans.length, 0)
 })
 
-test('desembolsos cannot be edited or deleted; loan metadata edits preserve original principal and direction', async (t) => {
+test('desembolsos cannot be edited or deleted; correcting principal preserves direction and account balance', async (t) => {
   const { state } = ledger(t)
   const { id, movementId } = await createLoan(7, input)
   await assert.rejects(saveMovement(7, payment(id), movementId), { statusCode: 409 })
@@ -182,11 +187,36 @@ test('desembolsos cannot be edited or deleted; loan metadata edits preserve orig
   await updateLoan(7, id, { ...input, name: 'Ana nueva', commitmentDate: '2027-01-19', principal: '999', type: 'debo' })
   assert.equal(state.loans[0].name, 'Ana nueva')
   assert.equal(state.loans[0].commitmentDate, '2027-01-19')
-  assert.equal(state.loans[0].principal, '100.00')
+  assert.equal(state.loans[0].principal, '999')
   assert.equal(state.loans[0].type, 'me_deben')
+  assert.equal(state.accounts[0].available, 900)
+  assert.equal(state.movements[0].monto, '100.00')
   await assert.rejects(deleteLoan(7, id), { statusCode: 409 })
   await assert.rejects(updateLoan(8, id, input), { statusCode: 404 })
   await assert.rejects(deleteLoan(8, id), { statusCode: 404 })
+})
+
+test('correcting principal preserves payments and rejects amounts below paid, invalid amounts and other owners', async (t) => {
+  const { state } = ledger(t)
+  const { id } = await createLoan(7, { ...input, recordDisbursement: false })
+  await saveMovement(7, payment(id, '40'))
+  const movements = structuredClone(state.movements)
+  const accounts = structuredClone(state.accounts)
+  await updateLoan(7, id, { ...input, principal: '60.50' })
+  assert.equal(state.loans[0].principal, '60.50')
+  assert.deepEqual(state.movements, movements)
+  assert.deepEqual(state.accounts, accounts)
+  await assert.rejects(updateLoan(7, id, { ...input, principal: '39.99' }), { statusCode: 409 })
+  assert.equal(state.loans[0].principal, '60.50')
+  await updateLoan(7, id, { ...input, principal: '40.00' })
+  assert.equal(state.loans[0].principal, '40.00')
+  for (const principal of ['0', '-1', 'abc', '40.001', null]) {
+    await assert.rejects(updateLoan(7, id, { ...input, principal }), { statusCode: 400 })
+  }
+  await assert.rejects(updateLoan(8, id, { ...input, principal: '80' }), { statusCode: 404 })
+  const { principal, ...metadata } = input
+  await updateLoan(7, id, { ...metadata, name: 'Ana nueva' })
+  assert.equal(state.loans[0].principal, '40.00')
 })
 
 test('deleting historical loans without movements is permitted and cents remain exact at payoff', async (t) => {

@@ -58,7 +58,7 @@ test('WhatsApp opens separately from history, due notices are owner-only and dis
 
 test('notification preview never sends until the user confirms the displayed recipient and message', async (t) => {
   const preview = { recipient: '525512345678', text: 'Aviso de cobro', token: 'preview-token' }
-  const state = { ...loans, communicationLoan: { id: 8 }, notificationVersion: 0 }
+  const state = { ...loans, communicationLoan: { id: 8 }, notificationVersion: 0, dispatchEvent() {} }
   let sent = false
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, '/api/loans/8/whatsapp-notification')
@@ -136,6 +136,81 @@ test('clicking a card indicator loads exact sent messages and preserves previous
 test('receipt refresh updates card data and never queries in family mode', async (t) => {
   const state = Object.assign(Object.create(loans), {
     historyVersion: 0, familyView: false, busy: false, items: [],
+  })
+
+  test('old recipient messages are labeled and deletion requires confirmation', () => {
+    const message = { id: 12, recipient: '525511111111', isCurrentRecipient: false, status: 'enviado', message: 'Aviso antiguo' }
+    const state = Object.assign(Object.create(loans), {
+      historyLoan: { id: 8, whatsAppPhone: '525533333333' }, messageHistory: [message],
+    })
+    let markup = text(state.renderMessageHistory())
+    assert.match(markup, /Este mensaje no es del número actual/)
+    assert.match(markup, /No cuenta como aviso enviado al número actual/)
+    assert.match(markup, /Eliminar mensaje/)
+    state.pendingMessageDelete = 12
+    markup = text(state.renderMessageHistory())
+    assert.match(markup, /Confirmar eliminación/)
+    assert.match(markup, /No se borra de WhatsApp/)
+    assert.match(markup, /podría enviarse otra vez/)
+  })
+
+  test('deleting a history message reloads history and current card status', async (t) => {
+    const message = { id: 12 }
+    let requests = 0
+    let refreshed = false
+    let changed = false
+    const state = Object.assign(Object.create(loans), {
+      historyLoan: { id: 8 }, historyVersion: 0, pendingMessageDelete: null,
+      async loadMessageHistory(page) { assert.equal(page, 0) },
+      async refreshNotificationStatuses() { refreshed = true },
+      dispatchEvent(event) { changed = event.type === 'loans-changed' },
+    })
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests++
+      assert.equal(url, '/api/loans/8/whatsapp-history/12')
+      assert.equal(options.method, 'DELETE')
+      assert.deepEqual(JSON.parse(options.body), { confirm: true })
+      return new Response(JSON.stringify({ ok: true }))
+    })
+    await state.deleteMessage(message)
+    assert.equal(requests, 0)
+    state.pendingMessageDelete = 12
+    await state.deleteMessage(message)
+    assert.equal(requests, 1)
+    assert.equal(state.pendingMessageDelete, null)
+    assert.equal(refreshed, true)
+    assert.equal(changed, true)
+  })
+
+  test('editing either loan direction exposes the saved amount without modifying payments', () => {
+    for (const type of ['me_deben', 'debo']) {
+      const state = { accounts: [], editing: { id: 8, type, principal: '150.50', paid: '40.00' } }
+      const markup = text(loans.renderForm.call(state))
+      assert.match(markup, /Monto registrado del préstamo/)
+      assert.match(markup, /name="principal"/)
+      assert.match(markup, /150.50/)
+      assert.match(markup, /min=40/)
+      assert.match(markup, /Corregir el monto no mueve dinero/)
+      assert.doesNotMatch(markup, /monto original y fecha de inicio son fijos/)
+    }
+  })
+
+  test('saving an edited loan includes the corrected principal in the update request', async (t) => {
+    const fields = new Map([['name', 'Ana'], ['principal', '150.50'], ['commitmentDate', '2026-12-10']])
+    t.mock.method(globalThis, 'FormData', function () { return fields })
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      assert.equal(url, '/api/loans/8')
+      assert.equal(options.method, 'PUT')
+      const input = JSON.parse(options.body)
+      assert.equal(input.principal, '150.50')
+      assert.equal(input.type, undefined)
+      assert.equal(input.recordDisbursement, undefined)
+      return new Response(JSON.stringify({ ok: true }))
+    })
+    const state = { editing: { id: 8 }, communicationEnabled: false, dispatchEvent() {} }
+    await loans.save.call(state, { preventDefault() {}, currentTarget: { reportValidity: () => true } })
+    assert.equal(state.error, '')
+    assert.equal(state.editing, null)
   })
   const loan = { id: 8, commitmentDate: '2026-12-15', notificationStatus: null, notificationReceipt: null }
   let requests = 0

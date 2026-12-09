@@ -55,6 +55,7 @@ class Loans extends LitElement {
     automaticNotification: { state: true }, notificationTime: { state: true },
     historyLoan: { state: true }, messageHistory: { state: true }, historyError: { state: true },
     historyLoading: { state: true }, historyPage: { state: true }, historyHasMore: { state: true },
+    pendingMessageDelete: { state: true }, deletingMessage: { state: true },
   }
 
   constructor() {
@@ -89,6 +90,8 @@ class Loans extends LitElement {
     this.historyPage = 0
     this.historyHasMore = false
     this.historyVersion = 0
+    this.pendingMessageDelete = null
+    this.deletingMessage = false
   }
 
   connectedCallback() {
@@ -127,7 +130,7 @@ class Loans extends LitElement {
   }
 
   async refreshNotificationStatuses() {
-    if (this.familyView || this.busy || this.refreshingStatuses) return
+    if (this.familyView || this.busy || this.deletingMessage || this.refreshingStatuses) return
     this.refreshingStatuses = true
     const version = this.historyVersion
     try {
@@ -149,6 +152,7 @@ class Loans extends LitElement {
   async openMessageHistory(loan) {
     if (this.familyView) return
     this.historyLoan = loan
+    this.pendingMessageDelete = null
     this.messageHistory = []
     this.historyHasMore = false
     this.historyPage = 0
@@ -175,10 +179,36 @@ class Loans extends LitElement {
   }
 
   closeMessageHistory() {
+    if (this.deletingMessage) return
     this.historyVersion++
     this.historyLoan = null
     this.messageHistory = []
     this.historyLoading = false
+    this.pendingMessageDelete = null
+  }
+
+  async deleteMessage(message) {
+    if (this.familyView || this.deletingMessage || !this.historyLoan || this.pendingMessageDelete !== message.id) return
+    const id = this.historyLoan.id
+    const version = ++this.historyVersion
+    this.deletingMessage = true
+    this.historyError = ''
+    let deleted = false
+    try {
+      await apiRequest(`/api/loans/${id}/whatsapp-history/${message.id}`, {
+        method: 'DELETE', body: JSON.stringify({ confirm: true }),
+      })
+      if (version !== this.historyVersion || this.familyView) return
+      deleted = true
+      this.pendingMessageDelete = null
+      await this.loadMessageHistory(0)
+      this.dispatchEvent(new CustomEvent('loans-changed', { bubbles: true, composed: true }))
+    } catch (error) {
+      if (version === this.historyVersion) this.historyError = error.message
+    } finally {
+      this.deletingMessage = false
+    }
+    if (deleted) await this.refreshNotificationStatuses()
   }
 
   renderMessageHistory() {
@@ -187,8 +217,9 @@ class Loans extends LitElement {
       <dialog id="loan-message-history" class="whatsapp-modal" aria-labelledby="loan-history-title"
         @cancel=${(event) => { event.preventDefault(); this.closeMessageHistory() }}>
         <div class="section-heading"><h2 id="loan-history-title">Notificaciones · ${loan?.name}</h2>
-          <button class="quiet-button" type="button" @click=${this.closeMessageHistory}>Cerrar</button></div>
+          <button class="quiet-button" type="button" ?disabled=${this.deletingMessage} @click=${this.closeMessageHistory}>Cerrar</button></div>
         <p>Compromiso actual: ${loan?.commitmentDate}. Los mensajes anteriores se conservan sin modificarse.
+          Número actual: ${loan?.whatsAppPhone ? `+${loan.whatsAppPhone}` : 'Sin número registrado'}.
           ✓ Enviado · ✓✓ Entregado · <span class="receipt-read">✓✓ Leído</span>.
           La lectura solo se muestra si WhatsApp la confirma; no tener confirmación no significa que no lo haya leído.</p>
         ${this.historyLoading ? html`<p role="status">Actualizando…</p>` : ''}
@@ -198,20 +229,33 @@ class Loans extends LitElement {
           return html`<article>
             <strong class=${receipt.read ? 'receipt-read' : ''}>${receipt.marks} ${receipt.label}</strong>
             <p>Enviado/intentado: ${message.date} · Para: ${message.recipient ? `+${message.recipient}` : 'No disponible en registros anteriores'}</p>
+            ${message.isCurrentRecipient === false ? html`<p class="error-message">
+              ${message.recipient ? 'Este mensaje no es del número actual.' : 'No se puede confirmar el número de este mensaje antiguo.'}
+              No cuenta como aviso enviado al número actual.</p>` : ''}
             <p>Compromiso del aviso: ${message.commitmentDate || 'No disponible'}
               ${message.commitmentDate && message.commitmentDate !== loan?.commitmentDate ? '· Compromiso anterior' : ''}</p>
             <pre>${message.message || 'Texto no disponible'}</pre>
             ${message.error ? html`<p class="error-message">${message.error}</p>` : ''}
+            ${this.pendingMessageDelete === message.id ? html`
+              <p role="alert">¿Eliminar este mensaje del historial? No se borra de WhatsApp.
+                Dejará de contar como enviado y, si el aviso automático está activo, podría enviarse otra vez.</p>
+              <button class="quiet-button" type="button" ?disabled=${this.deletingMessage}
+                @click=${() => this.deleteMessage(message)}>Confirmar eliminación</button>
+              <button class="quiet-button" type="button" ?disabled=${this.deletingMessage}
+                @click=${() => { this.pendingMessageDelete = null }}>Cancelar</button>
+            ` : html`<button class="quiet-button" type="button"
+              ?disabled=${this.historyLoading || this.deletingMessage || message.status === 'pendiente'}
+              @click=${() => { this.pendingMessageDelete = message.id }}>Eliminar mensaje</button>`}
           </article>`
         })}</div>
         ${!this.historyLoading && !this.messageHistory?.length ? html`<p>No se han enviado avisos a este deudor desde Notificaciones.
           Los mensajes personales enviados desde tu cuenta no pueden consultarse aquí.</p>` : ''}
         <div class="form-actions">
-          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || this.historyPage === 0}
-            @click=${() => this.loadMessageHistory(this.historyPage - 1)}>Anterior</button>
-          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || !this.historyHasMore}
-            @click=${() => this.loadMessageHistory(this.historyPage + 1)}>Siguiente</button>
-          <button class="quiet-button" type="button" ?disabled=${this.historyLoading}
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || this.deletingMessage || this.historyPage === 0}
+            @click=${() => { this.pendingMessageDelete = null; this.loadMessageHistory(this.historyPage - 1) }}>Anterior</button>
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || this.deletingMessage || !this.historyHasMore}
+            @click=${() => { this.pendingMessageDelete = null; this.loadMessageHistory(this.historyPage + 1) }}>Siguiente</button>
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || this.deletingMessage}
             @click=${() => this.loadMessageHistory(this.historyPage)}>Actualizar</button>
         </div>
       </dialog>
@@ -264,6 +308,7 @@ class Loans extends LitElement {
       if (version === this.notificationVersion && !this.familyView) {
         this.notificationNotice = result.notice
         this.notificationPreview = null
+        this.dispatchEvent(new CustomEvent('loans-changed', { bubbles: true, composed: true }))
       }
     } catch (error) {
       if (version === this.notificationVersion) this.notificationError = error.message
@@ -321,7 +366,7 @@ class Loans extends LitElement {
             <p class="form-hint">La cuenta del servidor enviará un aviso al WhatsApp guardado del deudor.
               Incluye tu nombre y tu WhatsApp de Perfil como contacto, la fecha de compromiso y los datos de depósito
               de la cuenta vinculada. Solo notifica: no registra ni realiza pagos.
-              Úsalo únicamente si la persona acepta recibir estos avisos. Máximo un intento por préstamo al día.</p>
+              Úsalo únicamente si la persona acepta recibir estos avisos. Máximo un intento por préstamo y número al día.</p>
           </div>
           ${this.notificationPreview ? html`
             <h3>Vista previa · Para +${this.notificationPreview.recipient}</h3>
@@ -380,11 +425,12 @@ class Loans extends LitElement {
       name: data.get('name'), commitmentDate: data.get('commitmentDate'),
       accountId: data.get('accountId') || null, notes: data.get('notes'),
       depositDetails: data.get('depositDetails'),
+      principal: data.get('principal'),
       communicationEnabled: this.communicationEnabled, communicationMode: 'manual',
       whatsAppPhone: this.communicationEnabled ? data.get('whatsAppPhone') : null,
       whatsAppMessage: this.communicationEnabled ? this.whatsAppMessage : null,
       ...(!id ? {
-        type: this.loanType, principal: data.get('principal'), startDate: data.get('startDate'),
+        type: this.loanType, startDate: data.get('startDate'),
         recordDisbursement: this.mode === 'new',
       } : {}),
     }
@@ -430,7 +476,7 @@ class Loans extends LitElement {
         const data = new FormData(event.currentTarget)
         this.communicationPreview = {
           type: this.loanType, name: data.get('name'), commitmentDate: data.get('commitmentDate'),
-          remaining: item?.remaining ?? data.get('principal'),
+          remaining: Number(data.get('principal')) - Number(item?.paid || 0),
         }
       }}>
         <h3 class="form-hint">${item ? 'Editar préstamo' : 'Registrar préstamo'}</h3>
@@ -448,11 +494,13 @@ class Loans extends LitElement {
             <option value="new">Nuevo · Mover dinero ahora</option>
             <option value="legacy">Anterior · No mover dinero</option>
           </select></label>
-          <label>${this.mode === 'legacy' ? 'Monto pendiente al comenzar el registro' : 'Monto original'}
-            <input name="principal" type="number" min="0.01" step="0.01" required />
-          </label>
           <label>Fecha de inicio<input name="startDate" type="date" min="1000-01-01" max="9999-12-31" .value=${todayInput()} required /></label>
-        ` : html`<p class="form-hint">El tipo, monto original y fecha de inicio son fijos. Los abonos se calculan desde los movimientos.</p>`}
+        ` : html`<p class="form-hint">El tipo y la fecha de inicio son fijos. Corregir el monto no mueve dinero
+          ni modifica el desembolso o los abonos. No puede ser menor a lo ya abonado: ${money.format(item.paid || 0)}.</p>`}
+        <label>${item ? 'Monto registrado del préstamo' : this.mode === 'legacy' ? 'Monto pendiente al comenzar el registro' : 'Monto original'}
+          <input name="principal" type="number" min=${Math.max(0.01, Number(item?.paid || 0))} step="0.01"
+            .value=${item ? String(item.principal) : ''} required />
+        </label>
         <label>Fecha compromiso<input name="commitmentDate" type="date" min=${item?.startDate || '1000-01-01'} max="9999-12-31"
           .value=${item?.commitmentDate || ''} required /></label>
         <label>${item || this.mode === 'legacy' ? 'Cuenta sugerida para los abonos (opcional)'

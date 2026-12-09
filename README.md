@@ -69,7 +69,7 @@ compromisos futuros y vencidos. Incluye la URL pública `APP_BASE_URL` (por defe
 
 Los datos se recalculan al confirmar: si cambian el destinatario, saldo, fecha,
 contacto o contenido, hay que abrir de nuevo la vista previa. Solo hay **un
-intento por préstamo y día**, registrado en el mismo historial del calendario,
+intento por préstamo, número y día**, registrado en el mismo historial del calendario,
 sin reintentos automáticos ante respuestas inciertas. No registra cobros ni
 modifica movimientos.
 
@@ -104,6 +104,17 @@ está abierta; también permite actualizar el historial manualmente.
 Cambiar la fecha no borra mensajes ni genera avisos inmediatos: el indicador
 pasa al nuevo compromiso y la automatización usa su nueva fecha.
 
+**Cambio de número y eliminación de mensajes:** aplica una sola vez, con respaldo
+previo, `server/migrations/039-loan-whatsapp-recipient.sql`, después de la 038.
+El indicador y la reserva diaria consideran el número actual del deudor. Cambiar
+el número conserva los mensajes anteriores, marcados **Este mensaje no es del
+número actual**, pero no bloquea el envío al nuevo número. Cada mensaje tiene
+**Eliminar mensaje** con confirmación: borra únicamente el registro de la app,
+no el mensaje en WhatsApp, y deja de contar como enviado. Esto permite un nuevo
+intento, incluso automático si sigue activado y corresponde enviarlo hoy.
+Los avisos en proceso no se pueden eliminar. Los registros antiguos sin
+destinatario se identifican como no verificables y no cuentan para el número actual.
+
 ✓ significa aceptación/envío; ✓✓ entrega; ✓✓ azules lectura confirmada.
 Sin recibo de lectura no se afirma que el deudor no lo haya leído (puede haber
 desactivado sus confirmaciones). Los mensajes personales enviados desde la
@@ -124,7 +135,7 @@ Evolution que envíe `messages.update`/`MESSAGES_UPDATE` con `key.id`/`keyId` y
 Si no configuras el webhook o WhatsApp no confirma lectura, seguirá mostrando
 “Enviado · Lectura no confirmada”, nunca palomitas azules inventadas.
 
-Una clave única usuario/fecha/evento reserva cada intento **antes** de llamar a
+Una clave única usuario/fecha/evento/destinatario reserva cada intento **antes** de llamar a
 Evolution API y evita duplicados entre procesos o reinicios. Los fallos se
 registran y aparecen en **Historial de notificaciones**; no se reintentan automáticamente,
 porque una respuesta perdida puede corresponder a un mensaje ya aceptado.
@@ -478,9 +489,9 @@ Antes de ejecutar esta versión, respalda la base y aplica una sola vez `server/
 
 Deudores permite registrar persona, **Me deben / Yo debo**, monto, fecha de inicio, fecha compromiso, tarjeta/efectivo y notas. En un préstamo **Nuevo**, Me deben descuenta el monto de la cuenta y lo registra como dinero por cobrar; Yo debo agrega el monto a la cuenta elegida y registra la obligación. Ambas operaciones crean automáticamente el desembolso y el préstamo en una misma transacción; si falla el saldo o la cuenta no pertenece al usuario, se revierte todo. En un préstamo **Anterior** no hay movimiento inicial ni cambios de saldo: se captura lo pendiente al comenzar el seguimiento, sin recrear abonos históricos.
 
-Las tarjetas muestran el monto registrado fijo, abonado, pendiente, fechas y cuenta sugerida. Registrar abono abre el modal de movimientos: Me deben recibe dinero en una cuenta propia; Yo debo lo descuenta de una cuenta propia. También se puede elegir un préstamo al registrar o editar un ingreso/salida desde Movimiento. Los abonos se suman desde todos los movimientos del préstamo y usuario, excluyendo el desembolso; no se permite exceder el pendiente ni usar una fecha anterior al inicio. Las cuentas se actualizan transaccionalmente y editar, reasignar o eliminar un abono revierte su efecto anterior antes de aplicar el nuevo; eliminarlo reabre el pendiente correspondiente.
+Las tarjetas muestran el monto registrado, abonado, pendiente, fechas y cuenta sugerida. Registrar abono abre el modal de movimientos: Me deben recibe dinero en una cuenta propia; Yo debo lo descuenta de una cuenta propia. También se puede elegir un préstamo al registrar o editar un ingreso/salida desde Movimiento. Los abonos se suman desde todos los movimientos del préstamo y usuario, excluyendo el desembolso; no se permite exceder el pendiente ni usar una fecha anterior al inicio. Las cuentas se actualizan transaccionalmente y editar, reasignar o eliminar un abono revierte su efecto anterior antes de aplicar el nuevo; eliminarlo reabre el pendiente correspondiente.
 
-Los préstamos y abonos son traslados entre una cuenta y el saldo por cobrar/pagar, no ingresos o gastos ordinarios: se identifican por nombre y clase en el registro, el detalle diario y los historiales, cuentan como actividad pero no inflan los totales ordinarios de ingresos/gastos del calendario. No pueden compartir movimiento con categoría, plan o suscripción. El desembolso inicial, tipo, monto original y fecha de inicio son fijos; se pueden editar persona, compromiso, cuenta sugerida y notas. La papelera solo elimina préstamos sin movimientos, para conservar el historial; una cuenta sugerida en un préstamo debe desvincularse antes de eliminarla. El resumen de deuda de Panorama conserva su definición de crédito utilizado; los préstamos por pagar/cobrar se consultan en Deudores.
+Los préstamos y abonos son traslados entre una cuenta y el saldo por cobrar/pagar, no ingresos o gastos ordinarios: se identifican por nombre y clase en el registro, el detalle diario y los historiales, cuentan como actividad pero no inflan los totales ordinarios de ingresos/gastos del calendario. No pueden compartir movimiento con categoría, plan o suscripción. El desembolso inicial, tipo y fecha de inicio son fijos; se pueden editar persona, monto registrado, compromiso, cuenta sugerida y notas. Corregir el monto solo modifica la deuda y recalcula el pendiente, sin mover dinero ni alterar el desembolso o los abonos existentes. El monto debe ser positivo y no puede ser menor a lo ya abonado. Esta corrección no requiere SQL adicional. La papelera solo elimina préstamos sin movimientos, para conservar el historial; una cuenta sugerida en un préstamo debe desvincularse antes de eliminarla. El resumen de deuda de Panorama conserva su definición de crédito utilizado; los préstamos por pagar/cobrar se consultan en Deudores.
 
 El calendario incluye un marcador naranja **Deudas · Fecha compromiso** para cada préstamo pendiente en su fecha compromiso exacta, tanto Me deben como Yo debo, con su saldo por cobrar/pagar. No se repite en otros meses ni incrementa el contador de movimientos reales; desaparece al liquidarse. En el detalle del día, Registrar abre un abono con fecha, préstamo y cuenta sugerida preseleccionados. La vista familiar conserva estos marcadores como solo consulta.
 
