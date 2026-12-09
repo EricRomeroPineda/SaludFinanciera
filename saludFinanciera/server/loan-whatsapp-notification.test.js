@@ -5,6 +5,8 @@ import {
   saveLoanWhatsAppAutomatic, processLoanWhatsAppAutomatic,
 } from './loan-whatsapp-notification.js'
 import { handleFinanceRoute } from './routes.js'
+import { pool } from '../../server/db.js'
+import { getLoanWhatsAppHistory } from './loan-whatsapp-notification.js'
 
 function fixture() {
   const loan = { id: 8, name: 'Ana', type: 'me_deben', remaining: '800',
@@ -72,7 +74,7 @@ test('confirmation sends only to saved debtor, records exact message and cannot 
   assert.equal(result.ok, true)
   assert.deepEqual(state.sends, [{ phone: state.loan.whatsAppPhone, text: preview.text }])
   const insert = state.statements.find(({ sql }) => sql.startsWith('INSERT'))
-  assert.deepEqual(insert.params, [7, '2026-12-09', 'collection-loan-8', preview.text])
+  assert.deepEqual(insert.params, [7, '2026-12-09', 'collection-loan-8', preview.text, '2026-12-09', state.loan.whatsAppPhone])
   await assert.rejects(sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options), { statusCode: 409 })
   assert.equal(state.sends.length, 1)
 })
@@ -195,4 +197,31 @@ test('failed sends are recorded and an uncertain result is never retried', async
   await assert.rejects(sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options),
     { statusCode: 409 })
   assert.equal(attempts, 1)
+})
+
+test('history authenticates ownership and returns exact message with commitment and receipt', async (t) => {
+  const calls = []
+  const row = { message: 'Texto original', commitmentDate: '2026-12-09', receipt: 3 }
+  let owned = true
+  t.mock.method(pool, 'execute', async (sql, params) => {
+    calls.push({ sql, params })
+    if (sql.startsWith('SELECT id FROM prestamo')) return [owned ? [{ id: 8 }] : []]
+    return [[row]]
+  })
+  assert.deepEqual((await getLoanWhatsAppHistory(7, 8)).messages, [row])
+  assert.deepEqual(calls[0].params, [8, 7])
+  assert.deepEqual(calls[1].params, [7, 'collection-loan-8'])
+  assert.match(calls[1].sql, /LEFT JOIN whatsapp_confirmacion/)
+  assert.match(calls[1].sql, /e\.fecha_compromiso/)
+  owned = false
+  await assert.rejects(getLoanWhatsAppHistory(7, 8), { statusCode: 404 })
+})
+
+test('collection send persists provider message id for delivery correlation', async () => {
+  const state = fixture()
+  const preview = await previewLoanWhatsAppNotification(7, 8, state.options)
+  state.options.send = async () => ({ messageId: 'provider-message-1' })
+  await sendLoanWhatsAppNotification(7, 8, { confirm: true, token: preview.token }, state.options)
+  const update = state.statements.find(({ sql }) => sql.includes('id_mensaje = ?'))
+  assert.deepEqual(update.params, ['provider-message-1', 7, '2026-12-09', 'collection-loan-8'])
 })

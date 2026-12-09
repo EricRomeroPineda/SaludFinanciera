@@ -15,6 +15,13 @@ export async function getLoans(userId) {
             p.mensaje_whatsapp AS whatsAppMessage,
             p.notificacion_whatsapp_automatica AS automaticNotification,
             p.hora_notificacion_whatsapp AS notificationTime,
+            (SELECT e.estado FROM calendario_whatsapp_envio e
+             WHERE e.id_usuario = p.id_usuario AND e.evento = CONCAT('collection-loan-', p.id)
+               AND e.fecha_compromiso = p.fecha_compromiso ORDER BY e.id DESC LIMIT 1) AS notificationStatus,
+            (SELECT COALESCE(c.estado, 0) FROM calendario_whatsapp_envio e
+             LEFT JOIN whatsapp_confirmacion c ON c.id_mensaje = e.id_mensaje
+             WHERE e.id_usuario = p.id_usuario AND e.evento = CONCAT('collection-loan-', p.id)
+               AND e.fecha_compromiso = p.fecha_compromiso ORDER BY e.id DESC LIMIT 1) AS notificationReceipt,
             COALESCE(a.paid, 0) AS paid, p.monto - COALESCE(a.paid, 0) AS remaining
      FROM prestamo p
      LEFT JOIN cuenta c ON c.id = p.id_cuenta AND c.id_usuario = p.id_usuario

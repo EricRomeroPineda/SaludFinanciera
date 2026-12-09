@@ -81,15 +81,17 @@ export async function sendLoanWhatsAppNotification(userId, id, input, {
   const event = `collection-loan-${preview.id}`
   try {
     await database.execute(
-      'INSERT INTO calendario_whatsapp_envio (id_usuario, fecha, evento, mensaje) VALUES (?, ?, ?, ?)',
-      [userId, preview.date, event, preview.text],
+      `INSERT INTO calendario_whatsapp_envio (id_usuario, fecha, evento, mensaje, fecha_compromiso, destinatario)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [userId, preview.date, event, preview.text, preview.commitmentDate, preview.recipient],
     )
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') throw invalid('Este aviso de cobro ya se intentó hoy. Consulta el historial; no se reenviará para evitar duplicados.', 409)
     throw error
   }
+  let accepted
   try {
-    await send(preview.recipient, preview.text)
+    accepted = await send(preview.recipient, preview.text)
   } catch (error) {
     await database.execute(
       "UPDATE calendario_whatsapp_envio SET estado = 'fallido', error = ? WHERE id_usuario = ? AND fecha = ? AND evento = ?",
@@ -99,10 +101,28 @@ export async function sendLoanWhatsAppNotification(userId, id, input, {
     throw Object.assign(invalid(error.message, 502), { expose: true })
   }
   await database.execute(
-    "UPDATE calendario_whatsapp_envio SET estado = 'enviado', error = NULL WHERE id_usuario = ? AND fecha = ? AND evento = ?",
-    [userId, preview.date, event],
+    `UPDATE calendario_whatsapp_envio SET estado = 'enviado', error = NULL, id_mensaje = ?
+     WHERE id_usuario = ? AND fecha = ? AND evento = ?`,
+    [accepted?.messageId || null, userId, preview.date, event],
   )
   return { ok: true, notice: 'Evolution API aceptó el aviso de cobro. Esto no confirma su entrega ni lectura.' }
+}
+
+export async function getLoanWhatsAppHistory(userId, idValue, page = 0) {
+  const id = positiveId(idValue, 'El préstamo')
+  if (!Number.isSafeInteger(page) || page < 0 || page > 100000) throw invalid('La página no es válida.')
+  const [loans] = await pool.execute('SELECT id FROM prestamo WHERE id = ? AND id_usuario = ?', [id, userId])
+  if (!loans.length) throw invalid('No se encontró el préstamo de tu usuario.', 404)
+  const [rows] = await pool.execute(
+    `SELECT e.id, e.mensaje AS message, e.estado AS status, e.error, e.destinatario AS recipient,
+            DATE_FORMAT(e.fecha, '%Y-%m-%d') AS date,
+            DATE_FORMAT(e.fecha_compromiso, '%Y-%m-%d') AS commitmentDate,
+            COALESCE(c.estado, 0) AS receipt
+     FROM calendario_whatsapp_envio e LEFT JOIN whatsapp_confirmacion c ON c.id_mensaje = e.id_mensaje
+     WHERE e.id_usuario = ? AND e.evento = ? ORDER BY e.id DESC LIMIT 51 OFFSET ${page * 50}`,
+    [userId, `collection-loan-${id}`],
+  )
+  return { messages: rows.slice(0, 50), page, hasMore: rows.length > 50 }
 }
 
 export async function saveLoanWhatsAppAutomatic(userId, idValue, input, options = {}) {
@@ -166,6 +186,15 @@ export async function processLoanWhatsAppAutomatic(now = new Date(), {
 }
 
 export async function handleLoanWhatsAppNotificationRoute(request, response, url, { getUserId, readJson, sendJson }) {
+  const history = /^\/api\/loans\/(\d+)\/whatsapp-history$/.exec(url.pathname)
+  if (history && request.method === 'GET') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const page = url.searchParams.get('page') || '0'
+    if (!/^\d+$/.test(page)) throw invalid('La página no es válida.')
+    sendJson(response, 200, await getLoanWhatsAppHistory(userId, history[1], Number(page)))
+    return true
+  }
   const match = /^\/api\/loans\/(\d+)\/whatsapp-notification$/.exec(url.pathname)
   if (!match || !['GET', 'POST', 'PUT'].includes(request.method)) return false
   const userId = await getUserId(request, response)

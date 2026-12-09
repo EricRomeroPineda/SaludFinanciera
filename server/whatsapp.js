@@ -31,5 +31,8 @@ export async function sendWhatsAppText(number, text) {
   } catch {
     throw new Error('Evolution API no devolvió una confirmación válida del mensaje.')
   }
-  if (!payload?.key?.id) throw new Error('Evolution API no confirmó la aceptación del mensaje.')
+  if (typeof payload?.key?.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(payload.key.id)) {
+    throw new Error('Evolution API no confirmó la aceptación del mensaje.')
+  }
+  return { messageId: payload.key.id }
 }

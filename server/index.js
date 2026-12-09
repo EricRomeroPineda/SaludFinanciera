@@ -30,6 +30,7 @@ import { handleMomentumRoute } from '../venceLaProcrastinacion/server/routes.js'
 import { handleStorageRoute } from '../almacenamiento/server/routes.js'
 import { startCalendarWhatsAppNotifier } from '../saludFinanciera/server/calendar-whatsapp.js'
 import { processLoanWhatsAppAutomatic } from '../saludFinanciera/server/loan-whatsapp-notification.js'
+import { handleWhatsAppWebhook } from './whatsapp-webhook.js'
 
 const port = Number(process.env.API_PORT || 3001)
 const host = process.env.API_HOST || '127.0.0.1'
@@ -86,6 +87,7 @@ export const server = createServer(async (request, response) => {
   const route = `${request.method} ${url.pathname}`
 
   try {
+    if (await handleWhatsAppWebhook(request, response, url, { readJson, sendJson })) return
     if (await handleProfilePhotoRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleBackgroundRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleEmailRoute(request, response, url, { getUserId, readJson, sendJson })) return

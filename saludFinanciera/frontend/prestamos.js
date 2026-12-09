@@ -11,6 +11,7 @@ import { depositStyles, renderDeposit } from './copy-deposit.js'
 import { renderCardImage } from './card-catalog-image.js'
 import { loanWhatsAppTemplates, loanWhatsAppMessage, loanWhatsAppUrl, normalizeWhatsAppPhone } from '../../shared/loan-whatsapp.js'
 import { whatsAppIcon } from './whatsapp-icon.js'
+import { whatsAppStatus } from '../../shared/whatsapp-status.js'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 function todayInput() {
@@ -35,6 +36,11 @@ class Loans extends LitElement {
     .whatsapp-options a { text-decoration: none; text-align: center; }
     .whatsapp-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6;
       padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+    .receipt-indicator { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
+      border-radius: 8px; padding: 8px; color: var(--muted); background: var(--surface); cursor: pointer; }
+    .receipt-read { color: var(--transfer); }
+    .message-history { display: grid; gap: 12px; }
+    .message-history article { border: 1px solid var(--line); padding: 12px; border-radius: 8px; }
   `]
   static properties = {
     items: { attribute: false }, accounts: { attribute: false }, familyView: { type: Boolean },
@@ -47,6 +53,8 @@ class Loans extends LitElement {
     communicationLoan: { state: true }, notificationPreview: { state: true },
     notificationError: { state: true }, notificationNotice: { state: true },
     automaticNotification: { state: true }, notificationTime: { state: true },
+    historyLoan: { state: true }, messageHistory: { state: true }, historyError: { state: true },
+    historyLoading: { state: true }, historyPage: { state: true }, historyHasMore: { state: true },
   }
 
   constructor() {
@@ -74,6 +82,18 @@ class Loans extends LitElement {
     this.notificationVersion = 0
     this.automaticNotification = false
     this.notificationTime = '09:00'
+    this.historyLoan = null
+    this.messageHistory = []
+    this.historyError = ''
+    this.historyLoading = false
+    this.historyPage = 0
+    this.historyHasMore = false
+    this.historyVersion = 0
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+    this.statusTimer = setInterval(() => this.refreshNotificationStatuses(), 30000)
   }
 
   updated(changed) {
@@ -93,11 +113,109 @@ class Loans extends LitElement {
     }
     if (this.communicationLoan && communicationDialog && !communicationDialog.open) communicationDialog.showModal()
     else if (!this.communicationLoan && communicationDialog?.open) communicationDialog.close()
+    const historyDialog = this.renderRoot.querySelector('#loan-message-history')
+    if (this.familyView) this.historyLoan = null
+    if (this.historyLoan && historyDialog && !historyDialog.open) historyDialog.showModal()
+    else if (!this.historyLoan && historyDialog?.open) historyDialog.close()
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
     this.notificationVersion++
+    this.historyVersion++
+    clearInterval(this.statusTimer)
+  }
+
+  async refreshNotificationStatuses() {
+    if (this.familyView || this.busy || this.refreshingStatuses) return
+    this.refreshingStatuses = true
+    const version = this.historyVersion
+    try {
+      const { loans } = await apiRequest('/api/loans')
+      if (version !== this.historyVersion || this.familyView || this.busy) return
+      this.items = loans
+      this.historyError = ''
+      if (this.historyLoan) {
+        this.historyLoan = loans.find((loan) => Number(loan.id) === Number(this.historyLoan.id)) || null
+        if (this.historyLoan) await this.loadMessageHistory(this.historyPage)
+      }
+    } catch (error) {
+      if (version === this.historyVersion) this.historyError = `No se pudieron actualizar las confirmaciones: ${error.message}`
+    } finally {
+      this.refreshingStatuses = false
+    }
+  }
+
+  async openMessageHistory(loan) {
+    if (this.familyView) return
+    this.historyLoan = loan
+    this.messageHistory = []
+    this.historyHasMore = false
+    this.historyPage = 0
+    await this.loadMessageHistory(0)
+  }
+
+  async loadMessageHistory(page) {
+    if (!this.historyLoan || this.familyView) return
+    const id = this.historyLoan.id
+    const version = ++this.historyVersion
+    this.historyLoading = true
+    this.historyError = ''
+    try {
+      const result = await apiRequest(`/api/loans/${id}/whatsapp-history?page=${page}`)
+      if (version !== this.historyVersion || this.familyView) return
+      this.messageHistory = result.messages
+      this.historyPage = result.page
+      this.historyHasMore = result.hasMore
+    } catch (error) {
+      if (version === this.historyVersion) this.historyError = error.message
+    } finally {
+      if (version === this.historyVersion) this.historyLoading = false
+    }
+  }
+
+  closeMessageHistory() {
+    this.historyVersion++
+    this.historyLoan = null
+    this.messageHistory = []
+    this.historyLoading = false
+  }
+
+  renderMessageHistory() {
+    const loan = this.historyLoan
+    return html`
+      <dialog id="loan-message-history" class="whatsapp-modal" aria-labelledby="loan-history-title"
+        @cancel=${(event) => { event.preventDefault(); this.closeMessageHistory() }}>
+        <div class="section-heading"><h2 id="loan-history-title">Notificaciones · ${loan?.name}</h2>
+          <button class="quiet-button" type="button" @click=${this.closeMessageHistory}>Cerrar</button></div>
+        <p>Compromiso actual: ${loan?.commitmentDate}. Los mensajes anteriores se conservan sin modificarse.
+          ✓ Enviado · ✓✓ Entregado · <span class="receipt-read">✓✓ Leído</span>.
+          La lectura solo se muestra si WhatsApp la confirma; no tener confirmación no significa que no lo haya leído.</p>
+        ${this.historyLoading ? html`<p role="status">Actualizando…</p>` : ''}
+        ${this.historyError ? html`<p class="error-message" role="alert">${this.historyError}</p>` : ''}
+        <div class="message-history">${(this.messageHistory || []).map((message) => {
+          const receipt = whatsAppStatus(message.status, message.receipt)
+          return html`<article>
+            <strong class=${receipt.read ? 'receipt-read' : ''}>${receipt.marks} ${receipt.label}</strong>
+            <p>Enviado/intentado: ${message.date} · Para: ${message.recipient ? `+${message.recipient}` : 'No disponible en registros anteriores'}</p>
+            <p>Compromiso del aviso: ${message.commitmentDate || 'No disponible'}
+              ${message.commitmentDate && message.commitmentDate !== loan?.commitmentDate ? '· Compromiso anterior' : ''}</p>
+            <pre>${message.message || 'Texto no disponible'}</pre>
+            ${message.error ? html`<p class="error-message">${message.error}</p>` : ''}
+          </article>`
+        })}</div>
+        ${!this.historyLoading && !this.messageHistory?.length ? html`<p>No se han enviado avisos a este deudor desde Notificaciones.
+          Los mensajes personales enviados desde tu cuenta no pueden consultarse aquí.</p>` : ''}
+        <div class="form-actions">
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || this.historyPage === 0}
+            @click=${() => this.loadMessageHistory(this.historyPage - 1)}>Anterior</button>
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading || !this.historyHasMore}
+            @click=${() => this.loadMessageHistory(this.historyPage + 1)}>Siguiente</button>
+          <button class="quiet-button" type="button" ?disabled=${this.historyLoading}
+            @click=${() => this.loadMessageHistory(this.historyPage)}>Actualizar</button>
+        </div>
+      </dialog>
+    `
   }
 
   openCommunication(item) {
@@ -409,6 +527,7 @@ class Loans extends LitElement {
           </button>
         </div>
         ${this.error ? html`<p class="error-message" role="alert">${this.error}</p>` : ''}
+        ${this.historyError && !this.historyLoan ? html`<p class="error-message" role="alert">${this.historyError}</p>` : ''}
         ${this.showForm && !this.familyView ? keyed(this.editing?.id || 'new', this.renderForm()) : ''}
         ${this.items.length ? html`
           <div class=${`loan-type-groups${this.listView ? ' list-groups' : ''}`}>
@@ -458,6 +577,12 @@ class Loans extends LitElement {
                     Puedes cambiarlo o desactivarlo desde el ícono de WhatsApp.</p>
                 ` : ''}
                 <div class="card-actions" ?hidden=${this.familyView}>
+                  ${!this.familyView && item.type === 'me_deben' ? (() => {
+                    const status = whatsAppStatus(item.notificationStatus, item.notificationReceipt)
+                    return html`<button class=${`receipt-indicator${status.read ? ' receipt-read' : ''}`} type="button"
+                      aria-label=${`Ver notificaciones de ${item.name}: ${status.label}`}
+                      @click=${() => this.openMessageHistory(item)}>${status.marks} ${status.label}</button>`
+                  })() : ''}
                   ${!this.familyView && Number(item.communicationEnabled) ? html`
                     <button class="whatsapp-button" type="button" ?disabled=${this.busy}
                       aria-label=${`Opciones de WhatsApp con ${item.name}`} title="Elegir mensaje personal o aviso de cobro"
@@ -479,6 +604,7 @@ class Loans extends LitElement {
         ${selected ? keyed(this.items, html`<finance-related-movements relation="loan" .familyView=${this.familyView}
           .relationId=${selected.id} .label=${selected.name}></finance-related-movements>`) : ''}
         ${this.renderCommunicationDialog()}
+        ${this.renderMessageHistory()}
         <dialog id="delete-loan" class="plan-delete-dialog" aria-labelledby="delete-loan-title" @cancel=${(event) => {
           event.preventDefault()
           if (!this.busy) this.pendingDelete = null

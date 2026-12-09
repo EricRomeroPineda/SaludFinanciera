@@ -38,6 +38,8 @@ test('communication is optional and automatic mode remains visibly disabled', ()
 test('WhatsApp opens separately from history, due notices are owner-only and disappear after payoff', () => {
   const state = {
     renderCommunicationDialog: loans.renderCommunicationDialog,
+    renderMessageHistory: loans.renderMessageHistory,
+    messageHistory: [],
     accounts: [], items: [{ id: 8, name: 'Ana', type: 'me_deben', principal: 100, remaining: 50,
       commitmentDate: '2020-01-01', communicationEnabled: 1, whatsAppPhone: '525512345678' }],
   }
@@ -103,9 +105,48 @@ test('automation cannot be activated without the preview but can be switched off
     assert.equal(JSON.parse(options.body).enabled, false)
     return new Response(JSON.stringify({ notice: 'Desactivado', automaticNotification: false, notificationTime: '09:00' }))
   })
+
   await loans.saveAutomaticNotification.call(state, { preventDefault() {} })
   assert.match(state.notificationError, /vista previa/)
   state.automaticNotification = false
   await loans.saveAutomaticNotification.call(state, { preventDefault() {} })
   assert.equal(state.notificationNotice, 'Desactivado')
+})
+
+test('clicking a card indicator loads exact sent messages and preserves previous commitments', async (t) => {
+  const state = Object.assign(Object.create(loans), {
+    historyVersion: 0, historyLoan: null, familyView: false, messageHistory: [{ message: 'Otro deudor' }],
+  })
+  const message = { id: 1, date: '2026-12-09', commitmentDate: '2026-12-09',
+    message: 'Mensaje exacto enviado', recipient: '525512345678', status: 'enviado', receipt: 3 }
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, '/api/loans/8/whatsapp-history?page=0')
+    assert.deepEqual(state.messageHistory, [])
+    return new Response(JSON.stringify({ messages: [message], page: 0, hasMore: false }))
+  })
+  await state.openMessageHistory({ id: 8, name: 'Ana', commitmentDate: '2026-12-15' })
+  const markup = text(state.renderMessageHistory())
+  assert.match(markup, /Mensaje exacto enviado/)
+  assert.match(markup, /Compromiso anterior/)
+  assert.match(markup, /Leído/)
+  assert.match(markup, /receipt-read/)
+  assert.equal(state.historyLoan.commitmentDate, '2026-12-15')
+})
+
+test('receipt refresh updates card data and never queries in family mode', async (t) => {
+  const state = Object.assign(Object.create(loans), {
+    historyVersion: 0, familyView: false, busy: false, items: [],
+  })
+  const loan = { id: 8, commitmentDate: '2026-12-15', notificationStatus: null, notificationReceipt: null }
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests++
+    assert.equal(url, '/api/loans')
+    return new Response(JSON.stringify({ loans: [loan] }))
+  })
+  await state.refreshNotificationStatuses()
+  assert.deepEqual(state.items, [loan])
+  state.familyView = true
+  await state.refreshNotificationStatuses()
+  assert.equal(requests, 1)
 })

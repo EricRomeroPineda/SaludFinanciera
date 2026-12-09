@@ -95,6 +95,35 @@ envíos ya aceptados. Desactivar la comunicación del préstamo también desacti
 su programación. Debe mantenerse el backend encendido y desplegarse junto con
 el frontend actualizado.
 
+**Indicador e historial de lectura:** aplica una sola vez, con respaldo previo,
+`server/migrations/038-whatsapp-delivery-status.sql`, después de la 037.
+Cada tarjeta de **Me deben** muestra el estado del último aviso de su compromiso
+actual. Pulsarlo abre el texto exacto, destinatario, fecha, estado y mensajes de
+compromisos anteriores. La pantalla consulta cambios cada 30 segundos mientras
+está abierta; también permite actualizar el historial manualmente.
+Cambiar la fecha no borra mensajes ni genera avisos inmediatos: el indicador
+pasa al nuevo compromiso y la automatización usa su nueva fecha.
+
+✓ significa aceptación/envío; ✓✓ entrega; ✓✓ azules lectura confirmada.
+Sin recibo de lectura no se afirma que el deudor no lo haya leído (puede haber
+desactivado sus confirmaciones). Los mensajes personales enviados desde la
+cuenta del usuario no se pueden rastrear desde la app.
+
+Para recibir confirmaciones configura el webhook **MESSAGES_UPDATE** de la
+instancia Evolution hacia `https://<tu-dominio>/api/whatsapp/webhook`, sin añadir
+el nombre del evento a la URL. Define en el entorno privado del backend
+`WHATSAPP_WEBHOOK_SECRET` con un secreto aleatorio de al menos 32 caracteres
+y configura el mismo valor en la cabecera personalizada
+`x-whatsapp-webhook-secret` del webhook de Evolution. Reinicia el backend.
+No uses la API key como secreto del webhook ni compartas ninguno.
+Solo se aceptan eventos de `WHATSAPP_INSTANCE`; los recibos tardíos y repetidos
+no disminuyen el estado. La tabla de recibos permite procesarlos incluso si
+llegan antes de guardar el ID del mensaje enviado. Requiere una versión de
+Evolution que envíe `messages.update`/`MESSAGES_UPDATE` con `key.id`/`keyId` y
+`status` (SERVER_ACK, DELIVERY_ACK, READ o sus códigos numéricos).
+Si no configuras el webhook o WhatsApp no confirma lectura, seguirá mostrando
+“Enviado · Lectura no confirmada”, nunca palomitas azules inventadas.
+
 Una clave única usuario/fecha/evento reserva cada intento **antes** de llamar a
 Evolution API y evita duplicados entre procesos o reinicios. Los fallos se
 registran y aparecen en **Historial de notificaciones**; no se reintentan automáticamente,
