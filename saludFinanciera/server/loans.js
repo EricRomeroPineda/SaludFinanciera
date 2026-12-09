@@ -13,6 +13,8 @@ export async function getLoans(userId) {
             CASE WHEN p.tipo = 'debo' THEN p.datos_deposito ELSE NULL END AS depositDetails,
             p.comunicacion_whatsapp AS communicationEnabled, p.telefono_whatsapp AS whatsAppPhone,
             p.mensaje_whatsapp AS whatsAppMessage,
+            p.notificacion_whatsapp_automatica AS automaticNotification,
+            p.hora_notificacion_whatsapp AS notificationTime,
             COALESCE(a.paid, 0) AS paid, p.monto - COALESCE(a.paid, 0) AS remaining
      FROM prestamo p
      LEFT JOIN cuenta c ON c.id = p.id_cuenta AND c.id_usuario = p.id_usuario
@@ -124,6 +126,12 @@ export async function updateLoan(userId, id, input) {
       [name, commitmentDate, accountId, notes, rows[0].type === 'debo' ? depositDetails(input.depositDetails) : null,
         contact.enabled, contact.phone, contact.message, id, userId],
     )
+    if (!contact.enabled) {
+      await connection.execute(
+        'UPDATE prestamo SET notificacion_whatsapp_automatica = 0 WHERE id = ? AND id_usuario = ?',
+        [id, userId],
+      )
+    }
     return { ok: true, id }
   })
 }

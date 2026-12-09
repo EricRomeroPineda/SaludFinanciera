@@ -37,13 +37,75 @@ test('communication is optional and automatic mode remains visibly disabled', ()
 
 test('WhatsApp opens separately from history, due notices are owner-only and disappear after payoff', () => {
   const state = {
+    renderCommunicationDialog: loans.renderCommunicationDialog,
     accounts: [], items: [{ id: 8, name: 'Ana', type: 'me_deben', principal: 100, remaining: 50,
       commitmentDate: '2020-01-01', communicationEnabled: 1, whatsAppPhone: '525512345678' }],
   }
   const markup = text(loans.render.call(state))
-  assert.match(markup, /https:\/\/wa.me\/525512345678\?text=/)
-  assert.match(markup, /target="_blank" rel="noopener noreferrer"/)
+  assert.match(markup, /Opciones de WhatsApp con Ana/)
+  assert.doesNotMatch(markup, /https:\/\/wa.me\/525512345678\?text=/)
+  const dialog = text(loans.renderCommunicationDialog.call({ communicationLoan: state.items[0] }))
+  assert.match(dialog, /https:\/\/wa.me\/525512345678\?text=/)
+  assert.match(dialog, /target="_blank" rel="noopener noreferrer"/)
+  assert.match(dialog, /Mensaje personal desde mi cuenta/)
+  assert.match(dialog, /Aviso de cobro desde Notificaciones/)
   assert.match(markup, /el compromiso está vencido/)
   assert.doesNotMatch(text(loans.render.call({ ...state, familyView: true })), /https:\/\/wa.me|el compromiso está vencido/)
   assert.doesNotMatch(text(loans.render.call({ ...state, items: [{ ...state.items[0], remaining: 0 }] })), /el compromiso está vencido/)
+})
+
+test('notification preview never sends until the user confirms the displayed recipient and message', async (t) => {
+  const preview = { recipient: '525512345678', text: 'Aviso de cobro', token: 'preview-token' }
+  const state = { ...loans, communicationLoan: { id: 8 }, notificationVersion: 0 }
+  let sent = false
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/loans/8/whatsapp-notification')
+    if (options?.method === 'POST') {
+      sent = true
+      assert.deepEqual(JSON.parse(options.body), { confirm: true, token: 'preview-token' })
+      return new Response(JSON.stringify({ notice: 'Aceptado' }))
+    }
+    return new Response(JSON.stringify(preview))
+  })
+  await loans.previewNotification.call(state)
+  assert.equal(sent, false)
+  assert.deepEqual(state.notificationPreview, preview)
+  await loans.sendNotification.call(state)
+  assert.equal(sent, true)
+  assert.equal(state.notificationNotice, 'Aceptado')
+  assert.equal(state.notificationPreview, null)
+})
+
+test('automatic checkbox and personalized time are saved without sending an immediate notification', async (t) => {
+  const state = { communicationLoan: { id: 8, type: 'me_deben' }, notificationVersion: 0,
+    automaticNotification: true, notificationTime: '13:45',
+    notificationPreview: { token: 'preview-token' }, dispatchEvent() {} }
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/loans/8/whatsapp-notification')
+    assert.equal(options.method, 'PUT')
+    assert.deepEqual(JSON.parse(options.body), { enabled: true, time: '13:45', confirm: true, token: 'preview-token' })
+    return new Response(JSON.stringify({ notice: 'Guardado', automaticNotification: true, notificationTime: '13:45' }))
+  })
+  await loans.saveAutomaticNotification.call(state, { preventDefault() {} })
+  assert.equal(state.notificationNotice, 'Guardado')
+  assert.equal(state.communicationLoan.notificationTime, '13:45')
+  const dialog = text(loans.renderCommunicationDialog.call({ ...state, notificationPreview: null,
+    communicationLoan: { ...state.communicationLoan, communicationEnabled: 1, whatsAppPhone: '525512345678' } }))
+  assert.match(dialog, /Aviso automático al deudor/)
+  assert.match(dialog, /Hora personalizada para este deudor/)
+  assert.match(dialog, /No se repite los días siguientes/)
+})
+
+test('automation cannot be activated without the preview but can be switched off', async (t) => {
+  const state = { communicationLoan: { id: 8 }, automaticNotification: true, notificationTime: '09:00',
+    dispatchEvent() {} }
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(JSON.parse(options.body).enabled, false)
+    return new Response(JSON.stringify({ notice: 'Desactivado', automaticNotification: false, notificationTime: '09:00' }))
+  })
+  await loans.saveAutomaticNotification.call(state, { preventDefault() {} })
+  assert.match(state.notificationError, /vista previa/)
+  state.automaticNotification = false
+  await loans.saveAutomaticNotification.call(state, { preventDefault() {} })
+  assert.equal(state.notificationNotice, 'Desactivado')
 })

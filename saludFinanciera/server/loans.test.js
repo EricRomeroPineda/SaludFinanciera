@@ -41,6 +41,11 @@ function ledger(t) {
       if (sql.startsWith('SELECT') && sql.includes('FROM prestamo WHERE id =')) {
         return [state.loans.filter((loan) => loan.id === params[0] && loan.userId === params[1])]
       }
+      if (sql.startsWith('UPDATE prestamo SET notificacion_whatsapp_automatica')) {
+        const loan = state.loans.find((loan) => loan.id === params[0] && loan.userId === params[1])
+        if (loan) loan.automaticNotification = 0
+        return [{ affectedRows: loan ? 1 : 0 }]
+      }
       if (sql.startsWith('UPDATE prestamo')) {
         const [name, commitmentDate, accountId, notes, depositDetails, communicationEnabled, whatsAppPhone, whatsAppMessage, id, userId] = params
         Object.assign(state.loans.find((loan) => loan.id === id && loan.userId === userId),

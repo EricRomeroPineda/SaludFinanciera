@@ -51,7 +51,7 @@ export function renderCalendarWhatsAppMessage(type, template, name, date, detail
   const definition = calendarWhatsAppTypes[type]
   const introduction = (template || definition.template).replace(/\{(nombre|fecha)\}/g,
     (_, key) => key === 'nombre' ? name : date)
-  return [`${definition.icon} ${definition.label} · LifeKit`, introduction, ...details,
+  return ['🌟 *LIFEKIT* 🌟', `*${definition.icon} ${definition.label}*`, '', introduction, ...details,
     `📅 Fecha del evento: ${date}.`,
     '🔔 Salud financiera · Recordatorio. No registra ni realiza pagos.'].join('\n')
 }
@@ -60,10 +60,10 @@ export function calendarWhatsAppTestMessage(type, template, date) {
   const names = { card: 'Tarjeta de ejemplo', loan_receivable: 'Ana (ejemplo)',
     loan_payable: 'Luis (ejemplo)', subscription: 'Internet (ejemplo)', plan: 'Vacaciones (ejemplo)' }
   const details = {
-    card: ['💰 Pago para no generar intereses: $1,500.00.', '✅ Abonos registrados: $300.00.', '💰 Pendiente por pagar: $1,200.00.'],
+    card: ['💰 Pago para no generar intereses: $1,500.00.', '✅ Abonos registrados: $300.00.', '💰 Pendiente por pagar: $1,200.00.', '🏦 Datos de depósito (ficticios, para copiar):', 'Banco de ejemplo · Cuenta 0000000000'],
     loan_receivable: ['💰 Importe original: $1,000.00.', '✅ Abonos registrados: $200.00.', '💰 Saldo pendiente: $800.00.', '🏦 Cuenta vinculada: Débito (ejemplo).'],
     loan_payable: ['💰 Importe original: $1,000.00.', '✅ Abonos registrados: $200.00.', '💰 Saldo pendiente: $800.00.', '🏦 Cuenta vinculada: Débito (ejemplo).'],
-    subscription: ['💰 Importe: $500.00.', '🔄 Frecuencia: Mensual.', '🏦 Forma de pago: Transferencia.'],
+    subscription: ['💰 Importe: $500.00.', '🔄 Frecuencia: Mensual.', '🏦 Forma de pago: Automático (domiciliado).', '🏦 Datos de depósito (ficticios, para copiar):', 'Referencia de ejemplo 0000000000'],
     plan: ['💰 Aportación prevista: $200.00.', '🎯 Meta: $5,000.00.', '✅ Ahorro registrado: $1,000.00.', '💰 Pendiente de la meta: $4,000.00.'],
   }
   return `🧪 PRUEBA · Datos ficticios, no es un evento real.\n${renderCalendarWhatsAppMessage(type, template, names[type], date, details[type])}`

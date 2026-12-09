@@ -29,6 +29,7 @@ import { handleAjoRoute } from './ajo.js'
 import { handleMomentumRoute } from '../venceLaProcrastinacion/server/routes.js'
 import { handleStorageRoute } from '../almacenamiento/server/routes.js'
 import { startCalendarWhatsAppNotifier } from '../saludFinanciera/server/calendar-whatsapp.js'
+import { processLoanWhatsAppAutomatic } from '../saludFinanciera/server/loan-whatsapp-notification.js'
 
 const port = Number(process.env.API_PORT || 3001)
 const host = process.env.API_HOST || '127.0.0.1'
@@ -214,7 +215,9 @@ async function start() {
   server.listen(port, host, () => {
     console.log(`[API] Escuchando en http://${host}:${port}`)
     const stopWhatsAppNotifier = startCalendarWhatsAppNotifier()
+    const stopLoanWhatsAppNotifier = startCalendarWhatsAppNotifier(processLoanWhatsAppAutomatic)
     server.once('close', stopWhatsAppNotifier)
+    server.once('close', stopLoanWhatsAppNotifier)
   })
 }
 

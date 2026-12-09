@@ -45,6 +45,56 @@ corresponden. Reutiliza las recurrencias del calendario y omite tarjetas pagadas
 préstamos liquidados, suscripciones inactivas, referencias sin fecha de inicio
 y planes terminados o no programados. No registra ni efectúa pagos.
 
+Los mensajes empiezan con **LIFEKIT** en negritas y un encabezado de tipo;
+WhatsApp no permite cambiar el tamaño de fuente. Los datos de depósito se envían
+en líneas separadas, sin alterar su contenido, para copiar y pegar. Las
+suscripciones identifican **Automático (domiciliado)**, **Manual (no domiciliado)**
+o la ausencia de una forma de pago configurada.
+
+En **Deudores**, el ícono de WhatsApp abre un modal con **Mensaje personal desde
+mi cuenta** (conserva el chat y mensaje personalizado anteriores) y **Aviso de
+cobro desde Notificaciones**. La segunda opción es solo para préstamos **Me
+deben** pendientes con comunicación habilitada y teléfono del deudor válido;
+requiere que la persona acepte esos avisos. Carga una vista previa actualizada
+y no envía nada hasta pulsar **Confirmar y enviar al deudor**.
+
+El aviso del servidor incluye nombre del deudor, fecha de compromiso real,
+saldo, nombre del usuario que solicita el pago, su WhatsApp guardado en
+Perfil/Calendario y su enlace de contacto; agrega los datos de depósito de la
+cuenta propia vinculada, si existen. Dice explícitamente que es únicamente una
+notificación y dirige las aclaraciones al usuario, no a la cuenta del servidor.
+Solo indica “hoy” si la fecha coincide con el día de su zona horaria; distingue
+compromisos futuros y vencidos. Incluye la URL pública `APP_BASE_URL` (por defecto
+`https://lifekit.work`) y la atribución a Eric Romero Pineda.
+
+Los datos se recalculan al confirmar: si cambian el destinatario, saldo, fecha,
+contacto o contenido, hay que abrir de nuevo la vista previa. Solo hay **un
+intento por préstamo y día**, registrado en el mismo historial del calendario,
+sin reintentos automáticos ante respuestas inciertas. No registra cobros ni
+modifica movimientos.
+
+**Aviso automático al deudor:** aplica una sola vez, con respaldo previo,
+`server/migrations/037-loan-whatsapp-automatic.sql`, después de las migraciones
+035 y 036. En el modal, abre **Aviso de cobro desde Notificaciones**, revisa la
+vista previa, marca el check, selecciona una **hora personalizada para ese
+préstamo** y pulsa **Guardar aviso automático**. El check empieza desactivado y
+el consentimiento y horario se guardan en `prestamo`.
+
+El backend revisa cada minuto y envía únicamente el día de compromiso, a partir
+de la hora elegida y con la zona horaria del calendario del usuario. La hora es
+independiente de sus recordatorios personales; tampoco requiere activar esos
+recordatorios. Usa el WhatsApp guardado del deudor y el contacto del usuario,
+consulta el saldo actual y no envía a préstamos liquidados o con comunicación
+desactivada. No recupera días anteriores ni repite al día siguiente. Si se
+guarda después del horario en el día de compromiso, se enviará en la próxima
+revisión. No se permite activar una fecha de compromiso ya pasada.
+
+Manual y automático comparten la misma reserva diaria para evitar duplicados,
+incluso tras reinicios. Desmarcar y guardar evita nuevos intentos; no cancela
+envíos ya aceptados. Desactivar la comunicación del préstamo también desactiva
+su programación. Debe mantenerse el backend encendido y desplegarse junto con
+el frontend actualizado.
+
 Una clave única usuario/fecha/evento reserva cada intento **antes** de llamar a
 Evolution API y evita duplicados entre procesos o reinicios. Los fallos se
 registran y aparecen en **Historial de notificaciones**; no se reintentan automáticamente,
@@ -58,6 +108,7 @@ intentos guardados; borrar la cuenta elimina también todo el historial.
 
 Validación sin enviar mensajes reales:
 `node --test saludFinanciera/server/calendar-whatsapp.test.js server/whatsapp.test.js saludFinanciera/frontend/calendar-whatsapp.test.js`.
+Para los avisos de cobro: `node --test saludFinanciera/server/loan-whatsapp-notification.test.js saludFinanciera/frontend/loan-whatsapp.test.js`.
 
 ## Almacenamiento privado web
 

@@ -10,6 +10,7 @@ import './related-movements.js'
 import { depositStyles, renderDeposit } from './copy-deposit.js'
 import { renderCardImage } from './card-catalog-image.js'
 import { loanWhatsAppTemplates, loanWhatsAppMessage, loanWhatsAppUrl, normalizeWhatsAppPhone } from '../../shared/loan-whatsapp.js'
+import { whatsAppIcon } from './whatsapp-icon.js'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 function todayInput() {
@@ -27,6 +28,13 @@ class Loans extends LitElement {
       padding: 7px; border: 1px solid var(--green); border-radius: 8px; color: var(--green); background: var(--surface); }
     .whatsapp-button svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .whatsapp-button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .whatsapp-modal { width: min(650px, calc(100vw - 32px)); max-height: 85vh; overflow: auto;
+      padding: 24px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); }
+    .whatsapp-modal::backdrop { background: #0009; }
+    .whatsapp-options { display: grid; gap: 12px; margin: 18px 0; }
+    .whatsapp-options a { text-decoration: none; text-align: center; }
+    .whatsapp-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6;
+      padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
   `]
   static properties = {
     items: { attribute: false }, accounts: { attribute: false }, familyView: { type: Boolean },
@@ -36,6 +44,9 @@ class Loans extends LitElement {
     listView: { state: true },
     communicationEnabled: { state: true }, whatsAppPhone: { state: true }, whatsAppMessage: { state: true },
     communicationPreview: { state: true },
+    communicationLoan: { state: true }, notificationPreview: { state: true },
+    notificationError: { state: true }, notificationNotice: { state: true },
+    automaticNotification: { state: true }, notificationTime: { state: true },
   }
 
   constructor() {
@@ -56,6 +67,13 @@ class Loans extends LitElement {
     this.whatsAppPhone = ''
     this.whatsAppMessage = loanWhatsAppTemplates.me_deben
     this.communicationPreview = {}
+    this.communicationLoan = null
+    this.notificationPreview = null
+    this.notificationError = ''
+    this.notificationNotice = ''
+    this.notificationVersion = 0
+    this.automaticNotification = false
+    this.notificationTime = '09:00'
   }
 
   updated(changed) {
@@ -67,6 +85,156 @@ class Loans extends LitElement {
       if (this.pendingDelete && !dialog.open) dialog.showModal()
       else if (!this.pendingDelete && dialog.open) dialog.close()
     }
+    const communicationDialog = this.renderRoot.querySelector('#loan-whatsapp-dialog')
+    if (changed.has('familyView') && this.familyView) {
+      this.notificationVersion++
+      this.communicationLoan = null
+      this.notificationPreview = null
+    }
+    if (this.communicationLoan && communicationDialog && !communicationDialog.open) communicationDialog.showModal()
+    else if (!this.communicationLoan && communicationDialog?.open) communicationDialog.close()
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.notificationVersion++
+  }
+
+  openCommunication(item) {
+    if (this.familyView || this.busy) return
+    this.notificationVersion++
+    this.communicationLoan = item
+    this.notificationPreview = null
+    this.notificationError = ''
+    this.notificationNotice = ''
+    this.automaticNotification = Boolean(Number(item.automaticNotification))
+    this.notificationTime = item.notificationTime || '09:00'
+  }
+
+  closeCommunication() {
+    if (this.busy) return
+    this.notificationVersion++
+    this.communicationLoan = null
+    this.notificationPreview = null
+  }
+
+  async previewNotification() {
+    if (this.familyView || this.busy || !this.communicationLoan) return
+    const version = ++this.notificationVersion
+    this.busy = true
+    this.notificationError = ''
+    this.notificationNotice = ''
+    try {
+      const preview = await apiRequest(`/api/loans/${this.communicationLoan.id}/whatsapp-notification`)
+      if (version === this.notificationVersion && !this.familyView) this.notificationPreview = preview
+    } catch (error) {
+      if (version === this.notificationVersion) this.notificationError = error.message
+    } finally {
+      this.busy = false
+    }
+  }
+
+  async sendNotification() {
+    if (this.familyView || this.busy || !this.notificationPreview) return
+    this.busy = true
+    const version = this.notificationVersion
+    this.notificationError = ''
+    try {
+      const result = await apiRequest(`/api/loans/${this.communicationLoan.id}/whatsapp-notification`, {
+        method: 'POST', body: JSON.stringify({ confirm: true, token: this.notificationPreview.token }),
+      })
+      if (version === this.notificationVersion && !this.familyView) {
+        this.notificationNotice = result.notice
+        this.notificationPreview = null
+      }
+    } catch (error) {
+      if (version === this.notificationVersion) this.notificationError = error.message
+    } finally {
+      this.busy = false
+    }
+  }
+
+  async saveAutomaticNotification(event) {
+    event.preventDefault()
+    if (this.familyView || this.busy || !this.communicationLoan) return
+    if (this.automaticNotification && !this.notificationPreview) {
+      this.notificationError = 'Abre la vista previa del aviso antes de activar el envío automático.'
+      return
+    }
+    this.busy = true
+    const version = this.notificationVersion
+    this.notificationError = ''
+    this.notificationNotice = ''
+    try {
+      const result = await apiRequest(`/api/loans/${this.communicationLoan.id}/whatsapp-notification`, {
+        method: 'PUT', body: JSON.stringify({
+          enabled: this.automaticNotification, time: this.notificationTime,
+          confirm: this.automaticNotification, token: this.notificationPreview?.token,
+        }),
+      })
+      if (version === this.notificationVersion && !this.familyView) {
+        this.notificationNotice = result.notice
+        this.communicationLoan = { ...this.communicationLoan,
+          automaticNotification: result.automaticNotification, notificationTime: result.notificationTime }
+        this.dispatchEvent(new CustomEvent('loans-changed', { bubbles: true, composed: true }))
+      }
+    } catch (error) {
+      if (version === this.notificationVersion) this.notificationError = error.message
+    } finally {
+      this.busy = false
+    }
+  }
+
+  renderCommunicationDialog() {
+    const loan = this.communicationLoan
+    return html`
+      <dialog id="loan-whatsapp-dialog" class="whatsapp-modal" aria-labelledby="loan-whatsapp-title"
+        @cancel=${(event) => { event.preventDefault(); this.closeCommunication() }}>
+        <div class="section-heading"><h2 id="loan-whatsapp-title">WhatsApp · ${loan?.name}</h2>
+          <button class="quiet-button" type="button" ?disabled=${this.busy} @click=${this.closeCommunication}>Cerrar</button></div>
+        ${loan ? html`
+          <div class="whatsapp-options">
+            <a class="quiet-button" href=${loanWhatsAppUrl(loan)} target="_blank" rel="noopener noreferrer">
+              ${whatsAppIcon()} Mensaje personal desde mi cuenta</a>
+            <p class="form-hint">Abre tu WhatsApp con el mensaje personalizado existente. Revísalo y pulsa Enviar desde tu cuenta.</p>
+            <button class="primary-button" type="button"
+              ?disabled=${this.busy || loan.type !== 'me_deben' || Number(loan.remaining) <= 0}
+              @click=${this.previewNotification}>${whatsAppIcon()} Aviso de cobro desde Notificaciones</button>
+            <p class="form-hint">La cuenta del servidor enviará un aviso al WhatsApp guardado del deudor.
+              Incluye tu nombre y tu WhatsApp de Perfil como contacto, la fecha de compromiso y los datos de depósito
+              de la cuenta vinculada. Solo notifica: no registra ni realiza pagos.
+              Úsalo únicamente si la persona acepta recibir estos avisos. Máximo un intento por préstamo al día.</p>
+          </div>
+          ${this.notificationPreview ? html`
+            <h3>Vista previa · Para +${this.notificationPreview.recipient}</h3>
+            <pre>${this.notificationPreview.text}</pre>
+            <button class="primary-button" type="button" ?disabled=${this.busy}
+              @click=${this.sendNotification}>Confirmar y enviar al deudor</button>
+          ` : ''}
+          ${loan.type === 'me_deben' ? html`
+            <form class="whatsapp-fields" @submit=${this.saveAutomaticNotification}>
+              <label><input type="checkbox" .checked=${this.automaticNotification} ?disabled=${this.busy}
+                @change=${(event) => { this.automaticNotification = event.currentTarget.checked }} />
+                Aviso automático al deudor · Autorizo el envío a su WhatsApp en la fecha de compromiso.</label>
+              <label>Hora personalizada para este deudor
+                <input type="time" required .value=${this.notificationTime} ?disabled=${this.busy}
+                  @input=${(event) => { this.notificationTime = event.currentTarget.value }} /></label>
+              <p class="form-hint">Se enviará únicamente en la fecha de compromiso si queda saldo pendiente.
+                Esta hora es independiente de tu resumen personal; utiliza la zona horaria del calendario
+                ${this.notificationPreview ? `(${this.notificationPreview.timeZone})` : ''}.
+                Abre la vista previa, revisa el número y el mensaje, marca el check y guarda.
+                Funciona aunque cierres la app. No se repite los días siguientes.
+                Si ya se envió o intentó manualmente ese día, no se duplicará.
+                Guardar después de la hora elegida permite enviar en la siguiente revisión de ese mismo día.</p>
+              <button class="primary-button" type="submit" ?disabled=${this.busy}>Guardar aviso automático</button>
+            </form>
+          ` : ''}
+        ` : ''}
+        ${this.busy ? html`<p role="status">Procesando…</p>` : ''}
+        ${this.notificationError ? html`<p class="error-message" role="alert">${this.notificationError}</p>` : ''}
+        ${this.notificationNotice ? html`<p class="success-message" role="status">${this.notificationNotice}</p>` : ''}
+      </dialog>
+    `
   }
 
   openForm(item = null) {
@@ -198,7 +366,7 @@ class Loans extends LitElement {
           <p class="form-hint">Incluye el código de país. Usa esta opción únicamente si la persona acepta recibir comunicación por WhatsApp.</p>
           <label>Modo de envío<select name="communicationMode">
             <option value="manual">Manual · Abrir chat y pulsar Enviar</option>
-            <option value="automatic" disabled>Automático · No disponible hasta configurar Meta</option>
+            <option value="automatic" disabled>Automático · Usa el aviso con confirmación desde la tarjeta</option>
           </select></label>
           <label>Mensaje personalizado<textarea name="whatsAppMessage" maxlength="1000" required
             .value=${this.whatsAppMessage} @input=${(event) => { this.whatsAppMessage = event.currentTarget.value }}></textarea></label>
@@ -285,13 +453,15 @@ class Loans extends LitElement {
                   <p class="plan-note" role="status">WhatsApp: ${days === 0 ? 'hoy es la fecha de compromiso' : 'el compromiso está vencido'}.
                     Abre el chat para revisar y enviar ${item.type === 'me_deben' ? 'tu recordatorio de cobro' : 'tu mensaje de pago'}.</p>
                 ` : ''}
+                ${!this.familyView && Number(item.automaticNotification) ? html`
+                  <p class="plan-note">Aviso automático al deudor: ${item.notificationTime || '09:00'} · Solo en la fecha de compromiso.
+                    Puedes cambiarlo o desactivarlo desde el ícono de WhatsApp.</p>
+                ` : ''}
                 <div class="card-actions" ?hidden=${this.familyView}>
                   ${!this.familyView && Number(item.communicationEnabled) ? html`
-                    <a class="whatsapp-button" href=${loanWhatsAppUrl(item)} target="_blank" rel="noopener noreferrer"
-                      aria-label=${`Abrir WhatsApp con ${item.name}`} title="Abrir WhatsApp con mensaje preparado"
-                      @click=${(event) => event.stopPropagation()}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 0 1-13.3 7.9L3 21l1.6-4.7A9 9 0 1 1 21 11.5Z"/><path d="m8 7 2 3-1.2 1.2a9 9 0 0 0 4 4L14 14l3 2c-1 2-3 2-5 1-3-1.5-5.5-4-6-7 0-1 .5-2 2-3Z"/></svg>
-                    </a>` : ''}
+                    <button class="whatsapp-button" type="button" ?disabled=${this.busy}
+                      aria-label=${`Opciones de WhatsApp con ${item.name}`} title="Elegir mensaje personal o aviso de cobro"
+                      @click=${() => this.openCommunication(item)}>${whatsAppIcon()}</button>` : ''}
                   <button class="text-button" type="button" ?disabled=${this.busy || completed} @click=${() => this.registerPayment(item)}>Registrar abono</button>
                   <button class="edit-button" type="button" aria-label=${`Editar préstamo de ${item.name}`} title="Editar préstamo" ?disabled=${this.busy} @click=${() => this.openForm(item)}>${editIcon()}</button>
                   <button class="card-trash-button" type="button" ?disabled=${this.busy} aria-label=${`Eliminar préstamo de ${item.name}`}
@@ -308,6 +478,7 @@ class Loans extends LitElement {
         ` : html`<p class="empty-state">No tienes préstamos registrados.</p>`}
         ${selected ? keyed(this.items, html`<finance-related-movements relation="loan" .familyView=${this.familyView}
           .relationId=${selected.id} .label=${selected.name}></finance-related-movements>`) : ''}
+        ${this.renderCommunicationDialog()}
         <dialog id="delete-loan" class="plan-delete-dialog" aria-labelledby="delete-loan-title" @cancel=${(event) => {
           event.preventDefault()
           if (!this.busy) this.pendingDelete = null

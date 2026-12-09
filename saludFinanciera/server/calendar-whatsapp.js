@@ -192,7 +192,8 @@ export function calendarWhatsAppMessages(date, data, templates = {}) {
       lines = [`Hoy es el día de pago de ${subscription.type === 'servicio' ? 'tu servicio' : 'tu suscripción'} «${subscription.name}».`,
         `Importe: ${money.format(Number(subscription.cost))}.`,
         `Frecuencia: ${subscription.frequency}.`]
-      if (subscription.paymentType) lines.push(`Forma de pago: ${subscription.paymentType}.`)
+      lines.push(`Forma de pago: ${subscription.paymentType === 'automatico' ? 'Automático (domiciliado)'
+        : subscription.paymentType === 'manual' ? 'Manual (no domiciliado)' : subscription.paymentType || 'Sin definir'}.`)
     } else {
       const plan = data.plans.find((item) => Number(item.id) === Number(event.planId))
       key = `plan-${plan.id}`
@@ -209,7 +210,7 @@ export function calendarWhatsAppMessages(date, data, templates = {}) {
       : line.startsWith('Cuenta') || line.startsWith('Forma') ? '🏦'
         : line.startsWith('Fecha') ? '📅' : line.startsWith('Notas') ? '📝'
           : line.startsWith('Frecuencia') ? '🔄' : line.startsWith('Meta') ? '🎯' : '💰'} ${line}`)
-    if (event.depositDetails) decorated.push(`🏦 Datos de depósito: ${event.depositDetails}`)
+    if (event.depositDetails) decorated.push('🏦 Datos de depósito (para copiar y pegar):', event.depositDetails)
     return [{ key, text: renderCalendarWhatsAppMessage(type,
       templates[type] || introduction, name, date, decorated) }]
   })
@@ -282,13 +283,13 @@ export async function processCalendarWhatsAppNotifications(now = new Date(), {
   }
 }
 
-export function startCalendarWhatsAppNotifier() {
+export function startCalendarWhatsAppNotifier(processNotifications = processCalendarWhatsAppNotifications) {
   let running = false
   const tick = async () => {
     if (running) return
     running = true
     try {
-      await processCalendarWhatsAppNotifications()
+      await processNotifications()
     } catch (error) {
       console.error(`[WHATSAPP] No se pudo ejecutar el notificador: ${error.code || error.message}`)
     } finally {

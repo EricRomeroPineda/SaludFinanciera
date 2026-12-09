@@ -1,5 +1,6 @@
 import { handleSubscriptionRoute } from '../suscripciones/routes.js'
 import { handleCalendarWhatsAppRoute } from './calendar-whatsapp.js'
+import { handleLoanWhatsAppNotificationRoute } from './loan-whatsapp-notification.js'
 import {
   createAccount,
   confirmAccountPayment,
@@ -38,6 +39,7 @@ export async function handleFinanceRoute(request, response, url, { getUserId, re
     return true
   }
   if (await handleCalendarWhatsAppRoute(request, response, url, { getUserId, readJson, sendJson })) return true
+  if (await handleLoanWhatsAppNotificationRoute(request, response, url, { getUserId, readJson, sendJson })) return true
   if (await handleSubscriptionRoute(request, response, url, { getUserId, readJson, sendJson })) return true
   if (route === 'GET /api/family-transfer-accounts') {
     const userId = await getUserId(request, response)

@@ -58,6 +58,19 @@ test('paid cards, settled loans, inactive subscriptions and reference dates are 
   assert.deepEqual(calendarWhatsAppMessages(date, data), [])
 })
 
+test('messages prominently identify LifeKit and preserve deposit data verbatim and domiciliation', () => {
+  const data = fixtures()
+  data.subscriptions[0].paymentType = 'automatico'
+  data.subscriptions[0].depositDetails = 'CLABE: 012345678901234567\nTitular: Ejemplo'
+  const message = calendarWhatsAppMessages(date, data).find((item) => item.key === 'subscription-3').text
+  assert.match(message, /\*LIFEKIT\*/)
+  assert.match(message, /Automático \(domiciliado\)/)
+  assert.ok(message.includes('\nCLABE: 012345678901234567\nTitular: Ejemplo\n'))
+  data.subscriptions[0].paymentType = 'manual'
+  assert.match(calendarWhatsAppMessages(date, data).find((item) => item.key === 'subscription-3').text,
+    /Manual \(no domiciliado\)/)
+})
+
 test('plans cap contributions at the remaining goal and loans distinguish money owed by the user', () => {
   const data = fixtures()
   data.plans = [{ id: 4, name: 'Vacaciones', configured: true, completed: false, scheduleEnabled: true,
