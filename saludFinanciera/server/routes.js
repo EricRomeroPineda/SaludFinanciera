@@ -14,7 +14,7 @@ import {
   updatePlan,
 } from './modules.js'
 import { getCalendarData } from './calendar.js'
-import { createCategory } from './categories.js'
+import { createCategory, deleteCategory, updateCategory } from './categories.js'
 import { getFamilyTransferAccounts, getFamilyView } from './family-view.js'
 import { createLoan, deleteLoan, getLoans, updateLoan } from './loans.js'
 
@@ -81,6 +81,20 @@ export async function handleFinanceRoute(request, response, url, { getUserId, re
     const userId = await getUserId(request, response)
     if (!userId) return true
     sendJson(response, 201, await createCategory(userId, await readJson(request)))
+    return true
+  }
+
+  const categoryRoute = /^\/api\/categories\/(\d+)$/.exec(url.pathname)
+  if (categoryRoute && ['PUT', 'DELETE'].includes(request.method)) {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const id = Number(categoryRoute[1])
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw Object.assign(new Error('La categoría no es válida.'), { statusCode: 400 })
+    }
+    sendJson(response, 200, request.method === 'PUT'
+      ? await updateCategory(userId, id, await readJson(request))
+      : await deleteCategory(userId, id))
     return true
   }
 

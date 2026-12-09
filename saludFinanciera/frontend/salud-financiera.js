@@ -97,6 +97,7 @@ class SaludFinanciera extends LitElement {
     categoryError: { state: true },
     categoryNotice: { state: true },
     createdCategory: { state: true },
+    editingCategoryId: { state: true },
     familyTransferData: { state: true },
     familyTransferLoading: { state: true },
     movementAmountError: { state: true },
@@ -146,6 +147,7 @@ class SaludFinanciera extends LitElement {
     this.categoryError = ''
     this.categoryNotice = ''
     this.createdCategory = null
+    this.editingCategoryId = null
     this.familyTransferData = null
     this.familyTransferLoading = false
     this.dashboardError = ''
@@ -1709,6 +1711,7 @@ class SaludFinanciera extends LitElement {
     if (this.familyView || this.submitting) return
     this.categoryError = ''
     this.categoryNotice = ''
+    this.editingCategoryId = null
     this.showCategoryForm = true
   }
 
@@ -1725,7 +1728,7 @@ class SaludFinanciera extends LitElement {
           this.closeCategoryDialog()
         }}>
         <div class="section-heading">
-          <h2 id="category-dialog-title">Registrar categoría</h2>
+          <h2 id="category-dialog-title">Administrar categorías</h2>
           <button class="quiet-button compact-button" type="button" ?disabled=${this.submitting}
             @click=${this.closeCategoryDialog}>Cerrar</button>
         </div>
@@ -1761,12 +1764,105 @@ class SaludFinanciera extends LitElement {
     }
   }
 
+  beginCategoryEdit(category) {
+    this.categoryError = ''
+    this.categoryNotice = ''
+    this.editingCategoryId = Number(category.id)
+  }
+
+  async handleUpdateCategory(event, category) {
+    event.preventDefault()
+    const name = new FormData(event.currentTarget).get('name')
+    this.submitting = true
+    this.categoryError = ''
+    this.categoryNotice = ''
+    try {
+      const { category: updatedCategory } = await apiRequest(`/api/categories/${category.id}`, {
+        method: 'PUT', body: JSON.stringify({ name }),
+      })
+      this.dashboard = {
+        ...this.dashboard,
+        categories: this.dashboard.categories.map((item) =>
+          Number(item.id) === Number(updatedCategory.id) ? { ...item, ...updatedCategory } : item),
+      }
+      this.editingCategoryId = null
+      this.categoryNotice = `Categoría actualizada a «${updatedCategory.name}».`
+      try {
+        await this.refreshDashboard()
+      } catch (error) {
+        this.categoryNotice += ` Los cambios se guardaron, pero no se pudo actualizar el panorama: ${error.message}`
+      }
+    } catch (error) {
+      this.categoryError = error.message
+    } finally {
+      this.submitting = false
+    }
+  }
+
+  async handleDeleteCategory(category) {
+    if (this.submitting || !window.confirm(
+      `¿Eliminar la categoría «${category.name}»? Los movimientos existentes se conservarán sin categoría.`,
+    )) return
+    this.submitting = true
+    this.categoryError = ''
+    this.categoryNotice = ''
+    try {
+      await apiRequest(`/api/categories/${category.id}`, { method: 'DELETE' })
+      this.dashboard = {
+        ...this.dashboard,
+        categories: this.dashboard.categories.filter((item) => Number(item.id) !== Number(category.id)),
+      }
+      if (Number(this.movementCategoryId) === Number(category.id)) this.movementCategoryId = undefined
+      if (Number(this.createdCategory?.id) === Number(category.id)) this.createdCategory = null
+      if (Number(this.editingMovement?.categoryId) === Number(category.id)) {
+        this.editingMovement = { ...this.editingMovement, categoryId: null }
+      }
+      this.categoryNotice = `Categoría «${category.name}» eliminada.`
+      try {
+        await this.refreshDashboard()
+      } catch (error) {
+        this.categoryNotice += ` Los cambios se guardaron, pero no se pudo actualizar el panorama: ${error.message}`
+      }
+    } catch (error) {
+      this.categoryError = error.message
+    } finally {
+      this.submitting = false
+    }
+  }
+
   renderCategoryForm() {
+    const personalCategories = (this.dashboard?.categories || []).filter((category) => category.isPersonal)
     return html`
       <section class="category-panel">
         <p class="form-hint">Tus categorías son privadas de tu cuenta. Las más recientes aparecen primero; las categorías existentes siguen disponibles.</p>
         ${this.categoryError ? html`<p class="error-message" role="alert">${this.categoryError}</p>` : ''}
         ${this.categoryNotice ? html`<p class="success-message" role="status">${this.categoryNotice}</p>` : ''}
+        <h3>Tus categorías</h3>
+        ${personalCategories.length ? html`
+          <ul class="category-list">
+            ${personalCategories.map((category) => html`
+              <li>
+                ${Number(this.editingCategoryId) === Number(category.id) ? html`
+                  <form class="category-edit-form" @submit=${(event) => this.handleUpdateCategory(event, category)}>
+                    <input name="name" maxlength="100" required aria-label=${`Nombre de ${category.name}`} .value=${category.name} />
+                    <button class="primary-button compact-button" type="submit" ?disabled=${this.submitting}>Guardar</button>
+                    <button class="quiet-button compact-button" type="button" ?disabled=${this.submitting}
+                      @click=${() => { this.editingCategoryId = null }}>Cancelar</button>
+                  </form>
+                ` : html`
+                  <span><strong>${category.name}</strong><small>${category.type === 'ingreso' ? 'Ingreso' : 'Gasto'}</small></span>
+                  <div class="category-actions">
+                    <button class="movement-icon-button" type="button" aria-label=${`Editar categoría ${category.name}`}
+                      title="Editar categoría" ?disabled=${this.submitting} @click=${() => this.beginCategoryEdit(category)}>${editIcon()}</button>
+                    <button class="movement-icon-button danger" type="button" aria-label=${`Eliminar categoría ${category.name}`}
+                      title="Eliminar categoría" ?disabled=${this.submitting} @click=${() => this.handleDeleteCategory(category)}>${trashIcon()}</button>
+                  </div>
+                `}
+              </li>
+            `)}
+          </ul>
+        ` : html`<p class="form-hint">Aún no tienes categorías personalizadas.</p>`}
+        <h3>Registrar categoría</h3>
         <form class="module-form" @submit=${this.handleCreateCategory}>
           <label>Nombre de categoría<input name="name" maxlength="100" required /></label>
           <label>Tipo<select name="type" required>
