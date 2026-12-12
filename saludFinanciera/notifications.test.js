@@ -63,3 +63,34 @@ test('scheduled notifications respect weekly, annual, custom and end-of-month ru
   assert.equal(items.length, 5)
   assert.ok(items.every((item) => item.date === '2027-02-28'))
 })
+
+test('statement notifications cover today and two upcoming days independently of payments', () => {
+  const accounts = [
+    { ...card, id: 1, statementDate: '2026-12-07', paymentTransfers: '100' },
+    { ...card, id: 2, statementDate: '2026-12-08', paymentToAvoidInterest: null },
+    { ...card, id: 3, statementDate: '2026-12-09', confirmedPaymentDueDate: card.paymentDueDate, confirmedPaymentAmount: '100' },
+    { ...card, id: 4, statementDate: '2026-12-10', paymentTransfers: '100' },
+    { ...card, id: 5, statementDate: '2026-12-06', paymentTransfers: '100' },
+    { ...card, id: 6, statementDate: '2026-12-07', type: 'Efectivo' },
+    { ...card, id: 7, statementDate: '2026-02-30', paymentTransfers: '100' },
+  ]
+  const items = financeNotifications({ accounts }, today)
+  assert.deepEqual(items.map((item) => [item.recordId, item.days]), [[1, 0], [2, 1], [3, 2]])
+  assert.ok(items.every((item) => item.kind === 'account' && item.title.includes('Fecha de corte')))
+  assert.ok(items.every((item) => !item.message.includes('$') && !item.message.includes('NaN')))
+})
+
+test('statement and payment alerts for the same card have independent identities including family owners', () => {
+  const accounts = [7, 8].map((ownerId) => ({ ...card, ownerId, statementDate: card.paymentDueDate }))
+  const items = financeNotifications({ accounts }, today, true)
+  assert.equal(items.length, 4)
+  assert.equal(new Set(items.map((item) => item.id)).size, 4)
+  assert.ok(items.every((item) => item.familyView && item.kind === 'account' && item.recordId === card.id))
+})
+
+test('statement notification window crosses years and accepts leap days without inventing a monthly recurrence', () => {
+  const data = (statementDate) => ({ accounts: [{ ...card, paymentTransfers: '100', statementDate }] })
+  assert.equal(financeNotifications(data('2027-01-01'), new Date(2026, 11, 30, 12))[0].days, 2)
+  assert.equal(financeNotifications(data('2028-02-29'), new Date(2028, 1, 29, 12))[0].days, 0)
+  assert.deepEqual(financeNotifications(data('2026-11-07'), today), [])
+})

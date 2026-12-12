@@ -21,7 +21,7 @@ El número, el país y los mensajes empiezan deshabilitados para edición; usa s
 lápices y **Guardar configuración** para personalizarlos. El selector incluye
 países habituales y permite un número internacional completo para otros países.
 Calendario y Perfil utilizan exactamente los mismos ajustes y rutas autenticadas.
-La tabla de tipos permite personalizar el texto inicial para tarjetas, deudores
+La tabla de tipos permite personalizar el texto inicial para pagos y cortes de tarjetas, deudores
 que te deben, deudas que pagas, suscripciones/servicios y aportaciones. Admite
 hasta 500 caracteres y las variables `{nombre}` y `{fecha}`; los detalles
 financieros reales se agregan siempre, con iconos, para conservar la información.
@@ -37,13 +37,22 @@ intentos anteriores a la migración 036 no se pueden reconstruir.
 
 El backend revisa cada minuto mientras está funcionando, sin depender del
 navegador. A partir de la hora elegida envía **un mensaje por evento de hoy**:
-tarjeta (nombre, fecha, importe y pendiente descontando abonos/confirmaciones),
+tarjeta (pago: nombre, fecha, importe y pendiente descontando abonos/confirmaciones;
+corte: aviso independiente para revisar el estado de cuenta),
 deuda por pagar o cobrar (persona, compromiso, principal, abonos, saldo, cuenta
 y notas), servicio/suscripción (nombre, costo, frecuencia y forma de pago) y
 plan (aportación, meta, ahorro y pendiente). Incluye datos de depósito cuando
-corresponden. Reutiliza las recurrencias del calendario y omite tarjetas pagadas,
+corresponden. Reutiliza las recurrencias del calendario y omite pagos de tarjetas ya cubiertos,
 préstamos liquidados, suscripciones inactivas, referencias sin fecha de inicio
 y planes terminados o no programados. No registra ni efectúa pagos.
+
+El **corte de tarjeta** se avisa en la fecha exacta guardada en la tarjeta,
+incluso si el pago anterior está cubierto, sin confundirlo con un cobro.
+La campana lo muestra desde dos días antes hasta el día del corte y permite
+abrir Tarjetas; WhatsApp lo envía ese día a la hora y zona configuradas, con
+su propio mensaje editable y botón **Probar**. Usa la configuración existente:
+no requiere SQL adicional. No se inventan cortes mensuales ni se recuperan
+avisos de días pasados; actualiza la fecha registrada para el siguiente ciclo.
 
 Los mensajes empiezan con **LIFEKIT** en negritas y un encabezado de tipo;
 WhatsApp no permite cambiar el tamaño de fuente. Los datos de depósito se envían
@@ -389,7 +398,7 @@ El botón con sol/luna dentro de la paleta alterna la **vista Día/Noche** sin c
 
 ### Notificaciones del apartado
 
-La **campana junto a la paleta** abre un modal compacto con contador y acceso al apartado correspondiente. En **Salud Financiera** solo muestra pagos de tarjetas y compromisos de préstamos pendientes vencidos, de hoy o de los próximos **dos días**, así como cobros próximos de suscripciones activas y aportaciones programadas de planes no completados. Respeta abonos y confirmaciones de pago de tarjeta, la fecha de inicio y la recurrencia de suscripciones/planes. No muestra aportaciones de planes libres ni compromisos liquidados. Los avisos se actualizan al cargar o modificar datos y con el reloj de la pantalla; no son notificaciones del sistema ni mensajes automáticos.
+La **campana junto a la paleta** abre un modal compacto con contador y acceso al apartado correspondiente. En **Salud Financiera** muestra pagos de tarjetas y compromisos de préstamos pendientes vencidos, de hoy o de los próximos **dos días**, así como cobros próximos de suscripciones activas y aportaciones programadas de planes no completados. También avisa de la fecha de corte registrada de tarjetas desde dos días antes hasta el día del corte, aunque el pago anterior esté cubierto. Respeta abonos y confirmaciones de pago de tarjeta, la fecha de inicio y la recurrencia de suscripciones/planes. No muestra aportaciones de planes libres ni compromisos liquidados. Los avisos se actualizan al cargar o modificar datos y con el reloj de la pantalla; no son notificaciones del sistema ni mensajes automáticos.
 
 Al elegir **Ir a Tarjetas / Deudores / Suscripciones / Planes futuros**, se abre la pestaña y se selecciona el registro para consultar sus movimientos. Los compromisos de hoy distinguen **«Hoy es la fecha de compromiso de tu deudor»** de **«Hoy es tu día de pago»**. Si ese préstamo tiene comunicación por WhatsApp, el aviso ofrece el mismo enlace y mensaje personalizado del icono de su tarjeta, con el saldo actual; el usuario debe pulsar **Enviar** en WhatsApp. En la vista familiar solo hay consulta, sin enlaces de WhatsApp.
 

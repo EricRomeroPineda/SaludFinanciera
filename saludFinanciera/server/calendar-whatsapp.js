@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { normalizeWhatsAppPhone } from '../../shared/loan-whatsapp.js'
 import { sendWhatsAppText, whatsAppConfigured } from '../../server/whatsapp.js'
 import { cardPaymentStatus } from '../account-summary.js'
+import { isCreditAccount } from '../account-types.js'
 import { calendarEvents } from './calendar-events.js'
 import { getPlans } from './modules.js'
 import { getLoans } from './loans.js'
@@ -162,7 +163,9 @@ export async function sendCalendarWhatsAppTest(userId, input, {
 }
 
 export function calendarWhatsAppMessages(date, data, templates = {}) {
-  const events = calendarEvents(date.slice(0, 7), data).filter((event) => event.date === date && !event.reference)
+  const statements = data.accounts.filter((account) => isCreditAccount(account.type) && account.statementDate === date)
+    .map((account) => ({ kind: 'card_statement', date, label: account.name, destinationAccountId: account.id }))
+  const events = [...calendarEvents(date.slice(0, 7), data).filter((event) => event.date === date && !event.reference), ...statements]
   return events.flatMap((event) => {
     let key
     let lines
@@ -174,6 +177,12 @@ export function calendarWhatsAppMessages(date, data, templates = {}) {
       lines = [`Hoy es la fecha límite de pago de tu tarjeta «${account.name}».`,
         `Pago para no generar intereses: ${account.paymentToAvoidInterest == null ? 'Sin importe configurado' : money.format(Number(account.paymentToAvoidInterest))}.`]
       if (status) lines.push(`Abonos registrados: ${money.format(status.paid)}.`, `Pendiente por pagar: ${money.format(status.remaining)}.`)
+    } else if (event.kind === 'card_statement') {
+      const account = data.accounts.find((item) => Number(item.id) === Number(event.destinationAccountId))
+      key = `card-statement-${account.id}`
+      lines = [`Hoy es la fecha de corte de tu tarjeta «${account.name}».`,
+        'Revisa tu estado de cuenta y actualiza el pago para no generar intereses y la fecha límite de pago.',
+        'La fecha de corte no es la fecha límite de pago. Este aviso no solicita un pago hoy.']
     } else if (event.kind === 'loan') {
       const loan = data.loans.find((item) => Number(item.id) === Number(event.loanId))
       key = `loan-${loan.id}`
@@ -209,7 +218,8 @@ export function calendarWhatsAppMessages(date, data, templates = {}) {
     const decorated = details.map((line) => `${line.startsWith('Abonos') || line.startsWith('Ahorro') ? '✅'
       : line.startsWith('Cuenta') || line.startsWith('Forma') ? '🏦'
         : line.startsWith('Fecha') ? '📅' : line.startsWith('Notas') ? '📝'
-          : line.startsWith('Frecuencia') ? '🔄' : line.startsWith('Meta') ? '🎯' : '💰'} ${line}`)
+          : line.startsWith('Frecuencia') ? '🔄' : line.startsWith('Meta') ? '🎯'
+            : event.kind === 'card_statement' ? 'ℹ️' : '💰'} ${line}`)
     if (event.depositDetails) decorated.push('🏦 Datos de depósito (para copiar y pegar):', event.depositDetails)
     return [{ key, text: renderCalendarWhatsAppMessage(type,
       templates[type] || introduction, name, date, decorated) }]
@@ -219,6 +229,7 @@ export function calendarWhatsAppMessages(date, data, templates = {}) {
 async function getNotificationData(userId, date) {
   const [accounts] = await pool.execute(
     `SELECT c.id, c.nombre AS name, c.tipo AS type,
+            DATE_FORMAT(c.fecha_corte, '%Y-%m-%d') AS statementDate,
             DATE_FORMAT(c.fecha_limite_pago, '%Y-%m-%d') AS paymentDueDate,
             c.pago_para_no_generar_intereses AS paymentToAvoidInterest, c.datos_deposito AS depositDetails,
             DATE_FORMAT(c.fecha_pago_confirmado, '%Y-%m-%d') AS confirmedPaymentDueDate,

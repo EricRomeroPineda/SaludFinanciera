@@ -21,7 +21,7 @@ export function financeNotifications(dashboard, today = new Date(), familyView =
     notifications.push({
       id: `${kind}-${item.ownerId || ''}-${item.id}`, kind, recordId: item.id, date, days,
       title: days === 0 && title.startsWith('Hoy ') ? title : `${timing} · ${title}`,
-      message: `${item.name} · ${money.format(Number(amount))} · ${date}`,
+      message: `${item.name}${amount == null ? '' : ` · ${money.format(Number(amount))}`} · ${date}`,
       familyView, ...extra,
     })
   }
@@ -29,6 +29,11 @@ export function financeNotifications(dashboard, today = new Date(), familyView =
     if (!isCreditAccount(account.type)) continue
     const status = cardPaymentStatus(account, today)
     if (status?.remaining > 0) add('account', account, account.paymentDueDate, status.remaining, 'Pago de tarjeta pendiente')
+    const statement = parseScheduleDate(account.statementDate)
+    if (statement && statement >= current) {
+      add('account', account, account.statementDate, null, 'Fecha de corte de tu tarjeta',
+        { id: `account-statement-${account.ownerId || ''}-${account.id}` })
+    }
   }
   for (const loan of dashboard.loans || []) {
     if (Number(loan.remaining) <= 0) continue

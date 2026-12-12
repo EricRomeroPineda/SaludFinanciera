@@ -58,6 +58,29 @@ test('paid cards, settled loans, inactive subscriptions and reference dates are 
   assert.deepEqual(calendarWhatsAppMessages(date, data), [])
 })
 
+test('statement date sends an independent customizable notice even when the previous payment is covered', () => {
+  const data = fixtures()
+  data.accounts[0].statementDate = date
+  const templates = { card_statement: 'Revisa el corte de {nombre} del {fecha}.' }
+  const messages = calendarWhatsAppMessages(date, data, templates)
+  assert.ok(messages.some((item) => item.key === 'card-1'))
+  const statement = messages.find((item) => item.key === 'card-statement-1')
+  assert.match(statement.text, /Corte de tarjeta/)
+  assert.match(statement.text, /Revisa el corte de Tarjeta BBVA del 2026-12-09/)
+  assert.match(statement.text, /no es la fecha límite de pago/)
+  assert.doesNotMatch(statement.text, /Pendiente por pagar|Referencia tarjeta/)
+  for (const payment of [{ paymentTransfers: '1500' }, { paymentToAvoidInterest: '0' },
+    { paymentToAvoidInterest: null }, { confirmedPaymentDueDate: date, confirmedPaymentAmount: '1500' }]) {
+    const paidData = { ...data, accounts: [{ ...fixtures().accounts[0], statementDate: date, ...payment }] }
+    assert.ok(calendarWhatsAppMessages(date, paidData).some((item) => item.key === statement.key))
+  }
+  data.accounts[0].statementDate = '2026-12-08'
+  assert.ok(calendarWhatsAppMessages(date, data).every((item) => item.key !== statement.key))
+  data.accounts[0].statementDate = date
+  data.accounts[0].type = 'Efectivo'
+  assert.ok(calendarWhatsAppMessages(date, data).every((item) => item.key !== statement.key))
+})
+
 test('messages prominently identify LifeKit and preserve deposit data verbatim and domiciliation', () => {
   const data = fixtures()
   data.subscriptions[0].paymentType = 'automatico'
@@ -164,6 +187,29 @@ test('concurrent notifier processes claim each event before sending without dupl
   assert.equal(state.sends.length, 3)
 })
 
+test('statement and payment messages share the configured clock but have separate duplicate reservations', async () => {
+  const state = notifierDatabase()
+  state.options.loadData = async () => {
+    const data = fixtures()
+    data.accounts[0].statementDate = date
+    return data
+  }
+  // Still the previous day in the user's timezone.
+  await processCalendarWhatsAppNotifications(new Date('2026-12-09T05:59:00Z'), state.options)
+  assert.equal(state.sends.length, 0)
+  await processCalendarWhatsAppNotifications(new Date('2026-12-09T14:59:00Z'), state.options)
+  assert.equal(state.sends.length, 0)
+  await Promise.all([
+    processCalendarWhatsAppNotifications(new Date('2026-12-09T15:00:00Z'), state.options),
+    processCalendarWhatsAppNotifications(new Date('2026-12-09T15:00:00Z'), state.options),
+  ])
+  assert.equal(state.sends.length, 4)
+  assert.equal(state.deliveries.get(`7/${date}/card-1`), 'enviado')
+  assert.equal(state.deliveries.get(`7/${date}/card-statement-1`), 'enviado')
+  await processCalendarWhatsAppNotifications(new Date('2026-12-09T18:00:00Z'), state.options)
+  assert.equal(state.sends.length, 4)
+})
+
 test('failed sends are explicit, do not block other events and are not automatically repeated', async () => {
   const state = notifierDatabase()
   state.options.send = async (_phone, text) => {
@@ -192,6 +238,7 @@ test('disabling during a tick stops sends and missing server configuration perfo
 test('the production data loader reads only owned resources and card payments through the user date', async (t) => {
   const state = notifierDatabase()
   const data = fixtures()
+  data.accounts[0].statementDate = date
   const calls = []
   t.mock.method(pool, 'execute', async (sql, params) => {
     calls.push({ sql, params })
@@ -200,6 +247,7 @@ test('the production data loader reads only owned resources and card payments th
     if (sql.includes('FROM cuenta c WHERE')) {
       assert.deepEqual(params, [date, 7])
       assert.match(sql, /m\.fecha < DATE_ADD\(\?, INTERVAL 1 DAY\)/)
+      assert.match(sql, /DATE_FORMAT\(c.fecha_corte, '%Y-%m-%d'\) AS statementDate/)
       return [data.accounts]
     }
     if (sql.includes('FROM suscripciones AS s')) { assert.deepEqual(params, [7]); return [data.subscriptions] }
@@ -211,9 +259,9 @@ test('the production data loader reads only owned resources and card payments th
   await processCalendarWhatsAppNotifications(new Date('2026-12-09T15:00:00Z'), {
     configured: () => true, send: state.options.send, logger: state.options.logger,
   })
-  assert.equal(state.sends.length, 3)
+  assert.equal(state.sends.length, 4)
   assert.equal(state.errors.length, 0)
-  assert.equal(calls.filter(({ sql }) => sql.startsWith('INSERT')).length, 3)
+  assert.equal(calls.filter(({ sql }) => sql.startsWith('INSERT')).length, 4)
 })
 
 test('settings are persisted to the session user and exposed without provider credentials', async (t) => {
@@ -268,7 +316,7 @@ test('country and per-type templates are validated and kept in user settings', (
 })
 
 test('all supported types can send a personalized explicit test only to the saved number', async () => {
-  for (const type of ['card', 'loan_receivable', 'loan_payable', 'subscription', 'plan']) {
+  for (const type of ['card', 'card_statement', 'loan_receivable', 'loan_payable', 'subscription', 'plan']) {
     const calls = []
     const sends = []
     const result = await sendCalendarWhatsAppTest(7, { type, confirm: true, phone: '19999999999' }, {

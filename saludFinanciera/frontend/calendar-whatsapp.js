@@ -259,7 +259,7 @@ class CalendarWhatsApp extends LitElement {
         <header><h2 id="calendar-whatsapp-title">WhatsApp del calendario</h2>
           <button type="button" ?disabled=${this.busy} @click=${this.close}>Cerrar</button></header>
         <p>Recibe en <strong>tu número</strong> un mensaje detallado por cada evento de hoy:
-          pago de tarjeta, fecha de compromiso de deudas, servicios, suscripciones y aportaciones a planes.
+          corte y pago de tarjeta, fecha de compromiso de deudas, servicios, suscripciones y aportaciones a planes.
           No se envían mensajes a tus deudores.</p>
         <p>También puedes modificar tu número y estos mensajes desde <strong>Perfil → WhatsApp en mi perfil</strong>.
           Es la misma configuración que se usa en el calendario.</p>

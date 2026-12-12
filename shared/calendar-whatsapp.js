@@ -30,6 +30,7 @@ export const whatsAppCountries = [
 
 export const calendarWhatsAppTypes = {
   card: { label: 'Pago de tarjeta', icon: '💳', template: 'Hoy es la fecha límite de pago de tu tarjeta «{nombre}».' },
+  card_statement: { label: 'Corte de tarjeta', icon: '📅', template: 'Hoy es la fecha de corte de tu tarjeta «{nombre}».' },
   loan_receivable: { label: 'Deudores · Me deben', icon: '🤝', template: 'Hoy es la fecha de compromiso de «{nombre}», quien te debe.' },
   loan_payable: { label: 'Deudas · Yo debo', icon: '🤝', template: 'Hoy es tu fecha de compromiso de pago con «{nombre}».' },
   subscription: { label: 'Suscripciones y servicios', icon: '🔄', template: 'Hoy es el día de pago de tu servicio o suscripción «{nombre}».' },
@@ -57,9 +58,11 @@ export function renderCalendarWhatsAppMessage(type, template, name, date, detail
 }
 
 export function calendarWhatsAppTestMessage(type, template, date) {
-  const names = { card: 'Tarjeta de ejemplo', loan_receivable: 'Ana (ejemplo)',
+  const names = { card: 'Tarjeta de ejemplo', card_statement: 'Tarjeta de ejemplo', loan_receivable: 'Ana (ejemplo)',
     loan_payable: 'Luis (ejemplo)', subscription: 'Internet (ejemplo)', plan: 'Vacaciones (ejemplo)' }
   const details = {
+    card_statement: ['ℹ️ Revisa tu estado de cuenta y actualiza el pago para no generar intereses y la fecha límite de pago.',
+      'ℹ️ La fecha de corte no es la fecha límite de pago. Este aviso no solicita un pago hoy.'],
     card: ['💰 Pago para no generar intereses: $1,500.00.', '✅ Abonos registrados: $300.00.', '💰 Pendiente por pagar: $1,200.00.', '🏦 Datos de depósito (ficticios, para copiar):', 'Banco de ejemplo · Cuenta 0000000000'],
     loan_receivable: ['💰 Importe original: $1,000.00.', '✅ Abonos registrados: $200.00.', '💰 Saldo pendiente: $800.00.', '🏦 Cuenta vinculada: Débito (ejemplo).'],
     loan_payable: ['💰 Importe original: $1,000.00.', '✅ Abonos registrados: $200.00.', '💰 Saldo pendiente: $800.00.', '🏦 Cuenta vinculada: Débito (ejemplo).'],
