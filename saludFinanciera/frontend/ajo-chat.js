@@ -213,10 +213,10 @@ export class AjoChat extends LitElement {
     if (changed.has('sessionId') && this.sessionId) {
       this.stopAdvice()
       this.launcherAdvice = []
-      this.useGemini = false
+      this.useGemini = true
       this.restoreConversation()
       try {
-        this.useGemini = sessionStorage.getItem(`ajo-ai-consent:${this.sessionId}`) === 'true'
+        this.useGemini = sessionStorage.getItem(`ajo-ai-consent:${this.sessionId}`) !== 'false'
       } catch (error) {
         console.error('[Ajo] No se pudo recuperar el permiso de IA:', error.message)
       }

@@ -173,6 +173,32 @@ test('AI control remains in the header and options describe both modes with date
   assert.ok(flatten(chat.renderData(message)).includes(message.data.commentary))
 })
 
+test('AI is enabled for new sessions while a saved opt-out remains respected', (t) => {
+  const store = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    },
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original)
+    else delete globalThis.sessionStorage
+  })
+
+  const freshSession = state({ analysisEnabled: false })
+  freshSession.updated(new Set(['sessionId']))
+  assert.equal(freshSession.useGemini, true)
+
+  store.set('ajo-ai-consent:7', 'false')
+  const optedOutSession = state({ analysisEnabled: false })
+  optedOutSession.updated(new Set(['sessionId']))
+  assert.equal(optedOutSession.useGemini, false)
+})
+
 test('chat journey: suggestion opens a preview; confirmation refreshes advice and comparison and fires screen refresh', async (t) => {
   const { data } = api(t)
   const events = []
