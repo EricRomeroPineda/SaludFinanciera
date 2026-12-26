@@ -235,3 +235,13 @@ test('photo backgrounds protect text with a veil and translucent panel backgroun
   assert.doesNotMatch(scopedStyles, /(?:^|\s)opacity\s*:/)
   assert.match(scopedStyles, /dialog, .period-popup/)
 })
+
+test('open month and year pickers raise their parent above cards with backdrop filters', async () => {
+  const styles = await readFile(new URL('./styles.css', import.meta.url), 'utf8')
+  const period = styles.match(/\.overview-period \{([^}]+)\}/)[1]
+  assert.match(period, /position: relative/)
+  assert.match(period, /overflow: visible/)
+  const raised = styles.match(/\.overview-period:has\(\.period-picker\[open\]\) \{([^}]+)\}/)[1]
+  assert.match(raised, /z-index: 6/)
+  assert.match(styles, /\.period-popup \{[^}]*position: absolute; z-index: 5;/)
+})

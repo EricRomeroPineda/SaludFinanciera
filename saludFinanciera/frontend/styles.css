@@ -26,7 +26,9 @@
 .metric-negative { --metric-color: var(--negative); }
 .metric-card:is(.metric-positive, .metric-transfer, .metric-negative) :is(p, strong) { color: var(--metric-color); }
 .overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 16px; }
-.overview-period { margin-bottom: 24px; }
+.overview-period { position: relative; overflow: visible; margin-bottom: 24px; }
+/* Backdrop-filter on cards creates sibling stacking contexts above the popup's parent. */
+.overview-period:has(.period-picker[open]) { z-index: 6; }
 .overview-period .section-heading { flex-wrap: wrap; }
 .period-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .period-selected { color: var(--ink); font-size: 13px; text-transform: capitalize; }
