@@ -26,6 +26,7 @@ import './account-removal.js'
 import { upcomingSections } from '../sections/sections.js'
 import { sectionIcon } from '../sections/icons.js'
 import '../sections/section-preview.js'
+import '../../gestionarNegocio/frontend/business-home.js'
 import '../../venceLaProcrastinacion/frontend/momentum.js'
 import '../../venceLaProcrastinacion/frontend/store.js'
 import '../../almacenamiento/frontend/storage.ts'
@@ -462,6 +463,10 @@ class Inicio extends LitElement {
           </section>`
         : keyed(this.user.id, html`<private-storage></private-storage>`)}
     </main>`
+    if (this.activeSection === 'business') return html`${this.renderHeader()}<main class="dashboard">
+      <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
+      <business-home></business-home>
+    </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>

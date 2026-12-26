@@ -1,5 +1,5 @@
 export default {
-  id: 'business', name: 'Gestionar tu negocio', icon: 'business',
+  id: 'business', name: 'Gestionar tu negocio', icon: 'business', available: true,
   description: 'Administra y organiza tu propio negocio.',
   features: [
     ['Panorama del negocio', 'Un punto de partida para consultar su actividad.'],
