@@ -98,6 +98,12 @@ test('missing keys stay local and invalid model URLs are rejected before fetch',
   assert.throws(geminiConfiguration, /GEMINI_MODEL no es válido/)
 })
 
+test('default generation model uses the provider recommendation when GEMINI_MODEL is absent', (t) => {
+  configuration(t)
+  delete process.env.GEMINI_MODEL
+  assert.equal(geminiConfiguration().model, 'gemini-3.5-flash-lite')
+})
+
 test('configuration logs identify environment sources and ignored GOOGLE_API_KEY without logging values', (t) => {
   configuration(t)
   const logs = []

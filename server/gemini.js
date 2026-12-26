@@ -18,7 +18,7 @@ const knownReasons = new Set([
 
 export function geminiConfiguration() {
   const key = process.env.GEMINI_API_KEY?.trim() || ''
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim().replace(/^models\//, '')
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim().replace(/^models\//, '')
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
     throw Object.assign(new Error(`GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. ${fallback}`), { statusCode: 502 })
   }
