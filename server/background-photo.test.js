@@ -148,7 +148,7 @@ test('private background reads authenticate, enforce ownership and reject obsole
   const response = { writeHead(status, values) { assert.equal(status, 200); headers = values }, end(value) { body = value } }
   await handleBackgroundRoute({ method: 'HEAD' }, response, new URL(`http://localhost${first.photo}`), context)
   assert.equal(body, undefined)
-  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.equal(headers['Cache-Control'], 'private, no-cache')
   assert.equal(headers['Content-Type'], 'image/webp')
   await assert.rejects(handleBackgroundRoute({ method: 'GET' }, response, new URL(`http://localhost${first.photo}`),
     { ...context, getUserId: async () => 8 }), { statusCode: 403 })

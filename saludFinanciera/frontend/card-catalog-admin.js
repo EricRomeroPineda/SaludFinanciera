@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
+import { watchApiCache } from '../../src/api-cache.js'
 import { catalogScopes } from '../../shared/card-catalog.js'
 import { invalidateCardImages } from './card-catalog-image.js'
 
@@ -52,10 +53,12 @@ class CardCatalogAdmin extends LitElement {
   }
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['catalog', 'admin'], () => this.busy ? false : this.load(), this)
     this.load()
   }
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.stopCacheWatch?.()
     this.releasePreview()
   }
   releasePreview() {

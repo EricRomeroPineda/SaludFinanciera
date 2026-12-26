@@ -3,6 +3,7 @@ import { open, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { pool } from './db.js'
+import { sendPrivateImage } from './private-image-response.js'
 import { normalizeEvidence } from './evidence-files.js'
 import { readImage } from './evidence.js'
 import { ensureUserStorage, userFolder, userStoragePath } from './user-storage.js'
@@ -158,11 +159,7 @@ export async function handleBackgroundRoute(request, response, url, { getUserId,
         if (error.code === 'ENOENT') throw invalid('No se encontró el archivo de fondo.', 404)
         throw error
       }
-      response.writeHead(200, {
-        'Content-Type': 'image/webp', 'Content-Length': image.length, 'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
-      })
-      response.end(request.method === 'HEAD' ? undefined : image)
+      sendPrivateImage(request, response, image)
     }
   } catch (error) {
     if (error.statusCode) throw error

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from './db.js'
+import { sendPrivateImage } from './private-image-response.js'
 import { catalogScopes, cardScope, normalizeCardName, resolveCardRule, similarCardNames, aliasSuggestions } from '../shared/card-catalog.js'
 import { readImage } from './evidence.js'
 import { requireAdministrator } from './user-roles.js'
@@ -95,15 +96,6 @@ export async function saveCatalogRule(userId, input, id = null) {
   }
 }
 
-async function imageResponse(response, buffer, head = false) {
-  response.writeHead(200, {
-    'Content-Type': 'image/webp', 'Content-Length': buffer.length,
-    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
-    'Cross-Origin-Resource-Policy': 'same-origin',
-  })
-  response.end(head ? undefined : buffer)
-}
-
 export async function handleCardCatalogRoute(request, response, url, { getUserId, readJson, sendJson }) {
   const admin = url.pathname === '/api/admin/card-catalog' || url.pathname.startsWith('/api/admin/card-catalog/')
   const publicImage = /^\/api\/card-images\/(\d+)\/([a-f0-9-]{36})\.webp$/.exec(url.pathname)
@@ -117,7 +109,7 @@ export async function handleCardCatalogRoute(request, response, url, { getUserId
       'SELECT archivo FROM catalogo_tarjeta_imagen WHERE id = ? AND version = ?', [Number(publicImage[1]), publicImage[2]],
     )
     if (!rows.length) throw invalid('No se encontró la imagen del catálogo.', 404)
-    await imageResponse(response, await readCatalogImage(rows[0].archivo), request.method === 'HEAD')
+    sendPrivateImage(request, response, await readCatalogImage(rows[0].archivo))
   } else if (resolve && request.method === 'GET') {
     const name = url.searchParams.get('name') || ''
     const type = url.searchParams.get('type') || ''
@@ -146,7 +138,7 @@ export async function handleCardCatalogRoute(request, response, url, { getUserId
   } else if (admin && url.pathname === '/api/admin/card-catalog/files' && request.method === 'GET') {
     sendJson(response, 200, { files: await listCatalogFiles() })
   } else if (admin && url.pathname === '/api/admin/card-catalog/files/preview' && request.method === 'GET') {
-    await imageResponse(response, await readCatalogSource(url.searchParams.get('name')))
+    sendPrivateImage(request, response, await readCatalogSource(url.searchParams.get('name')))
   } else if (admin && url.pathname === '/api/admin/card-catalog/upload' && request.method === 'POST') {
     const buffer = await catalogImageBuffer(await readImage(request))
     sendJson(response, 201, { file: await writeCatalogImage(buffer) })

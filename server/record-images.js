@@ -1,4 +1,5 @@
 import { pool } from './db.js'
+import { sendPrivateImage } from './private-image-response.js'
 import sharp from 'sharp'
 import { recordImageShape } from '../shared/record-image-shapes.js'
 import { readImage } from './evidence.js'
@@ -172,11 +173,7 @@ export async function handleRecordImageRoute(request, response, url, { getUserId
       console.error('[IMAGEN PERSONAL] No se pudo leer:', error.code || error.message)
       throw invalid('No se pudo leer la imagen. Revisa el disco y sus permisos.', 503)
     }
-    response.writeHead(200, {
-      'Content-Type': 'image/webp', 'Content-Length': image.length, 'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
-    })
-    response.end(request.method === 'HEAD' ? undefined : image)
+    sendPrivateImage(request, response, image)
   } else if (request.method === 'GET') {
     sendJson(response, 200, await getRecordImageInfo(userId, relation, id, url.searchParams.get('view') === 'family'))
   } else if (['POST', 'DELETE'].includes(request.method)) {

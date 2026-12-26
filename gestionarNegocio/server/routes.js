@@ -4,8 +4,8 @@ import { invalid, positiveId, requiredText } from '../../saludFinanciera/server/
 
 const types = ['classic-investment', 'point-of-sale']
 
-export async function getBusinesses(userId) {
-  const [businesses] = await pool.execute(
+export async function getBusinesses(userId, database = pool) {
+  const [businesses] = await database.execute(
     `SELECT n.id, n.nombre AS name, n.tipo AS type, n.id_cuenta_usuario AS accountId,
       c.nombre AS accountName, COALESCE(c.disponible, nc.saldo) AS balance
      FROM negocio n
@@ -13,10 +13,10 @@ export async function getBusinesses(userId) {
      LEFT JOIN negocio_cuenta nc ON nc.id_negocio = n.id
      WHERE n.id_usuario = ? ORDER BY n.creado DESC, n.id DESC`, [userId],
   )
-  const [accounts] = await pool.execute(
+  const [accounts] = await database.execute(
     'SELECT id, nombre AS name, tipo AS type FROM cuenta WHERE id_usuario = ? ORDER BY nombre, id', [userId],
   )
-  const [users] = await pool.execute('SELECT correo, correo_verificado FROM usuario WHERE id = ?', [userId])
+  const [users] = await database.execute('SELECT correo, correo_verificado FROM usuario WHERE id = ?', [userId])
   return { businesses, accounts,
     canCustomizeImage: Boolean(users[0]?.correo) && Number(users[0]?.correo_verificado) === 1 }
 }

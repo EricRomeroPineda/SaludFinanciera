@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
+import { watchApiCache } from '../../src/api-cache.js'
 import { actionIcon, actionIconStyles } from './action-icons.js'
 import { groupDurationLabel } from './group-progress.js'
 
@@ -79,7 +80,12 @@ export class MomentumStore extends LitElement {
   }
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['momentum', 'admin'], () => this.busy || this.loading ? false : this.load(), this)
     this.load()
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.stopCacheWatch?.()
   }
   get root() { return this.admin ? '/api/admin/momentum-store' : '/api/momentum/store' }
   async load() {

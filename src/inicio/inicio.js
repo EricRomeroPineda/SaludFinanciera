@@ -27,6 +27,7 @@ import { upcomingSections } from '../sections/sections.js'
 import { sectionIcon } from '../sections/icons.js'
 import '../sections/section-preview.js'
 import '../../gestionarNegocio/frontend/business-home.js'
+import { startApiCache, stopApiCache, watchApiCache } from '../api-cache.js'
 import '../../venceLaProcrastinacion/frontend/momentum.js'
 import '../../venceLaProcrastinacion/frontend/store.js'
 import '../../almacenamiento/frontend/storage.ts'
@@ -123,6 +124,10 @@ class Inicio extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('user') && changed.get('user')?.id !== this.user?.id) {
+      if (this.user?.id) startApiCache(Number(this.user.id))
+      else stopApiCache()
+    }
     const sectionChanged = (changed.has('activeSection') || changed.has('activeTab')) &&
       this.loadedBackgroundSection !== this.backgroundSection
     if (sectionChanged || (changed.has('user') && changed.get('user')?.id !== this.user?.id)) {
@@ -198,6 +203,21 @@ class Inicio extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['profile', 'admin'], async () => {
+      if (!this.user) return
+      if (this.submitting || this.showThemePicker || this.backgroundBusy) return false
+      try {
+        const { user } = await apiRequest('/api/auth/me')
+        if (this.isConnected && this.user?.id === user.id) this.user = user
+        await this.loadBackground()
+      } catch (error) {
+        if (error.status === 401) {
+          this.user = null
+          this.activeSection = 'menu'
+        }
+        this.styleError = `No se pudo sincronizar el perfil: ${error.message}`
+      }
+    }, this)
     this.ajoNavigationListener = (event) => this.navigateFromAjo(event.detail)
     this.ajoOpenFinanceListener = () => this.openFinancialSection()
     this.addEventListener('ajo-open-finance', this.ajoOpenFinanceListener)
@@ -221,6 +241,8 @@ class Inicio extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.stopCacheWatch?.()
+    stopApiCache()
     this.removeEventListener('ajo-navigate', this.ajoNavigationListener)
     this.removeEventListener('ajo-open-finance', this.ajoOpenFinanceListener)
     this.removeEventListener('finance-data-changed', this.financeChangedListener)
@@ -465,7 +487,7 @@ class Inicio extends LitElement {
     </main>`
     if (this.activeSection === 'business') return html`${this.renderHeader()}<main class="dashboard">
       <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
-      ${keyed(this.user.id, html`<business-home></business-home>`)}
+      ${keyed(this.user.id, html`<business-home .sessionId=${Number(this.user.id)}></business-home>`)}
     </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">

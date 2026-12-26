@@ -1,5 +1,6 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../api.js'
+import { watchApiCache } from '../api-cache.js'
 import styles from './styles.css?inline'
 
 class FamilySettings extends LitElement {
@@ -29,7 +30,13 @@ class FamilySettings extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['family'], () => this.busy || this.loading ? false : this.load(), this)
     this.load()
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.stopCacheWatch?.()
   }
 
   async load() {

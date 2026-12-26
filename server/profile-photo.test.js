@@ -138,7 +138,7 @@ test('photo routes require a session, enforce ownership and serve only the curre
     writeHead(status, value) { assert.equal(status, 200); headers = value },
     end(value) { body = value },
   }, new URL(photo, 'http://localhost'), { getUserId: async () => 7 })
-  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.equal(headers['Cache-Control'], 'private, no-cache')
   assert.equal(headers['Content-Type'], 'image/webp')
   assert.ok(body.length > 0)
   state.user.foto_perfil = null

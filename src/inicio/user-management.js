@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../api.js'
+import { watchApiCache } from '../api-cache.js'
 import { protectedAdminId, userRoles, userRoleLabel } from '../../shared/user-roles.js'
 import './account-removal.js'
 
@@ -38,7 +39,12 @@ class UserManagement extends LitElement {
   }
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['admin'], () => this.busy ? false : this.load(), this)
     this.load()
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.stopCacheWatch?.()
   }
   async load() {
     this.busy = true

@@ -1,4 +1,10 @@
-export async function apiRequest(path, options = {}) {
+import { cachedApiRequest } from './api-cache.js'
+
+export function apiRequest(path, options = {}) {
+  return cachedApiRequest(path, options, request)
+}
+
+async function request(path, options) {
   const response = await fetch(path, {
     ...options,
     credentials: 'same-origin',

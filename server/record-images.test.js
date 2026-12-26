@@ -142,16 +142,25 @@ test('image reads check current family membership and reject obsolete versions',
   const state = database(t)
   await storage(t)
   const saved = await saveRecordImage(7, 'loan', 9, png)
+  let etag
   const response = { writeHead(status, headers) {
     assert.equal(status, 200)
-    assert.equal(headers['Cache-Control'], 'private, no-store')
+    assert.equal(headers['Cache-Control'], 'private, no-cache')
+    etag = headers.ETag
   }, end(image) { assert.ok(Buffer.isBuffer(image)) } }
   const options = { getUserId: async () => 8, sendJson() {} }
   const request = { method: 'GET' }
   state.family = true
   await handleRecordImageRoute(request, response, new URL(`http://localhost${saved.imageUrl}`), options)
+  const conditionalRequest = { method: 'GET', headers: { 'if-none-match': etag } }
+  await handleRecordImageRoute(conditionalRequest, {
+    writeHead(status) { assert.equal(status, 304) },
+    end(buffer) { assert.equal(buffer, undefined) },
+  }, new URL(`http://localhost${saved.imageUrl}`), options)
   state.family = false
-  await assert.rejects(handleRecordImageRoute(request, response, new URL(`http://localhost${saved.imageUrl}`), options), { statusCode: 404 })
+  await assert.rejects(handleRecordImageRoute(conditionalRequest, {
+    writeHead() { assert.fail('A revoked viewer must never receive 304') }, end() {},
+  }, new URL(`http://localhost${saved.imageUrl}`), options), { statusCode: 404 })
   await saveRecordImage(7, 'loan', 9, png)
   await assert.rejects(handleRecordImageRoute(request, response, new URL(`http://localhost${saved.imageUrl}`), {
     ...options, getUserId: async () => 7,

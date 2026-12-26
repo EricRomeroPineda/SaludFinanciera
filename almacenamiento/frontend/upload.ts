@@ -28,7 +28,7 @@ export class WebUploader {
       let saved: { received: number } | undefined
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          saved = await apiRequest(`/api/storage/transfers/${state.id}/chunk?offset=${offset}`, {
+          saved = await apiRequest<{ received: number }>(`/api/storage/transfers/${state.id}/chunk?offset=${offset}`, {
             method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: buffer,
           })
           break

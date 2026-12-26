@@ -1,7 +1,7 @@
 import { apiRequest } from '../../src/api.js'
 
 export async function storageRequest<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  return apiRequest(`/api/storage${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+  return apiRequest<T>(`/api/storage${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
 }
 export const fileUrl = (id: string, thumbnail = false) => `/api/storage/files/${encodeURIComponent(id)}/${thumbnail ? 'thumbnail' : 'content'}`
 export function formatBytes(value: number | string | undefined) {

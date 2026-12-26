@@ -15,6 +15,7 @@ test('static serving returns correct GET/HEAD types and restricts reads to dist'
   await writeFile(join(root, 'index.html'), '<!doctype html><title>Salud</title>')
   await writeFile(join(root, 'assets', 'app.js'), 'export const value = 1')
   await writeFile(join(root, 'assets', 'app.css'), 'body { color: green }')
+  await writeFile(join(root, 'assets', 'app-12345678.js'), 'export const value = 1')
   await writeFile(join(directory, 'private.txt'), 'not public')
   for (const [pathname, mime] of [
     ['/', 'text/html'], ['/assets/app.js', 'text/javascript'], ['/assets/app.css', 'text/css'],
@@ -25,10 +26,25 @@ test('static serving returns correct GET/HEAD types and restricts reads to dist'
         writeHead(status, headers) { this.status = status; this.headers = headers },
         end(body) { this.body = body },
       }
+      let etag
+      await serveStatic({ method: 'GET' }, {
+        writeHead(status, headers) {
+          assert.equal(status, 200)
+          assert.equal(headers['Cache-Control'], 'public, max-age=31536000, immutable')
+          etag = headers.ETag
+        },
+        end() {},
+      }, '/assets/app-12345678.js', root)
+      await serveStatic({ method: 'GET', headers: { 'if-none-match': etag } }, {
+        writeHead(status) { assert.equal(status, 304) },
+        end(body) { assert.equal(body, undefined) },
+      }, '/assets/app-12345678.js', root)
       assert.equal(await serveStatic({ method }, response, pathname, root), true)
       assert.equal(response.status, 200)
       assert.ok(response.headers['Content-Type'].startsWith(mime))
       assert.equal(response.headers['X-Content-Type-Options'], 'nosniff')
+      assert.equal(response.headers['Cache-Control'], 'no-cache')
+      assert.ok(response.headers.ETag)
       if (pathname === '/') {
         assert.equal(response.headers['Cross-Origin-Opener-Policy'], 'same-origin-allow-popups')
       }

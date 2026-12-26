@@ -45,11 +45,22 @@ export async function serveStatic(request, response, pathname, root = distDirect
     if (!isWithin(realRoot, realFile)) return false
     const info = await stat(realFile)
     if (!info.isFile()) return false
+    const etag = `W/"${info.size.toString(16)}-${info.mtimeMs.toString(16)}"`
+    const cacheHeaders = {
+      ETag: etag,
+      'Cache-Control': /^\/assets\/[^/]+-[a-zA-Z0-9_-]{8,}\.(js|css|woff2?|png|jpe?g|webp|svg)$/.test(decoded)
+        ? 'public, max-age=31536000, immutable' : 'no-cache',
+    }
+    if ((request.headers?.['if-none-match'] || '').split(',').some((value) => value.trim() === etag)) {
+      response.writeHead(304, cacheHeaders)
+      response.end()
+      return true
+    }
     const body = request.method === 'HEAD' ? null : await readFile(realFile)
     response.writeHead(200, {
       'Content-Type': contentTypes[extname(realFile).toLowerCase()] || 'application/octet-stream',
       'Content-Length': body ? body.length : info.size,
-      'Cache-Control': 'no-cache',
+      ...cacheHeaders,
       'X-Content-Type-Options': 'nosniff',
       ...(extname(realFile).toLowerCase() === '.html'
         ? { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' } : {}),

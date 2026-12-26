@@ -105,7 +105,7 @@ test('the business image uses the existing engine and verified user folder in th
     writeHead(status, headers) {
       assert.equal(status, 200)
       assert.equal(headers['Content-Type'], 'image/webp')
-      assert.equal(headers['Cache-Control'], 'private, no-store')
+      assert.equal(headers['Cache-Control'], 'private, no-cache')
     },
     end(buffer) { assert.ok(Buffer.isBuffer(buffer)) },
   }, new URL(info.imageUrl, 'http://localhost'), { getUserId: async () => 7, sendJson() {} }), true)
@@ -176,4 +176,5 @@ test('business routes authenticate before reading input and allow the bounded im
       assert.deepEqual(payload, { id: 9 })
     },
   })
+
 })

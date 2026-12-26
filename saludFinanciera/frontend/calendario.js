@@ -1,5 +1,6 @@
 import { LitElement, html, unsafeCSS } from 'lit'
 import { apiRequest } from '../../src/api.js'
+import { watchApiCache } from '../../src/api-cache.js'
 import { movementLabel, movementOrigin, movementDestination, movementRowType } from '../movement-labels.js'
 import { addIcon, editIcon, trashIcon, movementActionStyles } from './record-view.js'
 import './movement-evidence.js'
@@ -50,6 +51,17 @@ class FinancialCalendar extends LitElement {
       this.started = true
       this.loadMonth()
     }
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['finance', 'family'], () => this.loading ? false : this.loadMonth(), this)
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.stopCacheWatch?.()
+    this.requestVersion++
   }
 
   async loadMonth() {

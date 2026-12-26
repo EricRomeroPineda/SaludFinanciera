@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
 import { renderCardImage } from '../../saludFinanciera/frontend/card-catalog-image.js'
 import '../../src/inicio/photo-editor.js'
+import { watchApiCache } from '../../src/api-cache.js'
 
 const businessTypes = [
   { id: 'classic-investment', icon: '📈', name: 'Inversión clásica' },
@@ -21,6 +22,7 @@ function imageBase64(blob) {
 
 export class BusinessHome extends LitElement {
   static properties = {
+    sessionId: { type: Number },
     businesses: { state: true }, accounts: { state: true }, loading: { state: true },
     saving: { state: true }, error: { state: true }, notice: { state: true },
     formOpen: { state: true }, moneyMode: { state: true }, canCustomizeImage: { state: true },
@@ -77,11 +79,16 @@ export class BusinessHome extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['business'], () => {
+      if (this.saving || this.loading) return false
+      return this.load()
+    }, this)
     this.load()
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.stopCacheWatch?.()
     this.loadVersion = (this.loadVersion || 0) + 1
     this.clearImage()
   }

@@ -24,6 +24,39 @@ navegador ni en una carpeta compartida de negocios. El negocio y su imagen se
 registran juntos; si falla el registro se revierte. El lápiz de la imagen
 permite reemplazarla después usando las mismas rutas autenticadas.
 
+### Cache y sincronizacion de apartados
+
+Aplica una sola vez `server/migrations/041-section-cache.sql` despues de la 040,
+con respaldo previo. Requiere las tablas de las migraciones anteriores. Despliega
+frontend y backend juntos y reinicia `apps`.
+
+`cache_apartado_version` mantiene versiones para Finanzas, Familia, Negocios,
+Almacenamiento, Rutinas, Catalogo, Perfil y Administracion. Los triggers incrementan
+las versiones en la misma transaccion del cambio, incluso desde MySQL. Las
+versiones son compartidas por apartado para cubrir transferencias y consultas
+familiares: un cambio de otro usuario puede invalidar tambien ese apartado, pero
+no comparte sus datos. El servidor entrega tokens por usuario autenticado, nunca
+contadores de actividad de otros usuarios.
+
+Las respuestas JSON de consulta se conservan en memoria, separadas por sesion y
+ruta completa. Se comprueban versiones antes de reutilizarlas; la primera lectura
+y los cambios descargan datos normalmente. Una segunda comprobacion evita guardar
+respuestas si hubo cambios durante la descarga. No hay modo sin conexion ni
+localStorage: los fallos se muestran y cerrar sesion limpia toda la cache.
+
+Mientras la pagina esta visible se comprueba cada 15 segundos, tambien al volver
+a la ventana. Los apartados abiertos recargan sus datos sin desmontar formularios;
+si estan guardando se pospone la sincronizacion. Una expiracion por minuto cubre
+fechas y metadatos externos a MySQL. Las escrituras invalidan la cache incluso
+cuando su respuesta es incierta. No se cachean autenticacion, enlaces compartidos,
+consultas de IA ni temporizadores con hora del servidor.
+Las imagenes de perfil, fondos, tarjetas y catalogo usan cache privada con ETag:
+se comprueban sesion, permisos y referencia vigente antes de responder 304.
+No se descargan otra vez sus bytes si siguen iguales. El contenido privado de
+Almacenamiento conserva su politica actual y no se almacena en la cache JSON.
+Los archivos estaticos compilados con hash usan cache publica inmutable; el HTML
+y los archivos sin hash se revalidan con ETag para recibir las nuevas versiones.
+
 ## WhatsApp automático del calendario
 
 En **Salud financiera → Calendario → Notificaciones por WhatsApp**, con su ícono,

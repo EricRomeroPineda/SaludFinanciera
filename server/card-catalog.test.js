@@ -107,7 +107,7 @@ test('normal sessions resolve bank/product imagery and can read referenced image
   const response = { writeHead: (status, values) => { assert.equal(status, 200); headers = values }, end: (value) => { body = value } }
   await handleCardCatalogRoute({ method: 'GET' }, response, new URL(`http://localhost/api/card-images/3/${uuid}.webp`), routeOptions())
   assert.equal(headers['Content-Type'], 'image/webp')
-  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.equal(headers['Cache-Control'], 'private, no-cache')
   assert.equal((await sharp(body).metadata()).format, 'webp')
   await handleCardCatalogRoute({ method: 'HEAD' }, response, new URL(`http://localhost/api/card-images/3/${uuid}.webp`), routeOptions())
   assert.equal(body, undefined)

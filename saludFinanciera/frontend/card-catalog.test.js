@@ -417,7 +417,7 @@ test('each section card opens its own screen or preview and can return to the me
       const section = upcomingSections[index]
       if (section.id === 'business') {
         const component = screen.values.find((value) => value?.values?.[1]?.strings)
-        assert.match(text(component.values[1]), /<business-home>/)
+        assert.match(text(component.values[1]), /<business-home/)
         assert.doesNotMatch(text(screen), /<section-preview/)
       } else if (!section.available && !section.maintenance) {
         assert.match(text(screen), /<section-preview/)

@@ -1,6 +1,7 @@
 import { LitElement, html, svg, unsafeCSS } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { apiRequest } from '../../src/api.js'
+import { watchApiCache } from '../../src/api-cache.js'
 import { isCreditAccount, isDebitAccount, isCashAccount, isMoneyAccount } from '../account-types.js'
 import { calculateAccountSummary, calculatePeriodActivity, cardPaymentStatus, cardStatementStatus } from '../account-summary.js'
 import { movementLabel, movementOrigin, movementDestination } from '../movement-labels.js'
@@ -155,6 +156,12 @@ class SaludFinanciera extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['finance', 'family'], async () => {
+      if (this.submitting || this.loading || this.showAccountForm || this.showMovementForm
+        || this.showPlanForm || this.showCategoryForm || this.paymentAmountCard) return false
+      await this.loadFamilyAvailability()
+      await this.loadDashboard()
+    }, this)
     this.loadDashboard()
     this.loadFamilyAvailability()
     this.cardClock = window.setInterval(() => { this.today = new Date() }, 60000)
@@ -162,6 +169,7 @@ class SaludFinanciera extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.stopCacheWatch?.()
     window.clearInterval(this.cardClock)
   }
 

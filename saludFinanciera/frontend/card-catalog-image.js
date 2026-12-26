@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit'
 import { apiRequest } from '../../src/api.js'
+import { watchApiCache } from '../../src/api-cache.js'
 import { editIcon } from './record-view.js'
 import '../../src/inicio/photo-editor.js'
 
@@ -57,12 +58,18 @@ class CardCatalogImage extends LitElement {
   }
   connectedCallback() {
     super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['catalog', 'family', 'admin'], () => {
+      if (this.renderRoot.querySelector('photo-editor')?.busy) return false
+      resolutions.clear()
+      return this.resolve()
+    }, this)
     globalThis.addEventListener?.('card-catalog-changed', this.reload)
     globalThis.addEventListener?.('record-image-changed', this.recordReload)
     if (this.hasUpdated) this.resolve()
   }
   disconnectedCallback() {
     super.disconnectedCallback()
+    this.stopCacheWatch?.()
     this.version = (this.version || 0) + 1
     globalThis.removeEventListener?.('card-catalog-changed', this.reload)
     globalThis.removeEventListener?.('record-image-changed', this.recordReload)

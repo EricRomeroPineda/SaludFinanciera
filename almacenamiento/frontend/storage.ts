@@ -4,6 +4,7 @@ import type { Album, Backup, Cleanup, Dashboard, Device, Folder, Settings, Share
 import type { UploadProgress } from './upload'
 import { WebUploader } from './upload'
 import { fileUrl, formatBytes, formatDate, storageRequest } from './service'
+import { watchApiCache } from '../../src/api-cache.js'
 
 const navigation: [StorageTab, string][] = [
   ['home', 'Inicio'], ['photos', 'Fotos y videos'], ['albums', 'Álbumes'], ['files', 'Archivos'],
@@ -55,6 +56,7 @@ export class PrivateStorage extends LitElement {
   private generation = 0
   private touchStart: number | null = null
   private previewTrigger: HTMLElement | null = null
+  private stopCacheWatch?: () => void
 
   static styles = css`
     :host { display: block; color: var(--ink); }
@@ -122,8 +124,17 @@ export class PrivateStorage extends LitElement {
     this.query = ''; this.sort = 'recent'; this.type = ''; this.grouping = 'month'; this.page = 0; this.total = 0
     this.previewId = null; this.zoom = 1; this.progress = null; this.sharedPath = ''
   }
-  connectedCallback() { super.connectedCallback(); void this.load() }
-  disconnectedCallback() { super.disconnectedCallback(); this.generation++; this.uploader.paused = true }
+  connectedCallback() {
+    super.connectedCallback()
+    this.stopCacheWatch = watchApiCache(['storage', 'admin'], () => this.blocked || this.progress ? false : this.load(), this)
+    void this.load()
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.stopCacheWatch?.()
+    this.generation++
+    this.uploader.paused = true
+  }
   get blocked() { return this.loading || this.busy }
   get album() { return this.albums.find((item) => item.id === this.albumId) }
   private message(error: unknown) { return error instanceof Error ? error.message : 'No se pudo completar la operación.' }
