@@ -18,7 +18,13 @@ test('historical months display only the frozen financial snapshot and the compl
       description: 'Ingreso histórico',
     } },
   ], 7, '2026-12')
-  const markup = text(component.renderClose({ status: 'closed', close }))
+  const markup = text(component.renderClose({ status: 'closed', close, available: {
+    movements: [{ id: 2, date: '2026-12-21', amount: '30.00', description: 'Ingreso retroactivo' }],
+    activity: { income: '30.00', expenses: '0.00', investment: '0.00' },
+  } }))
+  assert.match(markup, /Panorama del periodo/)
+  assert.match(markup, /Ingreso retroactivo/)
+  assert.match(markup, /Margen de movimientos/)
   assert.match(markup, /Corte cerrado/)
   assert.match(markup, /Cartera histórica/)
   assert.match(markup, /\$80\.00/)
@@ -39,9 +45,12 @@ test('months without a real close never display current balances as historical f
     available: { movements: [{ date: '2025-12-04', description: 'Movimiento de diciembre', amount: '10.00' }],
       activity: { income: '10.00', expenses: '2.00', investment: '1.00' } } }))
   assert.match(markup, /Sin corte histórico/)
-  assert.match(markup, /no son un corte cerrado/)
+  assert.match(markup, /No es un corte ni reconstruye saldos/)
   assert.match(markup, /\$10\.00/)
   assert.match(markup, /Movimiento de diciembre/)
+  assert.match(markup, /Panorama del periodo/)
+  assert.match(markup, /Margen de movimientos/)
+  assert.match(markup, /Detalle de movimientos registrados/)
   assert.doesNotMatch(markup, /Cuenta actual secreta|987,654/)
   assert.match(text(component.renderClose({ status: 'live' })), /<slot>/)
 })

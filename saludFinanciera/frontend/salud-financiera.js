@@ -940,7 +940,9 @@ class SaludFinanciera extends LitElement {
             this.overviewPickerYear = undefined
           }}>Mes actual</button>
         </div>
-        <p class="form-hint">El mes actual muestra datos en vivo. Los meses terminados muestran su corte guardado, con saldos e historial al cierre.
+        <p class="form-hint">El mes actual muestra datos en vivo. Los meses terminados muestran un panorama recalculado
+          con todos los movimientos que aún están registrados en ese periodo, incluso si se añadieron después.
+          Si existe un corte guardado se muestra aparte, con saldos e historial inmutables al cierre.
           Si no existe un corte se indica expresamente, sin sustituirlo por saldos actuales.
           El ahorro total se conserva entre meses; el ahorro acumulado del año cuenta las aportaciones de ese año.
           Los vencimientos del día 1 al 14

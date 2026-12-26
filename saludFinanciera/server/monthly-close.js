@@ -73,7 +73,8 @@ export async function getMonthlyClose(userId, period, database = pool, scope = '
   const [existing] = await database.execute(
     'SELECT datos FROM finanza_corte_mensual WHERE id_usuario = ? AND periodo = ?', [userId, period],
   )
-  if (existing.length) return { ...metadata, status: 'closed', close: parse(existing[0].datos) }
+  if (existing.length) return { ...metadata, status: 'closed', close: parse(existing[0].datos),
+    available: await getAvailableHistory(userId, period, scope, database) }
   const [year, month] = period.split('-').map(Number)
   const cutoff = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`
   const connection = await database.getConnection()
@@ -109,7 +110,8 @@ export async function getMonthlyClose(userId, period, database = pool, scope = '
       )
     }
     await connection.commit()
-    return { ...metadata, status: 'closed', close }
+    return { ...metadata, status: 'closed', close,
+      available: await getAvailableHistory(userId, period, scope, database) }
   } catch (error) {
     await connection.rollback()
     throw error

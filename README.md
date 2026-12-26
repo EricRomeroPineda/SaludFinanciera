@@ -92,10 +92,14 @@ Los meses anteriores a activar la funcion o crear el usuario se indican como
 **Sin corte historico**. Se consultan directamente todos los movimientos del
 mes o año que aun esten registrados (sin el limite de 250 del panorama), incluso
 en la vista familiar autorizada, y se calculan sus totales actuales de ingresos,
-gastos y ahorro. Es informacion variable: ediciones, eliminaciones y registros
+gastos, ahorro y margen de movimientos (ingresos menos gastos y aportaciones).
+El panorama recalculado aparece tambien junto al corte inmutable de los meses
+cerrados: registros retroactivos modifican el panorama, nunca el corte original.
+El detalle de movimientos se despliega en Panorama sin depender de los ultimos
+250 del tablero. Es informacion variable: ediciones, eliminaciones y registros
 retroactivos cambian el resultado; los nombres relacionados pueden reflejar su
-estado actual. No es un cierre guardado y no se inventan saldos pasados. Esta
-consulta no requiere SQL ni una nueva migracion.
+estado actual. El margen no representa el saldo y no se inventan saldos pasados.
+Esta consulta no requiere SQL ni una nueva migracion.
 **Ahorro acumulado del año** suma aportaciones reales a planes desde enero hasta
 el cierre seleccionado (hasta el mes actual en vivo), sin incluir saldos
 arrastrados de años anteriores ni porcentajes sugeridos del presupuesto salarial.

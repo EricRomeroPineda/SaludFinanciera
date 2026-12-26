@@ -66,8 +66,8 @@ export class FinanceMonthlyClose extends LitElement {
     }
   }
 
-  renderTable(title, rows, columns) {
-    return html`<details class="panel"><summary>${title} · ${rows.length}</summary>
+  renderTable(title, rows, columns, expanded = false) {
+    return html`<details class="panel" ?open=${expanded}><summary>${title} · ${rows.length}</summary>
       ${rows.length ? html`<div class="table"><table>
         <thead><tr>${columns.map(([, label]) => html`<th scope="col">${label}</th>`)}</tr></thead>
         <tbody>${rows.map((row) => html`<tr>${columns.map(([key, , format]) =>
@@ -92,26 +92,42 @@ export class FinanceMonthlyClose extends LitElement {
     }
   }
 
+  renderCurrentActivity(result) {
+    const movements = result.available?.movements || []
+    const activity = result.available?.activity || { income: 0, expenses: 0, investment: 0 }
+    const net = Math.round(Number(activity.income) * 100) - Math.round(Number(activity.expenses) * 100)
+      - Math.round(Number(activity.investment) * 100)
+    return html`<section class="panel" aria-label="Panorama recalculado del periodo">
+      <h2>Panorama del periodo · ${this.scope === 'year' ? this.period.slice(0, 4) : this.period}</h2>
+      <p class="muted">Calculado con los movimientos que siguen registrados, incluidos los capturados después con fecha de este periodo.
+        No es un corte ni reconstruye saldos de cuentas: cambios y eliminaciones pueden modificar estos importes.</p>
+      <div class="metrics">
+        <p>Ingresos registrados<strong>${money(activity.income)}</strong></p>
+        <p>Gastos registrados<strong>${money(activity.expenses)}</strong></p>
+        <p>Aportaciones a ahorro<strong>${money(activity.investment)}</strong></p>
+        <p>Margen de movimientos<strong>${money(net / 100)}</strong></p>
+      </div>
+      <p>${movements.length} movimientos disponibles en el periodo. El margen es ingresos menos gastos y aportaciones,
+        no equivale al saldo de las cuentas; transferencias y préstamos no cuentan como ingresos ni gastos.</p>
+      <p class="muted">Los nombres de cuentas y categorías muestran su estado actual, no el histórico.</p>
+    </section>
+    ${this.renderTable('Detalle de movimientos registrados', movements, [
+      ['date', 'Fecha'], ['description', 'Descripción'], ['category', 'Categoría'],
+      ['originAccount', 'Origen'], ['destinationAccount', 'Destino'], ['planName', 'Plan'],
+      ['subscriptionName', 'Suscripción'], ['loanName', 'Préstamo'], ['amount', 'Importe', money],
+    ], true)}`
+  }
+
   renderClose(result) {
     if (result.status === 'live') return html`<slot></slot>`
     const prefix = this.scope === 'year' ? this.period.slice(0, 4) : this.period
     if (result.status !== 'closed') {
-      const activity = result.available?.activity
-      const movements = result.available?.movements || []
       return html`<section class="panel">
         <h2>${result.status === 'future' ? 'Periodo futuro' : 'Sin corte histórico'} · ${prefix}</h2>
         <p class="muted">No hay una fotografía guardada para este periodo. No se muestran saldos actuales como si fueran históricos.
           El registro de cortes comenzó el ${result.trackingSince} (hora de MySQL).</p>
-        ${result.status === 'missing' ? html`<p>Movimientos registrados actualmente: ${movements.length}.
-          Ingresos ${money(activity?.income)} · gastos ${money(activity?.expenses)} · ahorro ${money(activity?.investment)}.
-          Estos importes pueden cambiar si editas o eliminas movimientos; no son un corte cerrado.
-          Las cuentas, categorías y nombres relacionados muestran sus valores actuales, no los históricos.</p>` : ''}
       </section>
-      ${result.status === 'missing' ? this.renderTable('Movimientos disponibles (sin corte)', movements, [
-        ['date', 'Fecha'], ['description', 'Descripción'], ['category', 'Categoría'],
-        ['originAccount', 'Origen'], ['destinationAccount', 'Destino'], ['planName', 'Plan'],
-        ['subscriptionName', 'Suscripción'], ['loanName', 'Préstamo'], ['amount', 'Importe', money],
-      ]) : ''}`
+      ${result.status === 'missing' ? this.renderCurrentActivity(result) : ''}`
     }
     const close = result.close
     const closeDate = new Date(Number(close.period.slice(0, 4)), Number(close.period.slice(5, 7)), 0, 12)
@@ -127,10 +143,11 @@ export class FinanceMonthlyClose extends LitElement {
       ['Ahorro del periodo', activity.investment],
       ['Ahorro total al cierre', close.totalSavings], ['Ahorro acumulado del año', close.annualSavings],
     ]
-    return html`<section class="panel">
+    return html`${this.renderCurrentActivity(result)}
+    <section class="panel">
       <h2>Corte cerrado · ${prefix}</h2>
       <p class="muted">Información conservada al terminar ${close.period}, según el calendario y la hora de MySQL.
-        No cambia al editar o eliminar registros posteriormente. Solo consulta.
+        No cambia al editar o eliminar registros posteriormente; puede diferir del panorama recalculado. Solo consulta.
         El disponible y el ahorro total se arrastran entre meses; el ahorro del año suma únicamente las aportaciones de ese año.
         No se suman los saldos de cada mes.</p>
       <div class="metrics">${metrics.map(([label, amount]) => html`<p>${label}<strong>${money(amount)}</strong></p>`)}</div>

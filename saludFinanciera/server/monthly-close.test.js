@@ -102,6 +102,8 @@ test('annual views use December for a completed year and the current month for t
   const result = await getMonthlyClose(7, '2026-03', db, 'year')
   assert.equal(result.close.period, '2026-12')
   assert.deepEqual(db.state.queries.find(({ sql }) => sql.includes('ROW_NUMBER()')).params, ['2027-01-01'])
+  const movementQueries = db.state.queries.filter(({ sql }) => sql.includes('FROM movimiento AS m'))
+  assert.deepEqual(movementQueries[0].params, [7, 7, '2026-01-01', '2027-01-01'])
 })
 
 test('historical close waits for financial writes and is persisted once, never regenerated from live tables', async () => {
@@ -116,8 +118,14 @@ test('historical close waits for financial writes and is persisted once, never r
   const history = db.state.queries.findIndex(({ sql }) => sql.includes('ROW_NUMBER()'))
   assert.ok(lock >= 0 && history > lock)
   db.state.history = []
+  db.state.availableMovements = [
+    { id: 8, movementOwnerId: 7, date: '2026-12-05', description: 'Registro posterior', amount: '40.00' },
+  ]
+  db.state.availableActivity.income = '40.00'
   const second = await getMonthlyClose(7, '2026-12', db)
   assert.deepEqual(second.close, first.close)
+  assert.equal(second.available.activity.income, '40.00')
+  assert.equal(second.available.movements[0].description, 'Registro posterior')
   assert.equal(db.state.queries.filter(({ sql }) => sql.includes('ROW_NUMBER()')).length, 1)
 })
 
