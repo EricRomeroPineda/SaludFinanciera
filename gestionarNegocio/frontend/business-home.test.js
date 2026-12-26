@@ -140,3 +140,195 @@ test('loading errors stay visible instead of presenting an empty success state',
   assert.doesNotMatch(markup, /Aún no tienes negocios registrados/)
   assert.match(markup, /Reintentar/)
 })
+
+const deletionPreview = (changes = {}) => ({
+  id: 9, name: 'Mi tienda', type: 'point-of-sale', accountId: null,
+  accountName: null, balance: '125.50', profit: null,
+  historyNote: 'Todavía no se registran ventas, inversiones ni movimientos propios del negocio; no se pueden calcular ganancias.',
+  ...changes,
+})
+
+test('opening a business exposes deletion with two choices and an explicit financial warning', () => {
+  const home = new BusinessHome()
+  home.loading = false
+  const business = deletionPreview()
+  home.businesses = [business]
+  assert.match(flatten(home.render()), /Abrir negocio/)
+  assert.match(flatten(home.render()), /class="danger delete-business"/)
+  home.openBusiness(business)
+  assert.match(flatten(home.render()), /Eliminar negocio/)
+  home.deletionPreview = business
+  let markup = flatten(home.render())
+  assert.match(markup, /Transferir a cuenta personal y descargar reporte/)
+  assert.match(markup, /Eliminar sin conservar registros/)
+  assert.match(markup, /Ganancias: no disponibles/)
+  assert.match(markup, /nombre exacto/)
+  home.deletionMode = 'discard'
+  assert.match(flatten(home.render()), /Se descartará el saldo de \$125\.50 sin transferirlo/)
+  home.deletionMode = 'transfer'
+  home.accounts = [
+    { id: 12, name: 'Mi débito', type: 'Débito' },
+    { id: 13, name: 'Mi crédito', type: 'Crédito' },
+  ]
+  markup = flatten(home.render())
+  assert.match(markup, /Mi débito/)
+  assert.doesNotMatch(markup, /Mi crédito/)
+  assert.match(markup, /Descargar reporte/)
+  home.closeBusiness()
+  assert.equal(home.deletionPreview, null)
+  assert.equal(home.activeBusinessId, null)
+})
+
+test('business cards place the trash action and type icon separately from the custom image', () => {
+  const home = new BusinessHome()
+  home.loading = false
+  for (const [type, icon, label] of [
+    ['classic-investment', '📈', 'Inversión clásica'],
+    ['point-of-sale', '🧾', 'Punto de venta'],
+  ]) {
+    const markup = flatten(home.renderBusiness(deletionPreview({ type })))
+    assert.match(markup, /aria-label=Eliminar negocio: Mi tienda/)
+    assert.match(markup, /class="danger delete-business"/)
+    assert.match(markup, /<card-catalog-image/)
+    assert.match(markup, /class="business-type-icon" role="img"/)
+    assert.ok(markup.includes(`title=${label}>${icon}</span>`))
+    assert.ok(markup.indexOf('delete-business') < markup.indexOf('<h2>'))
+    assert.ok(markup.indexOf('business-type-icon') > markup.indexOf('Abrir negocio'))
+  }
+  const styles = String(BusinessHome.styles)
+  assert.match(styles, /\.delete-business\s*\{[^}]*top: 14px; right: 14px;/)
+  assert.match(styles, /\.business-type-icon\s*\{[^}]*right: 18px; bottom: 16px;/)
+  assert.doesNotMatch(styles, /article:has\(card-catalog-image\[loaded\]\)/)
+})
+
+test('linked personal accounts are explicitly preserved in both deletion choices', () => {
+  const home = new BusinessHome()
+  home.deletionPreview = deletionPreview({ accountId: 12, accountName: 'Mi débito' })
+  for (const mode of ['transfer', 'discard']) {
+    home.deletionMode = mode
+    const markup = flatten(home.renderDeletion())
+    assert.match(markup, /NO se eliminarán/)
+    assert.doesNotMatch(markup, /name="accountId"/)
+    assert.doesNotMatch(markup, /Se descartará el saldo/)
+  }
+})
+
+test('deletion preview bypasses cache and ignores a response after leaving the business', async (t) => {
+  let finish
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    assert.equal(path, '/api/businesses/9/deletion-preview')
+    assert.equal(options.cache, 'no-store')
+    return new Promise((resolve) => { finish = resolve })
+  })
+  const home = new BusinessHome()
+  home.activeBusinessId = 9
+  const pending = home.openDeletion()
+  home.closeBusiness()
+  finish(new Response(JSON.stringify(deletionPreview())))
+  await pending
+  assert.equal(home.deletionPreview, null)
+  assert.equal(home.previewLoading, false)
+})
+
+test('discard sends explicit confirmation and the displayed balance before removing the business', async (t) => {
+  t.mock.method(globalThis, 'FormData', function () {
+    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda' })[key] ?? null }
+  })
+  const methods = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    methods.push(options.method || 'GET')
+    if (options.method === 'DELETE') {
+      assert.equal(path, '/api/businesses/9')
+      assert.deepEqual(JSON.parse(options.body), {
+        mode: 'discard', confirm: true, confirmName: 'Mi tienda',
+        expectedBalance: '125.50', expectedAccountId: null, accountId: null,
+      })
+      return new Response(JSON.stringify({ ok: true, personalAccountPreserved: false }))
+    }
+    return new Response(JSON.stringify({ businesses: [], accounts: [], canCustomizeImage: false }))
+  })
+  const home = new BusinessHome()
+  home.businesses = [deletionPreview()]
+  home.activeBusinessId = 9
+  home.deletionPreview = deletionPreview()
+  home.deletionMode = 'discard'
+  await home.confirmDeletion({ preventDefault() {}, currentTarget: {} })
+  assert.deepEqual(methods, ['DELETE', 'GET'])
+  assert.deepEqual(home.businesses, [])
+  assert.equal(home.activeBusinessId, null)
+  assert.equal(home.deletionPreview, null)
+  assert.equal(home.saving, false)
+  assert.match(home.notice, /sin transferir el saldo/)
+})
+
+test('transfer requires the downloaded report and includes the selected personal account', async (t) => {
+  t.mock.method(globalThis, 'FormData', function () {
+    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda', reportSaved: 'on', accountId: '12' })[key] }
+  })
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    requests++
+    assert.equal(JSON.parse(options.body).mode, 'transfer')
+    assert.equal(JSON.parse(options.body).accountId, '12')
+    return new Response(JSON.stringify({ error: 'La cuenta de destino no está disponible.' }), { status: 404 })
+  })
+  const home = new BusinessHome()
+  home.deletionMode = 'transfer'
+  home.deletionPreview = deletionPreview()
+  home.businesses = [deletionPreview()]
+  await home.confirmDeletion({ preventDefault() {}, currentTarget: {} })
+  assert.equal(requests, 0)
+  assert.match(home.error, /Descarga y guarda el reporte/)
+  home.reportDownloaded = true
+  await home.confirmDeletion({ preventDefault() {}, currentTarget: {} })
+  assert.equal(requests, 1)
+  assert.equal(home.businesses.length, 1)
+  assert.equal(home.deletionPreview, null)
+  assert.equal(home.saving, false)
+  assert.match(home.error, /cuenta de destino/)
+})
+
+test('a stale balance requires a new preview instead of silently retrying deletion', async (t) => {
+  t.mock.method(globalThis, 'FormData', function () {
+    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda' })[key] }
+  })
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    error: 'El saldo cambió. Vuelve a abrir la confirmación.',
+  }), { status: 409 }))
+  const home = new BusinessHome()
+  home.deletionMode = 'discard'
+  home.deletionPreview = deletionPreview()
+  home.businesses = [deletionPreview()]
+  await home.confirmDeletion({ preventDefault() {}, currentTarget: {} })
+  assert.equal(home.deletionPreview, null)
+  assert.equal(home.businesses.length, 1)
+  assert.match(home.error, /saldo cambió/)
+})
+
+test('the downloadable report distinguishes the balance from profits and is not a deletion receipt', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  let clicked = false
+  let removed = false
+  let blob
+  const link = { click() { clicked = true }, remove() { removed = true } }
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createElement: () => link, body: { append() {} },
+  } })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous)
+    else delete globalThis.document
+  })
+  t.mock.method(URL, 'createObjectURL', (value) => { blob = value; return 'blob:report' })
+  t.mock.method(globalThis, 'setTimeout', () => 0)
+  const home = new BusinessHome()
+  home.deletionPreview = deletionPreview()
+  home.downloadDeletionReport()
+  assert.equal(clicked, true)
+  assert.equal(removed, true)
+  assert.equal(home.reportDownloaded, true)
+  assert.equal(link.download, 'negocio-9-reporte.txt')
+  const text = await blob.text()
+  assert.match(text, /Saldo consultado: \$125\.50/)
+  assert.match(text, /el saldo no equivale a ganancias/)
+  assert.match(text, /no acredita que la eliminación o transferencia se haya completado/)
+})

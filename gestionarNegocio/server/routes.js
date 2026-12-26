@@ -1,6 +1,9 @@
 import { pool } from '../../server/db.js'
 import { normalizeRecordImage, removeRecordImage, writeRecordImage } from '../../server/record-image-files.js'
 import { invalid, positiveId, requiredText } from '../../saludFinanciera/server/validation.js'
+import { queueRecordImageRemoval } from '../../server/record-images.js'
+import { saveMovementInTransaction } from '../../saludFinanciera/server/movements.js'
+import { isMoneyAccount } from '../../saludFinanciera/account-types.js'
 
 const types = ['classic-investment', 'point-of-sale']
 
@@ -87,11 +90,109 @@ export async function createBusiness(userId, input) {
   }
 }
 
+export async function getBusinessDeletionPreview(userId, id, database = pool, lock = false) {
+  const [rows] = await database.execute(
+    `SELECT id, nombre AS name, tipo AS type, id_cuenta_usuario AS accountId
+     FROM negocio WHERE id = ? AND id_usuario = ?${lock ? ' FOR UPDATE' : ''}`, [id, userId],
+  )
+  if (!rows.length) throw invalid('No se encontró el negocio de tu usuario.', 404)
+  const business = rows[0]
+  const [accounts] = business.accountId
+    ? await database.execute(
+      `SELECT nombre AS name, disponible AS balance FROM cuenta
+       WHERE id = ? AND id_usuario = ?${lock ? ' FOR UPDATE' : ''}`, [business.accountId, userId],
+    )
+    : await database.execute(
+      `SELECT saldo AS balance FROM negocio_cuenta WHERE id_negocio = ?${lock ? ' FOR UPDATE' : ''}`, [id],
+    )
+  if (!accounts.length) throw invalid('No se encontró la cuenta del negocio. No se puede eliminar.', 409)
+  return {
+    ...business, accountName: accounts[0].name || null, balance: String(accounts[0].balance),
+    profit: null,
+    historyNote: 'Todavía no se registran ventas, inversiones ni movimientos propios del negocio; no se pueden calcular ganancias.',
+  }
+}
+
+export async function deleteBusiness(userId, id, input) {
+  if (!input || input.confirm !== true || !['transfer', 'discard'].includes(input.mode)) {
+    throw invalid('Selecciona una opción y confirma la eliminación permanente.')
+  }
+  const connection = await pool.getConnection()
+  let images = []
+  let result
+  try {
+    await connection.beginTransaction()
+    // Match registration/image locking order and serialize deletions for this user.
+    const [users] = await connection.execute('SELECT id FROM usuario WHERE id = ? FOR UPDATE', [userId])
+    if (!users.length) throw invalid('No se encontró el usuario.', 404)
+    const preview = await getBusinessDeletionPreview(userId, id, connection, true)
+    if (input.confirmName !== preview.name) throw invalid('Escribe el nombre exacto del negocio para confirmar.')
+    if (input.expectedBalance !== preview.balance
+      || input.expectedAccountId !== preview.accountId) {
+      throw invalid('El saldo o la cuenta cambió. Vuelve a abrir la confirmación antes de eliminar.', 409)
+    }
+    let movementId = null
+    if (input.mode === 'transfer' && !preview.accountId) {
+      const accountId = positiveId(input.accountId, 'La cuenta personal de destino')
+      const [accounts] = await connection.execute(
+        'SELECT id, tipo FROM cuenta WHERE id = ? AND id_usuario = ? FOR UPDATE', [accountId, userId],
+      )
+      if (!accounts.length) throw invalid('Selecciona una cuenta de tu usuario.', 404)
+      if (!isMoneyAccount(accounts[0].tipo)) throw invalid('El destino debe ser una cuenta de débito, nómina o efectivo.')
+      if (!/^\d{1,13}(?:\.\d{1,2})?$/.test(preview.balance)) {
+        throw invalid('No se puede transferir un saldo negativo o inválido. Revisa la cuenta del negocio.', 409)
+      }
+      if (Number(preview.balance) > 0) {
+        const movement = await saveMovementInTransaction(connection, userId, {
+          operation: 'income', amount: preview.balance, destinationAccountId: accountId,
+          description: `Cierre de negocio: ${preview.name}`.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 150),
+        })
+        movementId = movement.id
+      }
+    }
+    const [storedImages] = await connection.execute(
+      'SELECT archivo FROM usuario_imagen_registro WHERE id_usuario = ? AND relacion = ? AND id_registro = ? FOR UPDATE',
+      [userId, 'business', id],
+    )
+    images = storedImages
+    await queueRecordImageRemoval(connection, userId, 'business', id)
+    await connection.execute('DELETE FROM negocio WHERE id = ? AND id_usuario = ?', [id, userId])
+    await connection.commit()
+    result = { ok: true, movementId, personalAccountPreserved: Boolean(preview.accountId) }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  let warning = ''
+  for (const image of images) {
+    try {
+      if (await removeRecordImage(image.archivo)) {
+        await pool.execute("DELETE FROM archivo_borrado_pendiente WHERE tipo = 'tarjeta' AND referencia = ?", [image.archivo])
+      } else {
+        warning = 'El negocio se eliminó, pero su imagen quedó pendiente de limpieza en el servidor.'
+      }
+    } catch (error) {
+      console.error('[NEGOCIO] Limpieza de imagen pendiente:', error.code || error.message)
+      warning = 'El negocio se eliminó, pero la limpieza de su imagen quedó pendiente. Revisa los registros del servidor.'
+    }
+  }
+  return { ...result, warning }
+}
+
 export async function handleBusinessRoute(request, response, url, { getUserId, readJson, sendJson }) {
-  if (url.pathname !== '/api/businesses' || !['GET', 'POST'].includes(request.method)) return false
+  const match = /^\/api\/businesses\/([1-9]\d*)(\/deletion-preview)?$/.exec(url.pathname)
+  const listing = url.pathname === '/api/businesses'
+  if (!(listing && ['GET', 'POST'].includes(request.method))
+    && !(match && (match[2] ? request.method === 'GET' : request.method === 'DELETE'))) return false
   const userId = await getUserId(request, response)
   if (!userId) return true
-  if (request.method === 'GET') sendJson(response, 200, await getBusinesses(userId))
+  if (match) {
+    const id = positiveId(match[1], 'El negocio')
+    if (request.method === 'GET') sendJson(response, 200, await getBusinessDeletionPreview(userId, id))
+    else sendJson(response, 200, await deleteBusiness(userId, id, await readJson(request, 4096)))
+  } else if (request.method === 'GET') sendJson(response, 200, await getBusinesses(userId))
   else sendJson(response, 201, await createBusiness(userId, await readJson(request, 8 * 1024 * 1024)))
   return true
 }

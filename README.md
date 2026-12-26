@@ -24,6 +24,26 @@ navegador ni en una carpeta compartida de negocios. El negocio y su imagen se
 registran juntos; si falla el registro se revierte. El lápiz de la imagen
 permite reemplazarla después usando las mismas rutas autenticadas.
 
+El bote de basura en la esquina superior derecha de cada tarjeta abre la
+confirmación de borrado; el icono del tipo de negocio aparece abajo a la derecha,
+incluso si hay una imagen personalizada. También está disponible dentro del negocio.
+**Eliminar negocio** consulta el saldo actual y muestra una
+confirmación irreversible con el nombre exacto del negocio. Hay dos opciones:
+transferir todo el saldo de la cuenta exclusiva a una cuenta personal de débito,
+nómina o efectivo y descargar un reporte, o eliminar sin conservar registros ni
+transferir el saldo. La transferencia registra un ingreso de cierre en la cuenta
+personal; con saldo cero no crea un movimiento. El reporte se descarga antes de
+confirmar y aclara que todavía no existe historial de ventas/inversiones ni un
+cálculo de ganancias: el saldo no se presenta como utilidad.
+
+Si el negocio ya está vinculado a una cuenta personal, ambas opciones conservan
+esa cuenta, su saldo y su historial; únicamente se elimina el vínculo, sin duplicar
+dinero. El borrado elimina el negocio y su cuenta exclusiva por cascada; la imagen
+se retira y se borra su archivo. Si falla la limpieza, se muestra una advertencia
+y queda en la cola de limpieza existente. La transferencia,
+el movimiento y el borrado se confirman en una sola transacción, con comprobación
+de propietario y saldo vigente. Esta función no requiere otra migración SQL.
+
 ### Cache y sincronizacion de apartados
 
 Aplica una sola vez `server/migrations/041-section-cache.sql` despues de la 040,
