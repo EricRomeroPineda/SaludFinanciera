@@ -486,8 +486,10 @@ class Inicio extends LitElement {
         : keyed(this.user.id, html`<private-storage></private-storage>`)}
     </main>`
     if (this.activeSection === 'business') return html`${this.renderHeader()}<main class="dashboard">
-      <button class="quiet-button back-to-menu" type="button" @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
-      ${keyed(this.user.id, html`<business-home .sessionId=${Number(this.user.id)}></business-home>`)}
+      ${keyed(this.user.id, html`<business-home .sessionId=${Number(this.user.id)}>
+        <button slot="main-menu" class="quiet-button" type="button"
+          @click=${() => { this.activeSection = 'menu' }}>← Menú principal</button>
+      </business-home>`)}
     </main><ajo-chat .sessionId=${Number(this.user.id)}></ajo-chat>`
     const previewSection = upcomingSections.find((section) => section.id === this.activeSection)
     if (previewSection) return html`${this.renderHeader()}<main class="dashboard">

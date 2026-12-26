@@ -43,13 +43,31 @@ export class BusinessHome extends LitElement {
     .empty { padding: 28px; border: 1px dashed var(--line); border-radius: 14px; text-align: center; }
     .businesses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
     article, form { margin-top: 18px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-    article { position: relative; min-width: 0; padding: 68px 22px 64px; overflow-wrap: anywhere; }
+    article { position: relative; min-width: 0; overflow-wrap: anywhere; }
+    .business-card { cursor: pointer; }
+    .business-card:hover { border-color: var(--green); }
+    .business-card:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
     article h2 { margin: 12px 0 6px; }
     .icon { font-size: 30px; }
-    .business-type-icon { position: absolute; right: 18px; bottom: 16px; font-size: 26px; line-height: 1; }
-    .delete-business { position: absolute; top: 14px; right: 14px; display: grid;
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; min-height: 80px; }
+    .card-top card-catalog-image { min-width: 0; }
+    .business-type { display: flex; align-items: center; gap: 8px; }
+    .business-type-icon { font-size: 22px; line-height: 1; flex: none; }
+    .delete-business { display: grid; flex: none; margin-inline-start: auto;
       place-items: center; width: 44px; height: 44px; padding: 10px; }
     .delete-business svg { width: 22px; height: 22px; }
+    .business-name-button { padding: 0; border: 0; border-radius: 0; background: transparent;
+      color: inherit; text-align: left; font: inherit; overflow-wrap: anywhere; }
+    .business-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .business-workspace { --ink: #172b26; --muted: #52635c; --surface: #fff; --line: #dce5df;
+      --green: #147d64; --negative: #b42318; --soft: #f3f7f4; --on-accent: #fff;
+      padding: clamp(20px, 4vw, 40px); border: 1px solid var(--line); border-radius: 16px;
+      background: #fff; color: var(--ink); min-height: 420px; }
+    .workspace-name { margin: 18px 0 8px; color: var(--green); font-size: clamp(32px, 6vw, 54px);
+      line-height: 1.15; font-weight: 800; letter-spacing: -.025em; overflow-wrap: anywhere; }
+    .account-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 20px; }
+    .account-details dt { color: var(--muted); margin-bottom: 6px; }
+    .account-details dd { margin: 0; overflow-wrap: anywhere; }
     .balance { display: block; font-size: 24px; }
     button, input, select { font: inherit; }
     button { padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px;
@@ -189,9 +207,16 @@ export class BusinessHome extends LitElement {
   }
 
   openBusiness(business) {
+    if (this.loading || this.saving || this.formOpen) return
     this.activeBusinessId = business.id
     this.error = ''
     this.notice = ''
+  }
+
+  handleCardClick(event, business) {
+    if (event.composedPath().some((element) =>
+      ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'PHOTO-EDITOR'].includes(element.tagName))) return
+    this.openBusiness(business)
   }
 
   closeBusiness() {
@@ -349,30 +374,72 @@ export class BusinessHome extends LitElement {
     </form>`
   }
 
-  renderBusiness(business, details = false) {
-    const type = businessTypes.find(({ id }) => id === business.type)
-    return html`<article>
-      <button class="danger delete-business" type="button"
+  renderDeleteButton(business) {
+    return html`<button class="danger delete-business" type="button"
         aria-label=${`Eliminar negocio: ${business.name}`} title="Eliminar negocio"
         ?disabled=${this.saving || this.previewLoading || this.loading || this.formOpen || Boolean(this.deletionPreview)}
-        @click=${() => { this.openBusiness(business); return this.openDeletion() }}>
+        @click=${(event) => {
+          event.stopPropagation()
+          this.openBusiness(business)
+          return this.openDeletion()
+        }}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"></path>
         </svg>
-      </button>
-      ${renderCardImage(business.name, 'business', 'business', business.id)}
-      <h2>${business.name}</h2>
-      <p class="muted">${type?.name || business.type}</p>
+      </button>`
+  }
+
+  renderBusinessType(business) {
+    const type = businessTypes.find(({ id }) => id === business.type)
+    return html`<p class="muted business-type">
+      <span class="business-type-icon" aria-hidden="true">${type?.icon || '🏪'}</span>
+      <span>${type?.name || business.type}</span>
+    </p>`
+  }
+
+  renderBusiness(business) {
+    return html`<article class="business-card" @click=${(event) => this.handleCardClick(event, business)}>
+      <div class="card-top">
+        ${renderCardImage(business.name, 'business', 'business', business.id)}
+        ${this.renderDeleteButton(business)}
+      </div>
+      <h2><button class="business-name-button" type="button"
+        aria-label=${`Gestionar negocio: ${business.name}`}
+        ?disabled=${this.loading || this.saving || this.formOpen}
+        @click=${() => this.openBusiness(business)}>${business.name}</button></h2>
+      ${this.renderBusinessType(business)}
       <p>${business.accountId ? `Cuenta del usuario: ${business.accountName}` : 'Cuenta exclusiva del negocio'}</p>
       <strong class="balance">${money(business.balance)}</strong>
-      ${details ? html`<p class="muted">El saldo no equivale a ganancias. El registro de ventas e inversiones aún no está disponible.</p>
-        ${this.previewLoading ? html`<p role="status">Consultando detalle…</p>` : ''}
-      ` : html`<button type="button" ?disabled=${this.loading || this.saving || this.formOpen}
-        @click=${() => this.openBusiness(business)}>Abrir negocio</button>`}
-      <span class="business-type-icon" role="img" aria-label=${type?.name || business.type}
-        title=${type?.name || business.type}>${type?.icon || '🏪'}</span>
     </article>`
+  }
+
+  renderWorkspace(business) {
+    const account = this.accounts.find((item) => Number(item.id) === Number(business.accountId))
+    return html`<div class="business-workspace">
+      <header>
+        <h1 id="business-heading" tabindex="-1">Gestión de negocio</h1>
+        ${this.renderDeleteButton(business)}
+      </header>
+      <h2 class="workspace-name">${business.name}</h2>
+      ${this.renderBusinessType(business)}
+      <article class="account-details" aria-labelledby="business-account-heading">
+        <h2 id="business-account-heading">Detalle de la cuenta</h2>
+        <dl>
+          <div><dt>Administración del dinero</dt><dd>${business.accountId ? 'Cuenta personal vinculada' : 'Cuenta exclusiva del negocio'}</dd></div>
+          <div><dt>Nombre de la cuenta</dt><dd>${business.accountId ? business.accountName : `Cuenta de ${business.name}`}</dd></div>
+          <div><dt>Tipo de cuenta</dt><dd>${business.accountId ? account?.type || 'Cuenta personal' : 'Apartado independiente'}</dd></div>
+          <div><dt>${business.accountId ? 'Saldo de la cuenta personal' : 'Saldo exclusivo del negocio'}</dt>
+            <dd class="balance">${money(business.balance)}</dd></div>
+        </dl>
+        <p class="muted">${business.accountId
+          ? 'Este saldo pertenece a la cuenta personal vinculada; no es un saldo separado ni exclusivo del negocio.'
+          : 'El dinero de este apartado se mantiene separado de tus cuentas personales.'}</p>
+        <p class="muted">El saldo no equivale a ganancias. El registro de ventas e inversiones aún no está disponible.</p>
+      </article>
+      ${this.previewLoading ? html`<p role="status">Consultando detalle…</p>` : ''}
+      ${this.deletionPreview ? this.renderDeletion() : ''}
+    </div>`
   }
 
   renderForm() {
@@ -420,22 +487,24 @@ export class BusinessHome extends LitElement {
 
   render() {
     const selected = this.businesses.find((business) => business.id === this.activeBusinessId)
-    return html`<section aria-labelledby="business-heading">
-      <header>
+    return html`<nav class="business-navigation" aria-label="Navegación de negocios">
+      <slot name="main-menu"></slot>
+      ${selected ? html`<button type="button" ?disabled=${this.saving} @click=${this.closeBusiness}>← Volver a mis negocios</button>` : ''}
+    </nav>
+    <section aria-labelledby="business-heading">
+      ${!selected ? html`<header>
         <h1 id="business-heading">Gestiona tu negocio</h1>
-        ${selected ? html`<button type="button" ?disabled=${this.saving} @click=${this.closeBusiness}>Volver a mis negocios</button>`
-          : !this.formOpen ? html`<button class="primary" type="button" ?disabled=${this.loading || Boolean(this.error)}
+        ${!this.formOpen ? html`<button class="primary" type="button" ?disabled=${this.loading || Boolean(this.error)}
           @click=${this.openForm}>Agregar negocio</button>` : ''}
       </header>
-      <p class="intro">Tus negocios y sus cuentas, en un solo lugar.</p>
+      <p class="intro">Tus negocios y sus cuentas, en un solo lugar.</p>` : ''}
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>
         ${!this.formOpen ? html`<button type="button" @click=${this.load}>Reintentar</button>` : ''}` : ''}
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
       ${this.formOpen ? this.renderForm() : ''}
       ${this.loading ? html`<p role="status">Cargando negocios…</p>`
         : !this.error && !this.businesses.length && !this.formOpen ? html`<p class="empty">Aún no tienes negocios registrados. Usa Agregar negocio para comenzar.</p>` : ''}
-      ${selected ? html`${this.renderBusiness(selected, true)}
-        ${this.deletionPreview ? this.renderDeletion() : ''}`
+      ${selected ? this.renderWorkspace(selected)
         : html`<div class="businesses">${this.businesses.map((business) => this.renderBusiness(business))}</div>`}
     </section>`
   }

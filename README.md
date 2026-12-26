@@ -24,9 +24,14 @@ navegador ni en una carpeta compartida de negocios. El negocio y su imagen se
 registran juntos; si falla el registro se revierte. El lápiz de la imagen
 permite reemplazarla después usando las mismas rutas autenticadas.
 
-El bote de basura en la esquina superior derecha de cada tarjeta abre la
-confirmación de borrado; el icono del tipo de negocio aparece abajo a la derecha,
-incluso si hay una imagen personalizada. También está disponible dentro del negocio.
+La tarjeta completa abre una vista blanca de **Gestión de negocio**, con el nombre
+destacado y el detalle del saldo y de la cuenta exclusiva o personal vinculada.
+El nombre también es un botón accesible por teclado; no hay botón separado de abrir.
+**← Volver a mis negocios** aparece junto a **← Menú principal**.
+El bote de basura, arriba a la derecha y alineado con la imagen, abre la
+confirmación de borrado sin activar la tarjeta. El icono del tipo de negocio
+acompaña su texto y se mantiene aunque haya una imagen personalizada.
+El borrado también está disponible dentro del negocio.
 **Eliminar negocio** consulta el saldo actual y muestra una
 confirmación irreversible con el nombre exacto del negocio. Hay dos opciones:
 transferir todo el saldo de la cuenta exclusiva a una cuenta personal de débito,

@@ -153,7 +153,8 @@ test('opening a business exposes deletion with two choices and an explicit finan
   home.loading = false
   const business = deletionPreview()
   home.businesses = [business]
-  assert.match(flatten(home.render()), /Abrir negocio/)
+  assert.match(flatten(home.render()), /Gestionar negocio: Mi tienda/)
+  assert.doesNotMatch(flatten(home.render()), /Abrir negocio/)
   assert.match(flatten(home.render()), /class="danger delete-business"/)
   home.openBusiness(business)
   assert.match(flatten(home.render()), /Eliminar negocio/)
@@ -190,15 +191,60 @@ test('business cards place the trash action and type icon separately from the cu
     assert.match(markup, /aria-label=Eliminar negocio: Mi tienda/)
     assert.match(markup, /class="danger delete-business"/)
     assert.match(markup, /<card-catalog-image/)
-    assert.match(markup, /class="business-type-icon" role="img"/)
-    assert.ok(markup.includes(`title=${label}>${icon}</span>`))
+    assert.match(markup, /class="business-type-icon" aria-hidden="true"/)
+    assert.ok(markup.includes(`>${icon}</span>`))
+    assert.ok(markup.includes(`<span>${label}</span>`))
     assert.ok(markup.indexOf('delete-business') < markup.indexOf('<h2>'))
-    assert.ok(markup.indexOf('business-type-icon') > markup.indexOf('Abrir negocio'))
+    assert.match(markup, /class="card-top"/)
+    assert.doesNotMatch(markup, /Abrir negocio/)
   }
   const styles = String(BusinessHome.styles)
-  assert.match(styles, /\.delete-business\s*\{[^}]*top: 14px; right: 14px;/)
-  assert.match(styles, /\.business-type-icon\s*\{[^}]*right: 18px; bottom: 16px;/)
+  assert.match(styles, /\.card-top\s*\{[^}]*justify-content: space-between; align-items: flex-start;/)
+  assert.match(styles, /\.business-type\s*\{[^}]*align-items: center;/)
+  assert.doesNotMatch(styles, /\.delete-business\s*\{[^}]*position: absolute/)
   assert.doesNotMatch(styles, /article:has\(card-catalog-image\[loaded\]\)/)
+})
+
+test('clicking the card opens a white workspace with an emphasized name and exclusive account details', () => {
+  const home = new BusinessHome()
+  home.loading = false
+  const business = deletionPreview()
+  home.businesses = [business]
+  home.handleCardClick({ composedPath: () => [{ tagName: 'P' }, { tagName: 'ARTICLE' }] }, business)
+  assert.equal(home.activeBusinessId, 9)
+  const markup = flatten(home.render())
+  assert.match(markup, /class="business-workspace"/)
+  assert.match(markup, /Gestión de negocio/)
+  assert.match(markup, /class="workspace-name">Mi tienda/)
+  assert.match(markup, /Detalle de la cuenta/)
+  assert.match(markup, /Apartado independiente/)
+  assert.match(markup, /Saldo exclusivo del negocio/)
+  assert.match(markup, /class="business-navigation"[\s\S]*slot name="main-menu"[\s\S]*← Volver a mis negocios/)
+  assert.doesNotMatch(markup, /class="businesses"|Agregar negocio|Abrir negocio/)
+  assert.match(String(BusinessHome.styles), /\.business-workspace\s*\{[^}]*background: #fff;/)
+})
+
+test('personal workspace shows the registered account and distinguishes its shared balance', () => {
+  const home = new BusinessHome()
+  home.accounts = [{ id: 12, name: 'Mi débito', type: 'Débito' }]
+  const markup = flatten(home.renderWorkspace(deletionPreview({ accountId: 12, accountName: 'Mi débito' })))
+  assert.match(markup, /Cuenta personal vinculada/)
+  assert.match(markup, /Mi débito/)
+  assert.match(markup, /Débito/)
+  assert.match(markup, /Saldo de la cuenta personal/)
+  assert.match(markup, /no es un saldo separado ni exclusivo/)
+})
+
+test('card clicks do not hijack deletion, image editing, or a busy registration form', () => {
+  const home = new BusinessHome()
+  home.loading = false
+  for (const tagName of ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'PHOTO-EDITOR']) {
+    home.handleCardClick({ composedPath: () => [{ tagName }, { tagName: 'ARTICLE' }] }, deletionPreview())
+    assert.equal(home.activeBusinessId, null)
+  }
+  home.formOpen = true
+  home.openBusiness(deletionPreview())
+  assert.equal(home.activeBusinessId, null)
 })
 
 test('linked personal accounts are explicitly preserved in both deletion choices', () => {
