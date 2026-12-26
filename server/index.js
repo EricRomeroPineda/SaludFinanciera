@@ -33,6 +33,7 @@ import { processLoanWhatsAppAutomatic } from '../saludFinanciera/server/loan-wha
 import { handleWhatsAppWebhook } from './whatsapp-webhook.js'
 import { handleBusinessRoute } from '../gestionarNegocio/server/routes.js'
 import { handleCacheVersionRoute } from './cache-versions.js'
+import { startMonthlyCloseWorker } from '../saludFinanciera/server/monthly-close.js'
 
 const port = Number(process.env.API_PORT || 3001)
 const host = process.env.API_HOST || '127.0.0.1'
@@ -224,6 +225,8 @@ async function start() {
     const stopLoanWhatsAppNotifier = startCalendarWhatsAppNotifier(processLoanWhatsAppAutomatic)
     server.once('close', stopWhatsAppNotifier)
     server.once('close', stopLoanWhatsAppNotifier)
+    const stopMonthlyCloses = startMonthlyCloseWorker()
+    server.once('close', stopMonthlyCloses)
   })
 }
 

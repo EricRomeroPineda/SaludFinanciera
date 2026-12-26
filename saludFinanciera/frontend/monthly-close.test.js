@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { buildFinancialClose } from '../monthly-close.js'
+
+globalThis.customElements ||= { define() {} }
+const { FinanceMonthlyClose } = await import('./monthly-close.js')
+const text = (value) => Array.isArray(value) ? value.map(text).join('')
+  : value?.strings ? value.strings.reduce((output, part, index) => output + part + text(value.values[index]), '')
+    : value == null || typeof value === 'function' ? '' : String(value)
+
+test('historical months display only the frozen financial snapshot and the complete monthly ledger', () => {
+  const component = new FinanceMonthlyClose()
+  component.period = '2026-12'
+  const close = buildFinancialClose([
+    { entidad: 'account', datos: { id: 1, userId: 7, name: 'Cartera histórica', type: 'Efectivo', available: '80.00' } },
+    { entidad: 'movement', datos: {
+      id: 1, userId: 7, amount: '20.00', date: '2026-12-15 12:00:00', destinationAccountId: 1,
+      description: 'Ingreso histórico',
+    } },
+  ], 7, '2026-12')
+  const markup = text(component.renderClose({ status: 'closed', close }))
+  assert.match(markup, /Corte cerrado/)
+  assert.match(markup, /Cartera histórica/)
+  assert.match(markup, /\$80\.00/)
+  assert.match(markup, /Ingreso histórico/)
+  assert.match(markup, /Ahorro acumulado del año/)
+  assert.match(markup, /Descargar corte completo/)
+  assert.doesNotMatch(markup, /<slot>|Registrar abono|Confirmar pago manualmente/)
+})
+
+test('months without a real close never display current balances as historical facts', () => {
+  const component = new FinanceMonthlyClose()
+  component.period = '2025-12'
+  component.dashboard = {
+    accounts: [{ name: 'Cuenta actual secreta', available: '987654.00' }],
+    activityByMonth: [{ month: '2025-12', income: '10.00', expenses: '2.00', investment: '1.00' }],
+  }
+  const markup = text(component.renderClose({ status: 'missing', trackingSince: '2026-12-26' }))
+  assert.match(markup, /Sin corte histórico/)
+  assert.match(markup, /no son un corte cerrado/)
+  assert.match(markup, /\$10\.00/)
+  assert.doesNotMatch(markup, /Cuenta actual secreta|987,654/)
+  assert.match(text(component.renderClose({ status: 'live' })), /<slot>/)
+})
+
+test('switching months does not show the old response under a new period', async (t) => {
+  const pending = []
+  t.mock.method(globalThis, 'fetch', (path) => new Promise((resolve) => pending.push({ path, resolve })))
+  const component = new FinanceMonthlyClose()
+  component.period = '2026-12'
+  const first = component.load()
+  component.period = '2027-01'
+  assert.match(text(component.render()), /Consultando corte mensual/)
+  const second = component.load()
+  pending[1].resolve(new Response(JSON.stringify({ status: 'live' })))
+  await second
+  pending[0].resolve(new Response(JSON.stringify({ status: 'missing' })))
+  await first
+  assert.equal(component.result.status, 'live')
+  assert.match(text(component.render()), /<slot>/)
+  assert.ok(pending[1].path.includes('period=2027-01&scope=month'))
+})
+
+test('failed close queries expose errors instead of falling back to current balances', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    error: 'Falta instalar la migración 042.',
+  }), { status: 503 }))
+  const component = new FinanceMonthlyClose()
+  component.period = '2026-12'
+  await component.load()
+  assert.match(text(component.render()), /Falta instalar la migración 042/)
+  assert.doesNotMatch(text(component.render()), /<slot>/)
+})

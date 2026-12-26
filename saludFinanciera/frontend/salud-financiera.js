@@ -21,6 +21,8 @@ import './movement-evidence.js'
 import './salary-budget-form.js'
 import { depositStyles, renderDeposit } from './copy-deposit.js'
 import '../suscripciones/suscripciones.js'
+import './monthly-close.js'
+import { annualSavings } from '../monthly-close.js'
 
 const moneyFormatter = new Intl.NumberFormat('es-MX', {
   style: 'currency',
@@ -914,6 +916,9 @@ class SaludFinanciera extends LitElement {
       ['Gastos del periodo', this.formatMoney(activity.expenses), periodLabel, 'negative'],
       ['Ahorro del periodo', this.formatMoney(activity.investment), 'Aportaciones a planes · ' + periodLabel, 'positive'],
       ['Ahorro total', this.formatMoney(totalSavings), 'Acumulado en todos tus planes · Incluye planes ocultos', 'positive'],
+      ['Ahorro acumulado del año', this.formatMoney(annualSavings(this.dashboard.activityByMonth || [],
+        `${this.today.getFullYear()}-${String(this.today.getMonth() + 1).padStart(2, '0')}`)),
+        'Aportaciones del año · No incluye saldo arrastrado de años anteriores', 'positive'],
       ['Suscripciones activas', summary.activeSubscriptionsCount, `${this.formatMoney(summary.monthlySubscriptionTotal)} al mes`],
       ['Planes futuros', summary.plansCount, 'Metas registradas'],
       ['Movimientos recientes', summary.movementsCount, 'Hasta 250 registros'],
@@ -935,12 +940,17 @@ class SaludFinanciera extends LitElement {
             this.overviewPickerYear = undefined
           }}>Mes actual</button>
         </div>
-        <p class="form-hint">El periodo filtra ingresos, gastos, ahorro en planes y pagos pendientes. El ahorro total es acumulado y no cambia con el periodo. Los vencimientos del día 1 al 14
-          corresponden al mes anterior; lo pendiente se arrastra al mes actual. Saldos y deuda son actuales.
+        <p class="form-hint">El mes actual muestra datos en vivo. Los meses terminados muestran su corte guardado, con saldos e historial al cierre.
+          Si no existe un corte se indica expresamente, sin sustituirlo por saldos actuales.
+          El ahorro total se conserva entre meses; el ahorro acumulado del año cuenta las aportaciones de ese año.
+          Los vencimientos del día 1 al 14
+          corresponden al mes anterior; lo pendiente se arrastra al mes actual. En el mes actual, saldos y deuda están en vivo.
           Los pagos se descuentan con transferencias a la tarjeta desde el día siguiente al vencimiento anterior
           (un mes antes), incluso antes del corte, o con tu confirmación manual. Las aportaciones se clasifican automáticamente como Ahorro, no como gasto; transferencias y préstamos no cuentan como ingresos ni gastos.</p>
-        ${totals.missingPayments ? html`<p class="form-hint">${totals.missingPayments} créditos sin fecha límite o importe de pago: no incluidos en el pago del periodo.</p>` : ''}
       </section>
+      <finance-monthly-close .period=${period} .scope=${this.overviewScope}
+        .familyView=${this.familyView} .dashboard=${this.dashboard}>
+      ${totals.missingPayments ? html`<p class="form-hint">${totals.missingPayments} créditos sin fecha límite o importe de pago: no incluidos en el pago del periodo.</p>` : ''}
       <section class="metric-grid" aria-label="Resumen">
         ${metrics.map(([label, value, detail, tone]) => html`
           <article class=${`metric-card${tone ? ` metric-${tone}` : ''}`}>
@@ -1029,6 +1039,7 @@ class SaludFinanciera extends LitElement {
       ` : ''}
       <p class="overview-footnote">${subscriptions.length} suscripciones · ${plans.length} planes futuros</p>
       ${this.renderSalaryBudgets()}
+      </finance-monthly-close>
     `
   }
 

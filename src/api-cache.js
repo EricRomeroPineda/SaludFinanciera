@@ -11,6 +11,7 @@ export function apiCacheSection(path) {
   const url = new URL(path, 'http://localhost')
   const route = url.pathname
   if (['/api/dashboard', '/api/calendar', '/api/movements', '/api/family-transfer-accounts'].includes(route)
+    || route === '/api/finance/monthly-close'
     || /^\/api\/(?:subscriptions|plans|loans|categories)(?:\/\d+)?$/.test(route)
     || route.startsWith('/api/calendar/whatsapp')) return 'finance'
   if (route === '/api/family') return 'family'

@@ -53,6 +53,53 @@ y queda en la cola de limpieza existente. La transferencia,
 el movimiento y el borrado se confirman en una sola transacción, con comprobación
 de propietario y saldo vigente. Esta función no requiere otra migración SQL.
 
+### Cortes mensuales del panorama
+
+Con respaldo previo y la aplicacion detenida, aplica una sola vez
+`server/migrations/042-monthly-financial-close.sql`, despues de la 041. Requiere
+MySQL 8 y las tablas/columnas de las migraciones anteriores. Despliega frontend
+y backend juntos. No se ejecuta automaticamente la migracion.
+
+El mes calendario actual sigue en vivo. Al consultar un mes terminado se muestra
+su corte de solo lectura, con saldos, credito, deuda, pagos, ingresos, gastos,
+ahorro y detalle de cuentas, movimientos (sin limite de 250), planes,
+suscripciones y prestamos. Se puede descargar el JSON completo con categorias y
+distribuciones de presupuesto. No copia los archivos binarios de imagenes o
+evidencias ni las conversaciones de IA.
+Si ya habia movimientos capturados con fecha futura, el JSON tambien los conserva
+por separado; no se incluyen en la actividad del periodo, pero los saldos siguen
+reflejando el estado registrado de las cuentas y planes.
+
+`finanza_historial` conserva las versiones financieras mediante triggers
+transaccionales, incluso para escrituras directas en MySQL. Un proceso del backend
+comprueba cada minuto los meses pendientes y guarda los cortes en
+`finanza_corte_mensual`; tambien se materializan al consultarlos. Si el servidor
+estuvo apagado, reconstruye los cierres pendientes desde esas versiones, no desde
+los saldos actuales. Los meses sin cambios conservan los saldos anteriores. Los
+cortes guardados nunca se sobrescriben al editar o eliminar datos posteriormente.
+Las modificaciones retroactivas no reabren cortes; quedan en el estado vigente.
+La vista anual de un año terminado toma el saldo al cierre de diciembre, no la
+suma de saldos mensuales. La vista familiar exige pertenencia vigente y muestra
+los cortes individuales de los integrantes actuales.
+
+Los limites de mes usan la fecha/hora de MySQL (`CURRENT_DATE` y
+`CURRENT_TIMESTAMP`); configura una zona horaria coherente y no la cambies durante
+la operacion. Las versiones se fechan al ejecutar cada operacion dentro de su
+transaccion, no con la fecha contable capturada en el movimiento. Evita mantener
+transacciones manuales abiertas al atravesar un cambio de mes.
+
+Los meses anteriores a activar la funcion o crear el usuario se indican como
+**Sin corte historico**. Solo se ofrecen los totales de movimientos actualmente
+disponibles, identificados como no congelados; no se inventan saldos pasados.
+**Ahorro acumulado del año** suma aportaciones reales a planes desde enero hasta
+el cierre seleccionado (hasta el mes actual en vivo), sin incluir saldos
+arrastrados de años anteriores ni porcentajes sugeridos del presupuesto salarial.
+El **Ahorro total** sigue siendo el saldo acumulado de los planes.
+
+El borrado completo de informacion del usuario elimina tambien sus cortes y
+versiones financieras y reinicia el seguimiento. El historial crece con cada
+escritura; incluyelo en los respaldos y en la planificacion de espacio en MySQL.
+
 ### Cache y sincronizacion de apartados
 
 Aplica una sola vez `server/migrations/041-section-cache.sql` despues de la 040,

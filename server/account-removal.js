@@ -105,6 +105,24 @@ export async function removeAccountInformation(actorId, targetId, input, deleteA
       await queueStorageAccountRemoval(connection, targetId)
       await connection.execute('DELETE FROM usuario WHERE id = ?', [targetId])
     }
+    await connection.execute(
+      `DELETE budget FROM finanza_historial budget
+       INNER JOIN finanza_historial movement ON movement.entidad = 'movement'
+         AND budget.id_registro = movement.id_registro
+       WHERE budget.entidad = 'budget' AND (
+         JSON_UNQUOTE(JSON_EXTRACT(movement.datos, '$.userId')) = CAST(? AS CHAR)
+         OR JSON_UNQUOTE(JSON_EXTRACT(movement.datos, '$.recipientId')) = CAST(? AS CHAR))`,
+      [targetId, targetId],
+    )
+    await connection.execute(
+      `DELETE FROM finanza_historial WHERE
+         JSON_UNQUOTE(JSON_EXTRACT(datos, '$.userId')) = CAST(? AS CHAR)
+         OR JSON_UNQUOTE(JSON_EXTRACT(datos, '$.recipientId')) = CAST(? AS CHAR)`, [targetId, targetId],
+    )
+    await connection.execute('DELETE FROM finanza_corte_mensual WHERE id_usuario = ?', [targetId])
+    if (!deleteAccount) await connection.execute(
+      'UPDATE finanza_corte_config SET inicio = CURRENT_TIMESTAMP(6) WHERE id_usuario = ?', [targetId],
+    )
     await connection.commit()
   } catch (error) {
     await connection.rollback()

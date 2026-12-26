@@ -19,12 +19,30 @@ import { getCalendarData } from './calendar.js'
 import { createCategory, deleteCategory, updateCategory } from './categories.js'
 import { getFamilyTransferAccounts, getFamilyView } from './family-view.js'
 import { createLoan, deleteLoan, getLoans, updateLoan } from './loans.js'
+import { getMonthlyClose } from './monthly-close.js'
+import { getFamily } from '../../server/family.js'
 
 export async function handleFinanceRoute(request, response, url, { getUserId, readJson, sendJson }) {
   const route = `${request.method} ${url.pathname}`
   const view = url.searchParams.get('view')
   if (view && !['individual', 'family'].includes(view)) {
     throw Object.assign(new Error('Selecciona una vista válida.'), { statusCode: 400 })
+  }
+  if (route === 'GET /api/finance/monthly-close') {
+    const userId = await getUserId(request, response)
+    if (!userId) return true
+    const period = url.searchParams.get('period')
+    const scope = url.searchParams.get('scope') || 'month'
+    if (view === 'family') {
+      const { family } = await getFamily(userId)
+      if (!family) throw Object.assign(new Error('Ya no perteneces a una familia.'), { statusCode: 403 })
+      const members = []
+      for (const member of family.members) {
+        members.push({ name: member.name, ...(await getMonthlyClose(member.id, period, undefined, scope)) })
+      }
+      sendJson(response, 200, { period, status: 'family', members })
+    } else sendJson(response, 200, await getMonthlyClose(userId, period, undefined, scope))
+    return true
   }
   if (view === 'family') {
     const userId = await getUserId(request, response)
