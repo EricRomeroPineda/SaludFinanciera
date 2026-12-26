@@ -35,7 +35,9 @@ El borrado también está disponible dentro del negocio.
 **Eliminar negocio** consulta el saldo actual y muestra una
 confirmación irreversible en un modal de tonos rojos que pide escribir `aceptar`
 en minúsculas. El modal bloquea la interacción con el fondo; Cancelar o Escape lo cierra,
-excepto mientras se procesa el borrado. Hay dos opciones:
+excepto mientras se procesa el borrado. El botón de eliminación permanece deshabilitado
+hasta completar correctamente todos los campos y confirmaciones de la opción elegida;
+si se invalida un campo, vuelve a deshabilitarse. Hay dos opciones:
 transferir todo el saldo de la cuenta exclusiva a una cuenta personal de débito,
 nómina o efectivo y descargar un reporte, o eliminar sin conservar registros ni
 transferir el saldo. La transferencia registra un ingreso de cierre en la cuenta

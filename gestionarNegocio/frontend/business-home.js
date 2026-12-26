@@ -30,6 +30,7 @@ export class BusinessHome extends LitElement {
     imagePreview: { state: true },
     activeBusinessId: { state: true }, deletionPreview: { state: true },
     deletionMode: { state: true }, previewLoading: { state: true }, reportDownloaded: { state: true },
+    deletionValid: { state: true },
   }
 
   static styles = css`
@@ -119,6 +120,7 @@ export class BusinessHome extends LitElement {
     this.deletionMode = ''
     this.previewLoading = false
     this.reportDownloaded = false
+    this.deletionValid = false
   }
 
   connectedCallback() {
@@ -143,6 +145,15 @@ export class BusinessHome extends LitElement {
       const dialog = this.renderRoot.querySelector('.delete-modal')
       if (dialog && !dialog.open) dialog.showModal()
     }
+    if (this.deletionPreview) this.updateDeletionValidity()
+  }
+
+  updateDeletionValidity() {
+    const form = this.renderRoot.querySelector('.delete-modal form')
+    this.deletionValid = !this.saving && Boolean(this.deletionPreview)
+      && ['transfer', 'discard'].includes(this.deletionMode)
+      && (this.deletionMode !== 'transfer' || this.reportDownloaded)
+      && form?.checkValidity?.() === true
   }
 
   closeDeletion() {
@@ -261,6 +272,7 @@ export class BusinessHome extends LitElement {
     this.deletionPreview = null
     this.deletionMode = ''
     this.reportDownloaded = false
+    this.deletionValid = false
     this.error = ''
     this.notice = ''
     try {
@@ -310,6 +322,10 @@ export class BusinessHome extends LitElement {
   async confirmDeletion(event) {
     event.preventDefault()
     if (this.saving || !this.deletionPreview) return
+    if (event.currentTarget.checkValidity && !event.currentTarget.checkValidity()) {
+      event.currentTarget.reportValidity()
+      return
+    }
     const form = new FormData(event.currentTarget)
     if (form.get('confirm') !== 'on') {
       this.error = 'Confirma que entiendes las consecuencias de la eliminación.'
@@ -353,7 +369,8 @@ export class BusinessHome extends LitElement {
     return html`<dialog class="delete-modal" aria-labelledby="delete-business-heading"
       aria-describedby="delete-business-warning"
       @cancel=${(event) => { event.preventDefault(); this.closeDeletion() }}>
-      <form @submit=${this.confirmDeletion}>
+      <form @submit=${this.confirmDeletion}
+        @input=${this.updateDeletionValidity} @change=${this.updateDeletionValidity}>
       <h2 id="delete-business-heading">¿Seguro que quieres eliminar ${preview.name}?</h2>
       <p id="delete-business-warning" class="warning" role="alert">Esta acción es permanente. Se eliminarán el negocio,
         su imagen personalizada y ${preview.accountId ? 'el vínculo con tu cuenta personal.' : 'su cuenta exclusiva.'}
@@ -395,8 +412,7 @@ export class BusinessHome extends LitElement {
         <div class="actions">
           <button type="button" autofocus @click=${this.closeDeletion}>Cancelar</button>
           <button class="danger" type="submit"
-            ?disabled=${!this.deletionMode || (this.deletionMode === 'transfer'
-              && (!this.reportDownloaded || (!preview.accountId && !accounts.length)))}>
+            ?disabled=${this.saving || !this.deletionValid}>
             ${this.saving ? 'Eliminando…' : 'Eliminar definitivamente'}
           </button>
         </div>

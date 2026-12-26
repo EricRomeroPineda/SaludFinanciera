@@ -288,6 +288,35 @@ test('deletion confirmation uses a red native modal and focuses the safe cancel 
   assert.equal(home.deletionPreview, null)
 })
 
+test('permanent deletion is enabled only with a fully valid form and the required report', () => {
+  const home = new BusinessHome()
+  let valid = false
+  home.renderRoot = { querySelector: () => ({ checkValidity: () => valid }) }
+  home.deletionPreview = deletionPreview()
+  assert.equal(home.deletionValid, false)
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, false)
+  home.deletionMode = 'discard'
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, false)
+  valid = true
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, true)
+  valid = false
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, false)
+  valid = true
+  home.deletionMode = 'transfer'
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, false)
+  home.reportDownloaded = true
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, true)
+  home.saving = true
+  home.updateDeletionValidity()
+  assert.equal(home.deletionValid, false)
+})
+
 test('deletion preview bypasses cache and ignores a response after leaving the business', async (t) => {
   let finish
   t.mock.method(globalThis, 'fetch', async (path, options) => {
