@@ -96,22 +96,22 @@ export class FinanceMonthlyClose extends LitElement {
     if (result.status === 'live') return html`<slot></slot>`
     const prefix = this.scope === 'year' ? this.period.slice(0, 4) : this.period
     if (result.status !== 'closed') {
-      const activity = calculatePeriodActivity(this.dashboard?.activityByMonth || [], this.period, this.scope)
+      const activity = result.available?.activity
+      const movements = result.available?.movements || []
       return html`<section class="panel">
         <h2>${result.status === 'future' ? 'Periodo futuro' : 'Sin corte histórico'} · ${prefix}</h2>
         <p class="muted">No hay una fotografía guardada para este periodo. No se muestran saldos actuales como si fueran históricos.
           El registro de cortes comenzó el ${result.trackingSince} (hora de MySQL).</p>
-        ${result.status !== 'future' && !this.familyView ? html`<p>Movimientos disponibles actualmente:
-          ingresos ${money(activity.income)} · gastos ${money(activity.expenses)} · ahorro ${money(activity.investment)}.
-          Estos importes pueden cambiar si editas los movimientos; no son un corte cerrado.</p>` : ''}
+        ${result.status === 'missing' ? html`<p>Movimientos registrados actualmente: ${movements.length}.
+          Ingresos ${money(activity?.income)} · gastos ${money(activity?.expenses)} · ahorro ${money(activity?.investment)}.
+          Estos importes pueden cambiar si editas o eliminas movimientos; no son un corte cerrado.
+          Las cuentas, categorías y nombres relacionados muestran sus valores actuales, no los históricos.</p>` : ''}
       </section>
-      ${result.status === 'missing' && !this.familyView ? html`
-        <p class="muted">Solo se pueden listar los movimientos del periodo que sigan entre los últimos 250 registros actuales.
-          No constituyen un historial cerrado ni necesariamente completo.</p>
-        ${this.renderTable('Movimientos disponibles (sin corte)', (this.dashboard?.movements || [])
-          .filter((row) => row.date.startsWith(prefix)), [
-          ['date', 'Fecha'], ['description', 'Descripción'], ['category', 'Categoría'], ['amount', 'Importe', money],
-        ])}` : ''}`
+      ${result.status === 'missing' ? this.renderTable('Movimientos disponibles (sin corte)', movements, [
+        ['date', 'Fecha'], ['description', 'Descripción'], ['category', 'Categoría'],
+        ['originAccount', 'Origen'], ['destinationAccount', 'Destino'], ['planName', 'Plan'],
+        ['subscriptionName', 'Suscripción'], ['loanName', 'Préstamo'], ['amount', 'Importe', money],
+      ]) : ''}`
     }
     const close = result.close
     const closeDate = new Date(Number(close.period.slice(0, 4)), Number(close.period.slice(5, 7)), 0, 12)

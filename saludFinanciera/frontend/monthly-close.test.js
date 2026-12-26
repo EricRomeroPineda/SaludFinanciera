@@ -35,12 +35,31 @@ test('months without a real close never display current balances as historical f
     accounts: [{ name: 'Cuenta actual secreta', available: '987654.00' }],
     activityByMonth: [{ month: '2025-12', income: '10.00', expenses: '2.00', investment: '1.00' }],
   }
-  const markup = text(component.renderClose({ status: 'missing', trackingSince: '2026-12-26' }))
+  const markup = text(component.renderClose({ status: 'missing', trackingSince: '2026-12-26',
+    available: { movements: [{ date: '2025-12-04', description: 'Movimiento de diciembre', amount: '10.00' }],
+      activity: { income: '10.00', expenses: '2.00', investment: '1.00' } } }))
   assert.match(markup, /Sin corte histórico/)
   assert.match(markup, /no son un corte cerrado/)
   assert.match(markup, /\$10\.00/)
+  assert.match(markup, /Movimiento de diciembre/)
   assert.doesNotMatch(markup, /Cuenta actual secreta|987,654/)
   assert.match(text(component.renderClose({ status: 'live' })), /<slot>/)
+})
+
+test('older family views show each member’s surviving movements without historical balances', () => {
+  const component = new FinanceMonthlyClose()
+  component.period = '2026-11'
+  component.resultKey = '2026-11|month|true'
+  component.familyView = true
+  component.loading = false
+  component.result = { status: 'family', members: [{ name: 'Integrante', status: 'missing',
+    trackingSince: '2026-12-26', available: { movements: [
+      { date: '2026-11-11', description: 'Movimiento familiar', amount: '15.00' },
+    ], activity: { income: '15.00', expenses: '0.00', investment: '0.00' } } }] }
+  const markup = text(component.render())
+  assert.match(markup, /Integrante|Movimiento familiar/)
+  assert.match(markup, /Movimiento familiar/)
+  assert.doesNotMatch(markup, /<slot>|Saldo disponible al cierre/)
 })
 
 test('switching months does not show the old response under a new period', async (t) => {

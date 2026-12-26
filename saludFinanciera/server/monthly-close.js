@@ -1,12 +1,60 @@
 import { pool } from '../../server/db.js'
 import { invalid } from './validation.js'
 import { buildFinancialClose } from '../monthly-close.js'
+import { movementSharingFields, describeSharedMovement } from './movement-sharing.js'
 
 const parse = (value) => Buffer.isBuffer(value) ? JSON.parse(value.toString('utf8'))
   : typeof value === 'string' ? JSON.parse(value) : value
 const clockQuery = `SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m') AS currentMonth,
   DATE_FORMAT(inicio, '%Y-%m') AS firstMonth, DATE_FORMAT(inicio, '%Y-%m-%d %H:%i:%s.%f') AS trackingSince
   FROM finanza_corte_config WHERE id_usuario = ?`
+
+async function getAvailableHistory(userId, period, scope, database) {
+  const start = scope === 'year' ? `${period.slice(0, 4)}-01-01` : `${period}-01`
+  const [year, month] = period.split('-').map(Number)
+  const end = scope === 'year' ? `${year + 1}-01-01`
+    : month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`
+  const [movements] = await database.execute(
+    `SELECT m.id, m.monto AS amount, m.descripcion AS description, ${movementSharingFields},
+            DATE_FORMAT(m.fecha, '%Y-%m-%d') AS date,
+            cat.nombre AS category, cat.tipo AS categoryType,
+            m.id_categoria AS categoryId, m.id_plan_futuro AS planId,
+            m.id_suscripcion AS subscriptionId, m.id_prestamo AS loanId,
+            m.clase_prestamo AS loanKind, m.id_cuenta_origen AS originAccountId,
+            m.id_cuenta_destino AS destinationAccountId,
+            origin.nombre AS originAccount, destination.nombre AS destinationAccount,
+            plan.nombre AS planName, sub.nombre AS subscriptionName, loan.persona AS loanName
+     FROM movimiento AS m
+     LEFT JOIN categorias AS cat ON cat.id = m.id_categoria
+     LEFT JOIN cuenta AS origin ON origin.id = m.id_cuenta_origen AND origin.id_usuario = m.id_usuario
+     LEFT JOIN cuenta AS destination ON destination.id = m.id_cuenta_destino
+       AND destination.id_usuario = COALESCE(m.id_usuario_destino, m.id_usuario)
+     LEFT JOIN plan_futuro AS plan ON plan.id = m.id_plan_futuro AND plan.id_usuario = m.id_usuario
+     LEFT JOIN suscripciones AS sub ON sub.id = m.id_suscripcion AND sub.id_usuario = m.id_usuario
+     LEFT JOIN prestamo AS loan ON loan.id = m.id_prestamo AND loan.id_usuario = m.id_usuario
+     WHERE (m.id_usuario = ? OR m.id_usuario_destino = ?) AND m.fecha >= ? AND m.fecha < ?
+     ORDER BY m.fecha DESC, m.id DESC`,
+    [userId, userId, start, end],
+  )
+  const [totals] = await database.execute(
+    `SELECT
+       COALESCE(SUM(CASE WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL
+         AND (cat.tipo = 'ingreso' OR (m.id_cuenta_origen IS NULL AND m.id_cuenta_destino IS NOT NULL))
+         THEN m.monto ELSE 0 END), 0) AS income,
+       COALESCE(SUM(CASE WHEN m.archivo_familiar IS NULL AND m.id_prestamo IS NULL
+         AND m.id_plan_futuro IS NULL
+         AND (cat.tipo = 'gasto' OR (m.id_cuenta_origen IS NOT NULL AND m.id_cuenta_destino IS NULL))
+         THEN m.monto ELSE 0 END), 0) AS expenses,
+       COALESCE(SUM(CASE WHEN m.id_plan_futuro IS NOT NULL AND m.id_prestamo IS NULL
+         AND m.id_cuenta_origen IS NOT NULL AND m.id_cuenta_destino IS NULL
+         THEN m.monto ELSE 0 END), 0) AS investment
+     FROM movimiento AS m
+     LEFT JOIN categorias AS cat ON cat.id = m.id_categoria
+     WHERE m.id_usuario = ? AND m.fecha >= ? AND m.fecha < ?`,
+    [userId, start, end],
+  )
+  return { movements: movements.map((row) => describeSharedMovement(row, userId)), activity: totals[0] }
+}
 
 export async function getMonthlyClose(userId, period, database = pool, scope = 'month') {
   if (!/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(period || '')) throw invalid('Selecciona un mes válido.')
@@ -19,7 +67,9 @@ export async function getMonthlyClose(userId, period, database = pool, scope = '
   }
   const metadata = { period, currentMonth: clock[0].currentMonth, trackingSince: clock[0].trackingSince }
   if (period >= metadata.currentMonth) return { ...metadata, status: period === metadata.currentMonth ? 'live' : 'future' }
-  if (period < clock[0].firstMonth) return { ...metadata, status: 'missing' }
+  if (period < clock[0].firstMonth) {
+    return { ...metadata, status: 'missing', available: await getAvailableHistory(userId, period, scope, database) }
+  }
   const [existing] = await database.execute(
     'SELECT datos FROM finanza_corte_mensual WHERE id_usuario = ? AND periodo = ?', [userId, period],
   )

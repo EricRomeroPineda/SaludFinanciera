@@ -89,8 +89,13 @@ transaccion, no con la fecha contable capturada en el movimiento. Evita mantener
 transacciones manuales abiertas al atravesar un cambio de mes.
 
 Los meses anteriores a activar la funcion o crear el usuario se indican como
-**Sin corte historico**. Solo se ofrecen los totales de movimientos actualmente
-disponibles, identificados como no congelados; no se inventan saldos pasados.
+**Sin corte historico**. Se consultan directamente todos los movimientos del
+mes o año que aun esten registrados (sin el limite de 250 del panorama), incluso
+en la vista familiar autorizada, y se calculan sus totales actuales de ingresos,
+gastos y ahorro. Es informacion variable: ediciones, eliminaciones y registros
+retroactivos cambian el resultado; los nombres relacionados pueden reflejar su
+estado actual. No es un cierre guardado y no se inventan saldos pasados. Esta
+consulta no requiere SQL ni una nueva migracion.
 **Ahorro acumulado del año** suma aportaciones reales a planes desde enero hasta
 el cierre seleccionado (hasta el mes actual en vivo), sin incluir saldos
 arrastrados de años anteriores ni porcentajes sugeridos del presupuesto salarial.

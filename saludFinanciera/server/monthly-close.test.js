@@ -9,7 +9,9 @@ after(() => pool.end())
 function database(changes = {}) {
   const state = {
     currentMonth: '2027-02', firstMonth: '2026-12', saved: null, queries: [],
-    committed: false, rolledBack: false, history: [], ...changes,
+    committed: false, rolledBack: false, history: [], availableMovements: [], availableActivity: {
+      income: '0.00', expenses: '0.00', investment: '0.00',
+    }, ...changes,
   }
   const execute = async (sql, params = []) => {
     state.queries.push({ sql, params })
@@ -17,6 +19,12 @@ function database(changes = {}) {
     if (sql.includes('FROM finanza_corte_config')) {
       assert.deepEqual(params, [7])
       return [[{ currentMonth: state.currentMonth, firstMonth: state.firstMonth, trackingSince: '2026-12-26 16:00:00' }]]
+    }
+    if (sql.includes('FROM movimiento AS m') && sql.includes('ORDER BY m.fecha DESC')) {
+      return [state.availableMovements]
+    }
+    if (sql.includes('FROM movimiento AS m') && sql.includes('SUM(CASE')) {
+      return [[state.availableActivity]]
     }
     if (sql.startsWith('SELECT datos FROM finanza_corte_mensual')) return [state.saved ? [{ datos: state.saved }] : []]
     if (sql.includes('FROM cache_apartado_version')) return [[{ apartado: 'finance' }]]
@@ -48,7 +56,44 @@ test('current months remain live, previous unavailable months are explicit, and 
     assert.equal(result.status, status)
     assert.equal(result.close, undefined)
   }
-  assert.equal(db.state.queries.length, 3)
+  assert.equal(db.state.queries.length, 5)
+})
+
+test('pre-activation months retrieve every surviving movement and owner totals without saving a fake close', async () => {
+  const db = database({ availableMovements: [
+    { id: 1, movementOwnerId: 7, amount: '20.00', date: '2026-11-05', description: 'Ingreso noviembre' },
+    { id: 2, movementOwnerId: 8, recipientUserId: 7, amount: '10.00', date: '2026-11-01',
+      description: 'Transferencia recibida', originAccount: 'Origen', destinationAccount: 'Destino',
+      senderName: 'Integrante', recipientName: 'Propietario' },
+  ], availableActivity: { income: '20.00', expenses: '0.00', investment: '0.00' } })
+  const result = await getMonthlyClose(7, '2026-11', db)
+  assert.equal(result.status, 'missing')
+  assert.equal(result.close, undefined)
+  assert.equal(result.available.movements.length, 2)
+  assert.match(result.available.movements[1].originAccount, /Integrante/)
+  assert.equal(result.available.activity.income, '20.00')
+  const queries = db.state.queries.filter(({ sql }) => sql.includes('FROM movimiento AS m'))
+  assert.equal(queries.length, 2)
+  assert.deepEqual(queries[0].params, [7, 7, '2026-11-01', '2026-12-01'])
+  assert.deepEqual(queries[1].params, [7, '2026-11-01', '2026-12-01'])
+  assert.doesNotMatch(queries[0].sql, /LIMIT 250/)
+  assert.match(queries[0].sql, /m\.id_usuario = \? OR m\.id_usuario_destino = \?/)
+  assert.match(queries[1].sql, /m\.id_usuario = \?/)
+  assert.match(queries[1].sql, /m\.archivo_familiar IS NULL/)
+  assert.match(queries[1].sql, /m\.id_prestamo IS NULL/)
+  assert.equal(db.state.queries.some(({ sql }) => sql.startsWith('INSERT INTO finanza_corte_mensual')), false)
+  db.state.availableActivity.income = '35.00'
+  assert.equal((await getMonthlyClose(7, '2026-11', db)).available.activity.income, '35.00')
+})
+
+test('older annual view queries all months in the selected year without carrying over the next year', async () => {
+  const db = database({ firstMonth: '2027-01' })
+  const result = await getMonthlyClose(7, '2026-04', db, 'year')
+  assert.equal(result.status, 'missing')
+  assert.equal(result.period, '2026-12')
+  const queries = db.state.queries.filter(({ sql }) => sql.includes('FROM movimiento AS m'))
+  assert.deepEqual(queries[0].params, [7, 7, '2026-01-01', '2027-01-01'])
+  assert.deepEqual(queries[1].params, [7, '2026-01-01', '2027-01-01'])
 })
 
 test('annual views use December for a completed year and the current month for the running year', async () => {
