@@ -129,12 +129,23 @@ y los cambios descargan datos normalmente. Una segunda comprobacion evita guarda
 respuestas si hubo cambios durante la descarga. No hay modo sin conexion ni
 localStorage: los fallos se muestran y cerrar sesion limpia toda la cache.
 
-Mientras la pagina esta visible se comprueba cada 15 segundos, tambien al volver
-a la ventana. Los apartados abiertos recargan sus datos sin desmontar formularios;
-si estan guardando se pospone la sincronizacion. Una expiracion por minuto cubre
-fechas y metadatos externos a MySQL. Las escrituras invalidan la cache incluso
-cuando su respuesta es incierta. No se cachean autenticacion, enlaces compartidos,
-consultas de IA ni temporizadores con hora del servidor.
+El navegador mantiene un canal de eventos SSE autenticado. Al guardar datos por
+la API, el servidor avisa solamente a otras sesiones conectadas del mismo usuario;
+ellas verifican versiones y actualizan el apartado afectado, sin recargar la pagina.
+No se identifica el dispositivo por huella y no se envian datos financieros por
+el canal. El backend revisa periodicamente la sesion del canal y lo cierra al
+perder validez. Los triggers de MySQL siguen invalidando las versiones de todos
+los usuarios del apartado para cubrir accesos familiares, escrituras directas a
+la base y otros procesos: se detectan al volver a la ventana o con la comprobacion
+de respaldo cada cinco minutos (en un cambio externo puede tardar hasta ese
+intervalo). Los tokens caducan diariamente para los calculos por fecha; ya no
+provocan actualizaciones cada minuto. El panorama financiero conserva su contenido
+mientras actualiza los datos en segundo plano. Los apartados abiertos respetan
+los formularios en edicion; las escrituras locales invalidan la cache incluso
+cuando su respuesta es incierta. El canal SSE requiere que el proxy no almacene
+en cache ni interrumpa `/api/cache/events`; si no conecta, sigue funcionando
+el respaldo. No se cachean autenticacion, enlaces compartidos, consultas de IA
+ni temporizadores con hora del servidor.
 Las imagenes de perfil, fondos, tarjetas y catalogo usan cache privada con ETag:
 se comprueban sesion, permisos y referencia vigente antes de responder 304.
 No se descargan otra vez sus bytes si siguen iguales. El contenido privado de

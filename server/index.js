@@ -32,7 +32,7 @@ import { startCalendarWhatsAppNotifier } from '../saludFinanciera/server/calenda
 import { processLoanWhatsAppAutomatic } from '../saludFinanciera/server/loan-whatsapp-notification.js'
 import { handleWhatsAppWebhook } from './whatsapp-webhook.js'
 import { handleBusinessRoute } from '../gestionarNegocio/server/routes.js'
-import { handleCacheVersionRoute } from './cache-versions.js'
+import { handleCacheVersionRoute, publishCacheChange } from './cache-versions.js'
 import { startMonthlyCloseWorker } from '../saludFinanciera/server/monthly-close.js'
 import { logGeminiConfiguration } from './gemini.js'
 
@@ -91,9 +91,17 @@ export const server = createServer(async (request, response) => {
   const route = `${request.method} ${url.pathname}`
 
   try {
+    if (url.pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+      && !['/api/ajo', '/api/ajo/advice', '/api/ajo/monthly-rating', '/api/ajo/receipt-ocr',
+        '/api/admin/card-catalog/preview'].includes(url.pathname)) {
+      const actorId = await getSessionUserId(request)
+      if (actorId) response.once('finish', () => {
+        if (response.statusCode >= 200 && response.statusCode < 300) publishCacheChange(actorId, url.pathname)
+      })
+    }
     if (await handleWhatsAppWebhook(request, response, url, { readJson, sendJson })) return
     if (await handleProfilePhotoRoute(request, response, url, { getUserId, sendJson })) return
-    if (await handleCacheVersionRoute(request, response, url, { getUserId, sendJson })) return
+    if (await handleCacheVersionRoute(request, response, url, { getUserId, sendJson, validateSession: getSessionUserId })) return
     if (await handleBackgroundRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleEmailRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (route === 'GET /api/health/db') {

@@ -103,7 +103,7 @@ test('a delayed authentication failure from an old session cannot stop the new s
   assert.equal((await checkApiCacheVersions()).userId, 8)
 })
 
-test('automatic checks run at fifteen seconds, refresh changed sections and stop on logout', async (t) => {
+test('fallback checks run every five minutes, refresh changed sections and stop on logout', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
   const state = setup(t)
   await checkApiCacheVersions()
@@ -111,7 +111,7 @@ test('automatic checks run at fifteen seconds, refresh changed sections and stop
   const stop = watchApiCache(['business'], () => { refreshed++ })
   t.after(stop)
   state.versions.business = 'v2'
-  t.mock.timers.tick(14999)
+  t.mock.timers.tick(299999)
   assert.equal(state.calls.length, 1)
   t.mock.timers.tick(1)
   await checkApiCacheVersions()
@@ -120,8 +120,38 @@ test('automatic checks run at fifteen seconds, refresh changed sections and stop
   assert.equal(refreshed, 1)
   stopApiCache()
   const count = state.calls.length
-  t.mock.timers.tick(15000)
+  t.mock.timers.tick(300000)
   assert.equal(state.calls.length, count)
+})
+
+test('browser event stream checks only changed versions and closes at session end', async (t) => {
+  stopApiCache()
+  const original = globalThis.EventSource
+  const channels = []
+  globalThis.EventSource = class {
+    constructor(url) { this.url = url; this.listeners = new Map(); this.closed = false; channels.push(this) }
+    addEventListener(name, callback) { this.listeners.set(name, callback) }
+    emit(name, data) { this.listeners.get(name)?.({ data: JSON.stringify(data) }) }
+    close() { this.closed = true }
+  }
+  t.after(() => {
+    stopApiCache()
+    if (original === undefined) delete globalThis.EventSource
+    else globalThis.EventSource = original
+  })
+  const state = setup(t)
+  assert.equal(channels[0].url, '/api/cache/events')
+  await checkApiCacheVersions()
+  let refreshed = 0
+  const stop = watchApiCache(['finance'], () => { refreshed++ })
+  t.after(stop)
+  state.versions.finance = 'v2'
+  channels[0].emit('change', { sections: ['finance'] })
+  await checkApiCacheVersions()
+  await new Promise((resolve) => setTimeout(resolve, 210))
+  assert.equal(refreshed, 1)
+  stopApiCache()
+  assert.equal(channels[0].closed, true)
 })
 
 test('editing forms defer refresh without discarding their drafts', async (t) => {

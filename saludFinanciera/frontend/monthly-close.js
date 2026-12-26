@@ -53,12 +53,14 @@ export class FinanceMonthlyClose extends LitElement {
     const version = this.version = (this.version || 0) + 1
     this.loading = true
     this.error = ''
-    this.result = null
     this.resultKey = key
     try {
       const result = await apiRequest(`/api/finance/monthly-close?period=${this.period}&scope=${this.scope}${this.familyView ? '&view=family' : ''}`,
         { cache: 'no-store' })
-      if (version === this.version) this.result = result
+      if (version === this.version) {
+        this.result = result
+        this.displayKey = key
+      }
     } catch (error) {
       if (version === this.version) this.error = error.message
     } finally {
@@ -179,7 +181,8 @@ export class FinanceMonthlyClose extends LitElement {
   }
 
   render() {
-    if (this.loading || this.resultKey !== `${this.period}|${this.scope}|${this.familyView}`) {
+    if (this.resultKey !== `${this.period}|${this.scope}|${this.familyView}`
+      || (this.loading && this.displayKey !== this.resultKey)) {
       return html`<p role="status">Consultando corte mensual…</p>`
     }
     if (this.error) return html`<p class="error" role="alert">${this.error}</p>

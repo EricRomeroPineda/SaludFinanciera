@@ -6,6 +6,7 @@ let generation = 0
 let versions = null
 let checking = null
 let timer = null
+let events = null
 
 export function apiCacheSection(path) {
   const url = new URL(path, 'http://localhost')
@@ -38,6 +39,8 @@ export function stopApiCache() {
   entries.clear()
   clearInterval(timer)
   timer = null
+  events?.close()
+  events = null
   globalThis.removeEventListener?.('focus', checkOnFocus)
   globalThis.document?.removeEventListener('visibilitychange', checkOnFocus)
 }
@@ -54,9 +57,25 @@ export function startApiCache(id) {
   if (userId === id) return
   stopApiCache()
   userId = id
-  timer = setInterval(checkOnFocus, 15000)
+  timer = setInterval(checkOnFocus, 300000)
   globalThis.addEventListener?.('focus', checkOnFocus)
   globalThis.document?.addEventListener('visibilitychange', checkOnFocus)
+  if (typeof EventSource !== 'undefined') {
+    events = new EventSource('/api/cache/events')
+    events.addEventListener('open', checkOnFocus)
+    events.addEventListener('change', (event) => {
+      try {
+        const changed = JSON.parse(event.data).sections
+        if (!Array.isArray(changed) || !changed.length || changed.some((section) => !sections.includes(section))) {
+          throw new Error('El aviso de sincronización no es válido.')
+        }
+        if (checking) void checking.then(checkOnFocus, checkOnFocus)
+        else checkOnFocus()
+      } catch (error) {
+        reportCheckError(error)
+      }
+    })
+  }
 }
 
 export async function checkApiCacheVersions() {

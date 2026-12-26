@@ -59,6 +59,7 @@ test('older family views show each member’s surviving movements without histor
   const component = new FinanceMonthlyClose()
   component.period = '2026-11'
   component.resultKey = '2026-11|month|true'
+  component.displayKey = component.resultKey
   component.familyView = true
   component.loading = false
   component.result = { status: 'family', members: [{ name: 'Integrante', status: 'missing',
@@ -87,6 +88,29 @@ test('switching months does not show the old response under a new period', async
   assert.equal(component.result.status, 'live')
   assert.match(text(component.render()), /<slot>/)
   assert.ok(pending[1].path.includes('period=2027-01&scope=month'))
+})
+
+test('refreshing the same month keeps its panorama visible while newer data loads', async (t) => {
+  let release
+  t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { release = resolve }))
+  const component = new FinanceMonthlyClose()
+  component.period = '2026-11'
+  component.resultKey = '2026-11|month|false'
+  component.displayKey = component.resultKey
+  component.loading = false
+  component.result = { status: 'missing', trackingSince: '2026-12-26', available: {
+    movements: [{ date: '2026-11-05', description: 'Movimiento anterior', amount: '10.00' }],
+    activity: { income: '10.00', expenses: '0.00', investment: '0.00' },
+  } }
+  const refresh = component.load()
+  assert.match(text(component.render()), /Movimiento anterior/)
+  assert.doesNotMatch(text(component.render()), /Consultando corte mensual/)
+  release(new Response(JSON.stringify({ status: 'missing', trackingSince: '2026-12-26', available: {
+    movements: [{ date: '2026-11-09', description: 'Movimiento nuevo', amount: '20.00' }],
+    activity: { income: '20.00', expenses: '0.00', investment: '0.00' },
+  } })))
+  await refresh
+  assert.match(text(component.render()), /Movimiento nuevo/)
 })
 
 test('failed close queries expose errors instead of falling back to current balances', async (t) => {

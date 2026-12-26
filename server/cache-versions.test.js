@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
 import { pool } from './db.js'
-import { cacheSections, getCacheVersions, handleCacheVersionRoute } from './cache-versions.js'
+import { cacheSections, getCacheVersions, handleCacheVersionRoute, publishCacheChange, changedSections } from './cache-versions.js'
 import { sendPrivateImage } from './private-image-response.js'
 
-test('versions are opaque, user-scoped, expire by minute and reflect section changes', async (t) => {
+test('versions are opaque, user-scoped, expire by day and reflect section changes', async (t) => {
   const secret = process.env.SESSION_SECRET
   process.env.SESSION_SECRET = 'cache-test-secret'
   t.after(() => {
@@ -22,7 +23,7 @@ test('versions are opaque, user-scoped, expire by minute and reflect section cha
   assert.match(first.versions.finance, /^[a-f0-9]{64}$/)
   assert.deepEqual(await getCacheVersions(7, 61000), first)
   assert.notEqual((await getCacheVersions(8, 60000)).versions.finance, first.versions.finance)
-  assert.notEqual((await getCacheVersions(7, 120000)).versions.finance, first.versions.finance)
+  assert.notEqual((await getCacheVersions(7, 86400000)).versions.finance, first.versions.finance)
   rows.find((row) => row.apartado === 'finance').version = '2'
   const next = await getCacheVersions(7, 60000)
   assert.notEqual(next.versions.finance, first.versions.finance)
@@ -37,6 +38,34 @@ test('cache version endpoint authenticates before reading the table and fails fo
   }), true)
   t.mock.method(pool, 'execute', async () => [[]])
   await assert.rejects(getCacheVersions(7), /migración 041/)
+})
+
+test('event stream notifies only active sessions of the same user and closes on disconnect', async () => {
+  const connect = async (id) => {
+    const response = new EventEmitter()
+    response.chunks = []
+    response.writeHead = (status, headers) => {
+      assert.equal(status, 200)
+      assert.equal(headers['Content-Type'], 'text/event-stream; charset=utf-8')
+      assert.equal(headers['Cache-Control'], 'no-store')
+    }
+    response.write = (chunk) => response.chunks.push(chunk)
+    const request = { method: 'GET' }
+    assert.equal(await handleCacheVersionRoute(request, response, new URL('http://localhost/api/cache/events'), {
+      getUserId: async () => id, validateSession: async () => id, sendJson: () => assert.fail('JSON not expected'),
+    }), true)
+    return response
+  }
+  const first = await connect(7)
+  const other = await connect(8)
+  publishCacheChange(7, '/api/movements')
+  assert.match(first.chunks.join(''), /event: change.*\n?data: .*finance/s)
+  assert.doesNotMatch(other.chunks.join(''), /event: change/)
+  first.emit('close')
+  publishCacheChange(7, '/api/businesses')
+  assert.equal(first.chunks.filter((chunk) => chunk.includes('event: change')).length, 1)
+  other.emit('close')
+  assert.deepEqual(changedSections('/api/storage/files'), ['storage'])
 })
 
 test('private images revalidate with ETag and avoid retransmission of unchanged bytes', () => {

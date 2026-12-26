@@ -162,7 +162,7 @@ class SaludFinanciera extends LitElement {
       if (this.submitting || this.loading || this.showAccountForm || this.showMovementForm
         || this.showPlanForm || this.showCategoryForm || this.paymentAmountCard) return false
       await this.loadFamilyAvailability()
-      await this.loadDashboard()
+      await this.refreshDashboard()
     }, this)
     this.loadDashboard()
     this.loadFamilyAvailability()
