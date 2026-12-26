@@ -11,6 +11,7 @@ const records = {
   account: { table: 'cuenta', name: 'r.nombre', type: 'r.tipo' },
   plan: { table: 'plan_futuro', name: 'r.nombre', type: "'plan'" },
   subscription: { table: 'suscripciones', name: 'r.nombre', type: 'r.tipo' },
+  business: { table: 'negocio', name: 'r.nombre', type: "'business'" },
   loan: { table: 'prestamo', name: 'c.nombre', type: 'c.tipo',
     join: 'LEFT JOIN cuenta c ON c.id = r.id_cuenta AND c.id_usuario = r.id_usuario' },
 }
@@ -21,12 +22,12 @@ async function authorize(connection, userId, relation, id, write = false) {
   const [rows] = await connection.execute(
     `SELECT r.id_usuario AS ownerId, ${record.name} AS name, ${record.type} AS type
      FROM ${record.table} r ${record.join || ''}
-     WHERE r.id = ? AND (r.id_usuario = ?${write ? '' : ` OR EXISTS (
+     WHERE r.id = ? AND (r.id_usuario = ?${write || relation === 'business' ? '' : ` OR EXISTS (
        SELECT 1 FROM familia_integrante viewer
        INNER JOIN familia_integrante owner ON owner.id_familia = viewer.id_familia
        WHERE viewer.id_usuario = ? AND owner.id_usuario = r.id_usuario
      )`})${write ? ' FOR UPDATE' : ''}`,
-    write ? [id, userId] : [id, userId, userId],
+    write || relation === 'business' ? [id, userId] : [id, userId, userId],
   )
   if (!rows.length) throw invalid('No se encontró el registro o no tienes permiso para consultar su imagen.', 404)
   return rows[0]
@@ -65,7 +66,7 @@ export async function getRecordImageInfo(userId, relation, id, familyView = fals
       throw invalid('No se pudo leer la imagen personal. Revisa el archivo y los permisos del servidor.', 503)
     }
   }
-  const rule = !custom && record.name && record.type
+  const rule = relation !== 'business' && !custom && record.name && record.type
     ? resolveCardRule(await getCatalogRules(), record.name, record.type) : null
   return {
     imageUrl: custom ? recordImageUrl(relation, id, custom) : rule ? catalogImageUrl(rule) : null,
@@ -151,7 +152,7 @@ export async function deleteRecordImage(userId, relation, id) {
 }
 
 export async function handleRecordImageRoute(request, response, url, { getUserId, sendJson }) {
-  const match = /^\/api\/record-images\/(account|plan|subscription|loan)\/([1-9]\d*)(?:\/([a-f0-9-]{36}\.webp))?$/.exec(url.pathname)
+  const match = /^\/api\/record-images\/(account|plan|subscription|loan|business)\/([1-9]\d*)(?:\/([a-f0-9-]{36}\.webp))?$/.exec(url.pathname)
   if (!match || !['GET', 'HEAD', 'POST', 'DELETE'].includes(request.method)) return false
   const [, relation, idText, filename] = match
   const userId = await getUserId(request, response)

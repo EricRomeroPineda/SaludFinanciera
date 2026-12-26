@@ -140,7 +140,8 @@ class CardCatalogImage extends LitElement {
   async restoreImage() {
     if (!this.canEdit || this.readOnly) throw new Error('No tienes permiso para modificar esta imagen.')
     const result = await apiRequest(`/api/record-images/${this.relation}/${this.recordId}`, { method: 'DELETE' })
-    this.notice = result.warning || 'Se restauró la imagen del administrador.'
+    this.notice = result.warning || (this.relation === 'business'
+      ? 'Se restauró el icono predeterminado.' : 'Se restauró la imagen del administrador.')
     globalThis.dispatchEvent?.(new CustomEvent('record-image-changed', {
       detail: { relation: this.relation, id: this.recordId },
     }))
@@ -173,6 +174,7 @@ class CardCatalogImage extends LitElement {
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
       ${this.canEdit && !this.readOnly ? html`<photo-editor variant="card" .label=${this.name} .src=${this.loaded ? this.source : ''}
         .initialShape=${this.shape}
+        .restoreLabel=${this.relation === 'business' ? 'Usar icono predeterminado' : ''}
         .savePhoto=${(blob) => this.saveImage(blob)}
         .restorePhoto=${this.custom ? () => this.restoreImage() : null}
         @click=${(event) => event.stopPropagation()}></photo-editor>` : ''}

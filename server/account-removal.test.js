@@ -72,7 +72,7 @@ test('clearing data preserves login and profile, dissolves/unlinks family and re
   assert.deepEqual(result, { ok: true, deleted: false, warning: '' })
   assert.ok(state.committed && state.released && !state.rolledBack)
   const sql = state.statements.map(([query]) => query).join('\n')
-  for (const table of ['movimiento', 'calendario_whatsapp_envio', 'categorias', 'prestamo', 'plan_futuro', 'suscripciones', 'cuenta', 'usuario_enlace_correo', 'usuario_imagen_registro']) {
+  for (const table of ['movimiento', 'calendario_whatsapp_envio', 'categorias', 'prestamo', 'plan_futuro', 'suscripciones', 'negocio', 'cuenta', 'usuario_enlace_correo', 'usuario_imagen_registro']) {
     assert.ok(sql.includes(`DELETE FROM ${table} WHERE id_usuario = ?`))
   }
   assert.ok(sql.includes('DELETE FROM familia WHERE id_creador = ?'))
@@ -84,6 +84,7 @@ test('clearing data preserves login and profile, dissolves/unlinks family and re
   assert.ok(state.statements.filter(([query]) => query.startsWith('DELETE FROM')).every(([, params]) => params[0] === 6))
   assert.equal(state.statements.filter(([query]) => query.includes("VALUES ('perfil'")).length, 0)
   assert.match(sql, /SELECT 'tarjeta', archivo FROM usuario_imagen_registro WHERE id_usuario = \?/)
+  assert.ok(sql.indexOf('DELETE FROM negocio WHERE') < sql.indexOf('DELETE FROM cuenta WHERE'))
 })
 
 test('permanent account deletion queues its background photo before removing the settings and user', async (t) => {

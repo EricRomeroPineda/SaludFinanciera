@@ -97,6 +97,14 @@ test('card editor keeps the profile tools, uses square cropping and previews the
   assert.match(text(methods.render.call({ zoom: 1 })), /Ajustar foto de perfil/)
 })
 
+test('business images can restore their default icon without referring to the admin catalogue', () => {
+  const markup = text(methods.render.call({
+    variant: 'card', label: 'Mi negocio', zoom: 1, restorePhoto() {}, restoreLabel: 'Usar icono predeterminado',
+  }))
+  assert.match(markup, /Usar icono predeterminado/)
+  assert.doesNotMatch(markup, /Usar imagen del administrador/)
+})
+
 test('failed card uploads keep the adjustment open for retry and do not emit profile events', async () => {
   const blob = new Blob(['webp'], { type: 'image/webp' })
   let closed = false

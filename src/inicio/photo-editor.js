@@ -6,7 +6,7 @@ class PhotoEditor extends LitElement {
     src: {}, source: { state: true }, error: { state: true }, busy: { state: true },
     zoom: { state: true }, angle: { state: true }, flipX: { state: true }, flipY: { state: true },
     positionX: { state: true }, positionY: { state: true },
-    variant: {}, label: {}, savePhoto: { attribute: false }, restorePhoto: { attribute: false },
+    variant: {}, label: {}, restoreLabel: {}, savePhoto: { attribute: false }, restorePhoto: { attribute: false },
     initialShape: {}, shape: { state: true },
   }
 
@@ -257,7 +257,7 @@ class PhotoEditor extends LitElement {
       <div class="actions">
         <button type="button" ?disabled=${card && this.busy} @click=${() => this.renderRoot.querySelector('dialog').close()}>Cancelar</button>
         ${card && this.restorePhoto ? html`<button type="button" ?disabled=${this.busy}
-          @click=${this.restore}>Usar imagen del administrador</button>` : ''}
+          @click=${this.restore}>${this.restoreLabel || 'Usar imagen del administrador'}</button>` : ''}
         <button class="apply" type="button" ?disabled=${!this.source || this.busy} @click=${this.apply}>
           ${card ? this.busy ? 'Guardando…' : 'Guardar imagen' : 'Aplicar foto'}
         </button>

@@ -31,6 +31,7 @@ import { handleStorageRoute } from '../almacenamiento/server/routes.js'
 import { startCalendarWhatsAppNotifier } from '../saludFinanciera/server/calendar-whatsapp.js'
 import { processLoanWhatsAppAutomatic } from '../saludFinanciera/server/loan-whatsapp-notification.js'
 import { handleWhatsAppWebhook } from './whatsapp-webhook.js'
+import { handleBusinessRoute } from '../gestionarNegocio/server/routes.js'
 
 const port = Number(process.env.API_PORT || 3001)
 const host = process.env.API_HOST || '127.0.0.1'
@@ -171,6 +172,7 @@ export const server = createServer(async (request, response) => {
     if (await handleUserRolesRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleCardCatalogRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleRecordImageRoute(request, response, url, { getUserId, sendJson })) return
+    if (await handleBusinessRoute(request, response, url, { getUserId, readJson, sendJson })) return
     if (await handleGoogleCalendarRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleEvidenceRoute(request, response, url, { getUserId, sendJson })) return
     if (await handleMomentumRoute(request, response, url, { getUserId, readJson, sendJson })) return

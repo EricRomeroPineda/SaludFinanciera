@@ -1,5 +1,29 @@
 # Salud Financiera
 
+## Gestionar tu negocio
+
+El apartado activo empieza vacío. **Agregar negocio** registra el nombre, el tipo
+(**Inversión clásica** o **Punto de venta**) y pregunta dónde controlar el dinero:
+una **cuenta exclusiva del negocio**, con saldo inicial cero y separada de las
+cuentas personales, o una **cuenta del usuario**, elegida explícitamente. Vincular
+una cuenta no mueve dinero; en ese caso se muestra el saldo de esa cuenta, no un
+saldo independiente. Todavía no se registran inversiones, ventas ni movimientos
+del negocio.
+
+Aplica una sola vez, con respaldo previo, **`server/migrations/040-business.sql`**
+después de las migraciones existentes, incluida la 029. Despliega frontend y
+backend juntos. Los negocios se guardan en MySQL y solo los consulta su dueño.
+Una cuenta vinculada no puede eliminarse. El borrado de información del usuario
+incluye sus negocios, cuentas exclusivas e imágenes.
+
+El formulario permite personalizar el icono con el mismo **editor de imágenes**
+de las tarjetas (JPG, PNG o WebP, hasta 5 MB), con correo verificado. La imagen
+se normaliza con el motor existente y se guarda en
+`PROFILE_PHOTO_DIR/<correo-del-usuario>/tarjetas/<uuid>.webp`, nunca en el
+navegador ni en una carpeta compartida de negocios. El negocio y su imagen se
+registran juntos; si falla el registro se revierte. El lápiz de la imagen
+permite reemplazarla después usando las mismas rutas autenticadas.
+
 ## WhatsApp automático del calendario
 
 En **Salud financiera → Calendario → Notificaciones por WhatsApp**, con su ícono,
@@ -594,9 +618,9 @@ La migración solo guarda referencias personales y amplía la cola de limpieza; 
 
 ### Roles y gestión de cuentas
 
-El menú muestra a **Free, VIP y Admin** Salud financiera con indicador **Activo**, y seis módulos con indicador **En proceso**: **Caja del tiempo** (árbol genealógico), **Almacenamiento** (archivos y fotos), **Spoty de Temu** (música propia), **Botánica**, **Gestionar tu negocio** y **Vence la procrastinación**. Cada tarjeta tiene un icono y su indicador arriba a la derecha. Las seis secciones abren una vista previa navegable con descripción, funciones previstas y regreso al menú; todavía no permiten guardar datos ni cargar archivos. Solo Admin ve el panel **Administración → Gestión de cuentas**, a la derecha en escritorio y debajo de las secciones en pantallas pequeñas; el catálogo de imágenes continúa siendo exclusivo de Admin.
+El menú muestra a **Free, VIP y Admin** Salud financiera, **Rutinas** y **Gestionar tu negocio** con indicador **Activo**. **Almacenamiento** está **En mantenimiento** y permite el acceso de Admin; **Caja del tiempo** (árbol genealógico), **Spoty de Temu** (música propia) y **Botánica** muestran **En proceso** y abren vistas previas sin guardar datos. Cada tarjeta tiene un icono y su indicador arriba a la derecha. Solo Admin ve el panel **Administración → Gestión de cuentas**, a la derecha en escritorio y debajo de las secciones en pantallas pequeñas; el catálogo de imágenes continúa siendo exclusivo de Admin.
 
-Los módulos nuevos están organizados en `cajaDelTiempo/frontend/`, `almacenamiento/frontend/`, `spotyDeTemu/frontend/`, `botanica/frontend/`, `gestionarNegocio/frontend/` y `venceLaProcrastinacion/frontend/`, siguiendo la separación por módulo de `saludFinanciera/`. Cada `section.js` define su identidad y contenido inicial. `src/sections/sections.js` mantiene sus referencias para el menú y la navegación; `src/sections/icons.js` y `src/sections/section-preview.js` comparten los iconos y presentación sin duplicarlos. No necesitan tablas ni migraciones MySQL.
+Los módulos nuevos están organizados en `cajaDelTiempo/frontend/`, `almacenamiento/frontend/`, `spotyDeTemu/frontend/`, `botanica/frontend/`, `gestionarNegocio/frontend/` y `venceLaProcrastinacion/frontend/`, siguiendo la separación por módulo de `saludFinanciera/`. Cada `section.js` define su identidad y contenido inicial. `src/sections/sections.js` mantiene sus referencias para el menú y la navegación; `src/sections/icons.js` y `src/sections/section-preview.js` comparten los iconos y presentación sin duplicarlos. Las vistas previas no necesitan migraciones MySQL; los módulos con registro de datos sí requieren las migraciones indicadas en su documentación.
 
 Después de completar la migración 015, respalda la base y ejecuta **una sola vez** `server/migrations/016-user-account-roles.sql` completo en MySQL Workbench (incluye `DELIMITER` para crear el trigger), o con `mysql -u USUARIO_MYSQL -p salud_financiera < server/migrations/016-user-account-roles.sql`. Reinicia `apps` tras compilar el frontend con `npm run build`.
 

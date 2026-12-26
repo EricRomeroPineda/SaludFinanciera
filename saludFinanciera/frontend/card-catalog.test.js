@@ -4,6 +4,9 @@ import { test } from 'node:test'
 
 registerHooks({
   load(url, context, next) {
+    if (url.endsWith('/almacenamiento/frontend/storage.ts')) {
+      return { format: 'module', source: 'export {}', shortCircuit: true }
+    }
     if (url.endsWith('.css?inline') || url.endsWith('.svg')) return { format: 'module', source: 'export default ""', shortCircuit: true }
     return next(url, context)
   },
@@ -19,6 +22,7 @@ const { invalidateCardImages } = await import('./card-catalog-image.js')
 function text(value) {
   if (Array.isArray(value)) return value.map(text).join('')
   if (value?.strings) return value.strings.reduce((output, part, index) => output + part + text(value.values[index]), '')
+  if (value?._$litDirective$) return text(value.values)
   return value == null || typeof value === 'function' ? '' : String(value)
 }
 
@@ -371,15 +375,16 @@ test('management lists roles, protects ID 2 and reports save failures without su
   assert.ok(originalFormData)
 })
 
-test('all roles see upcoming modules while account management stays in the admin sidebar', () => {
+test('all roles see business as active and upcoming modules while account management stays in the admin sidebar', () => {
   for (const role of ['admin', 'vip', 'free']) {
     const markup = text(inicio.renderMenu.call({ user: { role }, renderHeader: () => '' }))
     const sections = markup.slice(markup.indexOf('<nav'), markup.indexOf('</nav>'))
     for (const name of ['Caja del tiempo', 'Almacenamiento', 'Spoty de Temu', 'Botánica', 'Gestionar tu negocio']) {
       assert.ok(sections.includes(name))
     }
-    assert.equal((sections.match(/En proceso/g) || []).length, 5)
-    assert.equal((sections.match(/Ver vista previa →/g) || []).length, 5)
+    assert.equal((sections.match(/En proceso/g) || []).length, 3)
+    assert.equal((sections.match(/Ver vista previa →/g) || []).length, 3)
+    assert.match(sections, /aria-label=Entrar a Gestionar tu negocio/)
     assert.match(sections, /section-status active">Activo/)
     assert.doesNotMatch(sections, /Gestión de cuentas/)
     assert.equal(markup.includes('<aside class="admin-menu"'), role === 'admin')
@@ -392,25 +397,36 @@ test('all roles see upcoming modules while account management stays in the admin
   }
 })
 
-test('each upcoming card opens its module preview and can return to the menu without writes', async (t) => {
+test('each section card opens its own screen or preview and can return to the menu without writes', async (t) => {
   const { upcomingSections } = await import('../../src/sections/sections.js')
   const preview = components.get('section-preview').prototype
   t.mock.method(globalThis, 'fetch', () => assert.fail('Preview must not access the backend'))
   for (const role of ['admin', 'vip', 'free']) {
-    const state = { user: { role }, renderHeader: () => '', activeSection: 'menu' }
+    const state = { user: { id: 7, role }, renderHeader: () => '', activeSection: 'menu' }
     const menu = inicio.renderMenu.call(state)
-    const cards = menu.values.find((value) => Array.isArray(value) && value.length === 5)
+    const cards = menu.values.find((value) => Array.isArray(value) && value.length === upcomingSections.length)
     assert.equal(cards.length, upcomingSections.length)
     cards.forEach((card, index) => {
       card.values.find((value) => typeof value === 'function')()
+      if (upcomingSections[index].maintenance && role !== 'admin') {
+        assert.equal(state.activeSection, 'menu')
+        return
+      }
       assert.equal(state.activeSection, upcomingSections[index].id)
       const screen = inicio.render.call(state)
-      assert.match(text(screen), /<section-preview/)
-      const body = text(preview.render.call({ section: upcomingSections[index] }))
-      assert.ok(body.includes(upcomingSections[index].name))
-      assert.match(body, /Vista previa/)
-      assert.equal((body.match(/Función prevista/g) || []).length, 3)
-      assert.doesNotMatch(body, /<input|<form|<button/)
+      const section = upcomingSections[index]
+      if (section.id === 'business') {
+        const component = screen.values.find((value) => value?.values?.[1]?.strings)
+        assert.match(text(component.values[1]), /<business-home>/)
+        assert.doesNotMatch(text(screen), /<section-preview/)
+      } else if (!section.available && !section.maintenance) {
+        assert.match(text(screen), /<section-preview/)
+        const body = text(preview.render.call({ section }))
+        assert.ok(body.includes(section.name))
+        assert.match(body, /Vista previa/)
+        assert.equal((body.match(/Función prevista/g) || []).length, 3)
+        assert.doesNotMatch(body, /<input|<form|<button/)
+      }
       screen.values.find((value) => typeof value === 'function')()
       assert.equal(state.activeSection, 'menu')
     })

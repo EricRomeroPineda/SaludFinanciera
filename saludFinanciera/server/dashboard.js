@@ -291,6 +291,12 @@ export async function deleteAccount(userId, id) {
     if (loans.length) {
       throw invalid('La cuenta está configurada en un préstamo. Cambia su cuenta sugerida antes de eliminarla.', 409)
     }
+    const [businesses] = await connection.execute(
+      'SELECT id FROM negocio WHERE id_usuario = ? AND id_cuenta_usuario = ? LIMIT 1', [userId, id],
+    )
+    if (businesses.length) {
+      throw invalid('No se puede eliminar una cuenta vinculada a un negocio.', 409)
+    }
 
     await queueRecordImageRemoval(connection, userId, 'account', id)
     await connection.execute('DELETE FROM cuenta WHERE id = ? AND id_usuario = ?', [id, userId])

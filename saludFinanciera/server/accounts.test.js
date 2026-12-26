@@ -101,6 +101,27 @@ test('an account suggested by a loan cannot be deleted with a misleading databas
   assert.equal(rolledBack, true)
 })
 
+test('an account linked to a business cannot be deleted', async (t) => {
+  let rolledBack = false
+  t.mock.method(pool, 'getConnection', async () => ({
+    beginTransaction: async () => {}, release() {},
+    commit: () => assert.fail('Must not delete'),
+    rollback: async () => { rolledBack = true },
+    execute: async (sql, params) => {
+      assert.doesNotMatch(sql, /^DELETE/)
+      if (sql.includes('COUNT(*)')) return [[{ count: 0 }]]
+      if (sql.includes('FROM prestamo')) return [[]]
+      if (sql.includes('FROM negocio')) {
+        assert.deepEqual(params, [7, 2])
+        return [[{ id: 9 }]]
+      }
+      return [[{ id: 2 }]]
+    },
+  }))
+  await assert.rejects(deleteAccount(7, 2), { statusCode: 409, message: 'No se puede eliminar una cuenta vinculada a un negocio.' })
+  assert.equal(rolledBack, true)
+})
+
 test('dashboard computes all-month activity separately from the capped list and detects only eligible card transfers', async (t) => {
   const calls = []
   t.mock.method(pool, 'execute', async (sql, params = []) => {
