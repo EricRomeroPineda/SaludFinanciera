@@ -88,6 +88,17 @@ export class BusinessHome extends LitElement {
     .warning { padding: 14px; border: 1px solid var(--negative, #b42318); border-radius: 9px; }
     .confirmation { display: flex; align-items: flex-start; gap: 10px; }
     .confirmation input { width: auto; margin-top: 4px; }
+    .delete-modal { --ink: #571c1c; --muted: #794343; --surface: #fff7f7; --line: #efb4b4;
+      --negative: #b42318; --green: #b42318;
+      width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+      box-sizing: border-box; padding: 24px; overflow-y: auto;
+      border: 2px solid #d64545; border-radius: 16px; background: #fff1f1; color: var(--ink);
+      box-shadow: 0 24px 80px #50000040; }
+    .delete-modal::backdrop { background: #30000099; }
+    .delete-modal form { margin: 0; padding: 0; border: 0; background: transparent; }
+    .delete-modal h2 { color: #a61b1b; overflow-wrap: anywhere; }
+    .delete-modal .warning { background: #ffe0e0; color: #8b1818; border-color: #df8d8d; }
+    .delete-modal .danger { background: #b42318; color: #fff; border-color: #b42318; }
   `
 
   constructor() {
@@ -125,6 +136,20 @@ export class BusinessHome extends LitElement {
     this.loadVersion = (this.loadVersion || 0) + 1
     this.previewVersion = (this.previewVersion || 0) + 1
     this.clearImage()
+  }
+
+  updated(changed) {
+    if (changed.has('deletionPreview') && this.deletionPreview) {
+      const dialog = this.renderRoot.querySelector('.delete-modal')
+      if (dialog && !dialog.open) dialog.showModal()
+    }
+  }
+
+  closeDeletion() {
+    if (this.saving) return
+    this.renderRoot.querySelector('.delete-modal')?.close()
+    this.deletionPreview = null
+    this.error = ''
   }
 
   async load() {
@@ -325,15 +350,19 @@ export class BusinessHome extends LitElement {
   renderDeletion() {
     const preview = this.deletionPreview
     const accounts = this.accounts.filter((account) => isMoneyAccount(account.type))
-    return html`<form @submit=${this.confirmDeletion} aria-labelledby="delete-business-heading">
+    return html`<dialog class="delete-modal" aria-labelledby="delete-business-heading"
+      aria-describedby="delete-business-warning"
+      @cancel=${(event) => { event.preventDefault(); this.closeDeletion() }}>
+      <form @submit=${this.confirmDeletion}>
       <h2 id="delete-business-heading">¿Seguro que quieres eliminar ${preview.name}?</h2>
-      <p class="warning" role="alert">Esta acción es permanente. Se eliminarán el negocio,
+      <p id="delete-business-warning" class="warning" role="alert">Esta acción es permanente. Se eliminarán el negocio,
         su imagen personalizada y ${preview.accountId ? 'el vínculo con tu cuenta personal.' : 'su cuenta exclusiva.'}
         ${preview.accountId ? 'Tu cuenta personal, su dinero y su historial NO se eliminarán.' : ''}</p>
       <p>${preview.accountId ? 'Saldo de la cuenta personal (no es exclusivo del negocio)' : 'Saldo de la cuenta exclusiva'}:
         <strong>${money(preview.balance)}</strong></p>
       <p>Ganancias: no disponibles. El saldo no equivale a ganancias.</p>
       <p class="muted">${preview.historyNote}</p>
+      ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       <fieldset ?disabled=${this.saving}>
         <label>¿Qué quieres hacer?<select name="mode" required .value=${this.deletionMode}
           @change=${(event) => { this.deletionMode = event.currentTarget.value }}>
@@ -363,7 +392,7 @@ export class BusinessHome extends LitElement {
         <label class="confirmation"><input name="confirm" type="checkbox" required />
           Entiendo qué datos y cuentas se eliminarán y que no se puede deshacer.</label>
         <div class="actions">
-          <button type="button" @click=${() => { this.deletionPreview = null; this.error = '' }}>Cancelar</button>
+          <button type="button" autofocus @click=${this.closeDeletion}>Cancelar</button>
           <button class="danger" type="submit"
             ?disabled=${!this.deletionMode || (this.deletionMode === 'transfer'
               && (!this.reportDownloaded || (!preview.accountId && !accounts.length)))}>
@@ -371,7 +400,8 @@ export class BusinessHome extends LitElement {
           </button>
         </div>
       </fieldset>
-    </form>`
+    </form>
+    </dialog>`
   }
 
   renderDeleteButton(business) {
@@ -498,7 +528,7 @@ export class BusinessHome extends LitElement {
           @click=${this.openForm}>Agregar negocio</button>` : ''}
       </header>
       <p class="intro">Tus negocios y sus cuentas, en un solo lugar.</p>` : ''}
-      ${this.error ? html`<p class="error" role="alert">${this.error}</p>
+      ${this.error && !this.deletionPreview ? html`<p class="error" role="alert">${this.error}</p>
         ${!this.formOpen ? html`<button type="button" @click=${this.load}>Reintentar</button>` : ''}` : ''}
       ${this.notice ? html`<p class="notice" role="status">${this.notice}</p>` : ''}
       ${this.formOpen ? this.renderForm() : ''}

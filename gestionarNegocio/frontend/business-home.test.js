@@ -259,6 +259,34 @@ test('linked personal accounts are explicitly preserved in both deletion choices
   }
 })
 
+test('deletion confirmation uses a red native modal and focuses the safe cancel action', () => {
+  const home = new BusinessHome()
+  home.deletionPreview = deletionPreview()
+  const markup = flatten(home.renderDeletion())
+  assert.match(markup, /<dialog class="delete-modal" aria-labelledby="delete-business-heading"/)
+  assert.match(markup, /aria-describedby="delete-business-warning"/)
+  assert.match(markup, /autofocus[^>]*>Cancelar/)
+  const styles = String(BusinessHome.styles)
+  assert.match(styles, /\.delete-modal\s*\{[^}]*background: #fff1f1;/)
+  assert.match(styles, /\.delete-modal::backdrop/)
+  let opened = 0
+  let closed = 0
+  const dialog = { open: false, showModal() { opened++; this.open = true }, close() { closed++ } }
+  home.renderRoot = { querySelector: () => dialog }
+  home.updated(new Map([['deletionPreview', null]]))
+  assert.equal(opened, 1)
+  home.updated(new Map([['deletionPreview', null]]))
+  assert.equal(opened, 1)
+  home.saving = true
+  home.closeDeletion()
+  assert.equal(closed, 0)
+  assert.ok(home.deletionPreview)
+  home.saving = false
+  home.closeDeletion()
+  assert.equal(closed, 1)
+  assert.equal(home.deletionPreview, null)
+})
+
 test('deletion preview bypasses cache and ignores a response after leaving the business', async (t) => {
   let finish
   t.mock.method(globalThis, 'fetch', async (path, options) => {
