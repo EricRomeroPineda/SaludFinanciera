@@ -163,7 +163,8 @@ test('opening a business exposes deletion with two choices and an explicit finan
   assert.match(markup, /Transferir a cuenta personal y descargar reporte/)
   assert.match(markup, /Eliminar sin conservar registros/)
   assert.match(markup, /Ganancias: no disponibles/)
-  assert.match(markup, /nombre exacto/)
+  assert.match(markup, /Escribe aceptar para confirmar la eliminación/)
+  assert.match(markup, /pattern="aceptar"/)
   home.deletionMode = 'discard'
   assert.match(flatten(home.render()), /Se descartará el saldo de \$125\.50 sin transferirlo/)
   home.deletionMode = 'transfer'
@@ -306,7 +307,7 @@ test('deletion preview bypasses cache and ignores a response after leaving the b
 
 test('discard sends explicit confirmation and the displayed balance before removing the business', async (t) => {
   t.mock.method(globalThis, 'FormData', function () {
-    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda' })[key] ?? null }
+    return { get: (key) => ({ confirm: 'on', confirmationText: 'aceptar' })[key] ?? null }
   })
   const methods = []
   t.mock.method(globalThis, 'fetch', async (path, options) => {
@@ -314,7 +315,7 @@ test('discard sends explicit confirmation and the displayed balance before remov
     if (options.method === 'DELETE') {
       assert.equal(path, '/api/businesses/9')
       assert.deepEqual(JSON.parse(options.body), {
-        mode: 'discard', confirm: true, confirmName: 'Mi tienda',
+        mode: 'discard', confirm: true, confirmationText: 'aceptar',
         expectedBalance: '125.50', expectedAccountId: null, accountId: null,
       })
       return new Response(JSON.stringify({ ok: true, personalAccountPreserved: false }))
@@ -337,7 +338,7 @@ test('discard sends explicit confirmation and the displayed balance before remov
 
 test('transfer requires the downloaded report and includes the selected personal account', async (t) => {
   t.mock.method(globalThis, 'FormData', function () {
-    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda', reportSaved: 'on', accountId: '12' })[key] }
+    return { get: (key) => ({ confirm: 'on', confirmationText: 'aceptar', reportSaved: 'on', accountId: '12' })[key] }
   })
   let requests = 0
   t.mock.method(globalThis, 'fetch', async (_, options) => {
@@ -364,7 +365,7 @@ test('transfer requires the downloaded report and includes the selected personal
 
 test('a stale balance requires a new preview instead of silently retrying deletion', async (t) => {
   t.mock.method(globalThis, 'FormData', function () {
-    return { get: (key) => ({ confirm: 'on', confirmName: 'Mi tienda' })[key] }
+    return { get: (key) => ({ confirm: 'on', confirmationText: 'aceptar' })[key] }
   })
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
     error: 'El saldo cambió. Vuelve a abrir la confirmación.',

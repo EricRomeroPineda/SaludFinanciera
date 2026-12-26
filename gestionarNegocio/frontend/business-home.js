@@ -321,7 +321,7 @@ export class BusinessHome extends LitElement {
     }
     const preview = this.deletionPreview
     const input = {
-      mode: this.deletionMode, confirm: true, confirmName: form.get('confirmName'),
+      mode: this.deletionMode, confirm: true, confirmationText: form.get('confirmationText'),
       expectedBalance: preview.balance, expectedAccountId: preview.accountId,
       accountId: form.get('accountId'),
     }
@@ -388,7 +388,8 @@ export class BusinessHome extends LitElement {
           ${preview.accountId ? 'La cuenta personal y todos sus registros se conservarán.'
             : `Se descartará el saldo de ${money(preview.balance)} sin transferirlo. No podrás recuperarlo desde la aplicación.`}
         </p>` : ''}
-        <label>Escribe el nombre exacto del negocio<input name="confirmName" required autocomplete="off" /></label>
+        <label>Escribe aceptar para confirmar la eliminación<input name="confirmationText" required
+          pattern="aceptar" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
         <label class="confirmation"><input name="confirm" type="checkbox" required />
           Entiendo qué datos y cuentas se eliminarán y que no se puede deshacer.</label>
         <div class="actions">

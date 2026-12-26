@@ -126,7 +126,7 @@ export async function deleteBusiness(userId, id, input) {
     const [users] = await connection.execute('SELECT id FROM usuario WHERE id = ? FOR UPDATE', [userId])
     if (!users.length) throw invalid('No se encontró el usuario.', 404)
     const preview = await getBusinessDeletionPreview(userId, id, connection, true)
-    if (input.confirmName !== preview.name) throw invalid('Escribe el nombre exacto del negocio para confirmar.')
+    if (input.confirmationText !== 'aceptar') throw invalid('Escribe aceptar para confirmar la eliminación.')
     if (input.expectedBalance !== preview.balance
       || input.expectedAccountId !== preview.accountId) {
       throw invalid('El saldo o la cuenta cambió. Vuelve a abrir la confirmación antes de eliminar.', 409)

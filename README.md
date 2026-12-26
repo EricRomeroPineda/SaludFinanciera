@@ -33,8 +33,8 @@ confirmación de borrado sin activar la tarjeta. El icono del tipo de negocio
 acompaña su texto y se mantiene aunque haya una imagen personalizada.
 El borrado también está disponible dentro del negocio.
 **Eliminar negocio** consulta el saldo actual y muestra una
-confirmación irreversible en un modal de tonos rojos, con el nombre exacto del
-negocio. El modal bloquea la interacción con el fondo; Cancelar o Escape lo cierra,
+confirmación irreversible en un modal de tonos rojos que pide escribir `aceptar`
+en minúsculas. El modal bloquea la interacción con el fondo; Cancelar o Escape lo cierra,
 excepto mientras se procesa el borrado. Hay dos opciones:
 transferir todo el saldo de la cuenta exclusiva a una cuenta personal de débito,
 nómina o efectivo y descargar un reporte, o eliminar sin conservar registros ni

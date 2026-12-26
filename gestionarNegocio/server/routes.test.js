@@ -219,7 +219,7 @@ test('business routes authenticate before reading input and allow the bounded im
   }
 
   const deletionInput = (changes = {}) => ({
-    confirm: true, mode: 'discard', confirmName: 'Mi tienda',
+    confirm: true, mode: 'discard', confirmationText: 'aceptar',
     expectedBalance: '125.50', expectedAccountId: null, ...changes,
   })
 
@@ -301,7 +301,9 @@ test('business routes authenticate before reading input and allow the bounded im
       await assert.rejects(deleteBusiness(7, 9, input), { statusCode: 400 })
     }
     assert.equal(state.statements.length, 0)
-    await assert.rejects(deleteBusiness(7, 9, deletionInput({ confirmName: 'Otra tienda' })), { statusCode: 400 })
+    for (const confirmationText of ['', 'Mi tienda', 'ACEPTAR', 'aceptar ']) {
+      await assert.rejects(deleteBusiness(7, 9, deletionInput({ confirmationText })), { statusCode: 400 })
+    }
     await assert.rejects(deleteBusiness(7, 9, deletionInput({ expectedBalance: '125.49' })), { statusCode: 409 })
     await assert.rejects(deleteBusiness(7, 9, deletionInput({ expectedAccountId: 12 })), { statusCode: 409 })
     assert.equal(state.committed, false)
