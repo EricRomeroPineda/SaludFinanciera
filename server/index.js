@@ -34,6 +34,7 @@ import { handleWhatsAppWebhook } from './whatsapp-webhook.js'
 import { handleBusinessRoute } from '../gestionarNegocio/server/routes.js'
 import { handleCacheVersionRoute } from './cache-versions.js'
 import { startMonthlyCloseWorker } from '../saludFinanciera/server/monthly-close.js'
+import { logGeminiConfiguration } from './gemini.js'
 
 const port = Number(process.env.API_PORT || 3001)
 const host = process.env.API_HOST || '127.0.0.1'
@@ -203,6 +204,7 @@ export const server = createServer(async (request, response) => {
 })
 
 async function start() {
+  logGeminiConfiguration()
   validateSessionSecret()
   const connection = await pool.getConnection()
   try {

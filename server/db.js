@@ -1,4 +1,4 @@
-import 'dotenv/config'
+import './environment.js'
 import mysql from 'mysql2/promise'
 
 export const databaseConfig = {

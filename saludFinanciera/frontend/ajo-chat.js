@@ -314,7 +314,9 @@ export class AjoChat extends LitElement {
       const saved = sessionStorage.getItem(this.storageKey())
       const parsed = saved ? JSON.parse(saved) : null
       if (Array.isArray(parsed?.messages)) {
-        this.messages = parsed.messages.filter((message) => !message.pending).slice(-80)
+        this.messages = parsed.messages.filter((message) => !message.pending && !message.transientAi
+          && !(message.role === 'assistant' && !message.data
+            && /Ajo conservó la respuesta local/.test(message.text))).slice(-80)
         this.showOptions = parsed.showOptions !== false
         this.context = parsed.context || {}
       }
@@ -336,7 +338,7 @@ export class AjoChat extends LitElement {
     }
     try {
       sessionStorage.setItem(this.storageKey(), JSON.stringify({
-        messages: this.messages.slice(-80),
+        messages: this.messages.filter((message) => !message.transientAi).slice(-80),
         showOptions: this.showOptions,
         context: this.context,
       }))
@@ -487,6 +489,7 @@ export class AjoChat extends LitElement {
     if (this.busy) return
     const version = this.conversationVersion
     const sessionId = this.sessionId
+    this.messages = this.messages.filter((item) => !item.transientAi)
     if (message) this.addMessage({ role: 'user', text: message })
     else if (label) this.addMessage({ role: 'user', text: label })
     this.showOptions = false
@@ -522,7 +525,7 @@ export class AjoChat extends LitElement {
       if (result.gemini?.status === 'ready') {
         this.addMessage({ role: 'assistant', text: result.gemini.message, gesture: 'greet' })
       } else if (result.gemini?.message) {
-        this.addMessage({ role: 'assistant', text: result.gemini.message, gesture: 'greet' })
+        this.addMessage({ role: 'assistant', text: result.gemini.message, gesture: 'retry', transientAi: true })
       }
     } catch (error) {
       if (version !== this.conversationVersion || sessionId !== this.sessionId) return

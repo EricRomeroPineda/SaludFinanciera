@@ -1,4 +1,7 @@
 import { pool } from './db.js'
+import { randomUUID } from 'node:crypto'
+
+const runtimeId = randomUUID()
 
 export async function cachedAdvice(userId, generate) {
   const connection = await pool.getConnection()
@@ -13,11 +16,20 @@ export async function cachedAdvice(userId, generate) {
     )
     const cached = rows[0]
     const saved = typeof cached.payload === 'string' ? JSON.parse(cached.payload) : cached.payload
-    if (saved?.version === 3 && Number(cached.expiresAt) > Date.now()) {
+    if (saved?.version === 4 && saved.runtimeId === runtimeId && saved.status === 'ready'
+      && Number(cached.expiresAt) > Date.now()) {
       await connection.commit()
       return { ...saved, expiresAt: Number(cached.expiresAt), cached: true }
     }
-    const payload = { ...await generate(), version: 3 }
+    const payload = { ...await generate(), version: 4, runtimeId }
+    if (payload.status !== 'ready') {
+      await connection.execute(
+        'UPDATE ajo_consejo_cache SET respuesta = ?, vence_ms = ? WHERE id_usuario = ?',
+        [null, 0, userId],
+      )
+      await connection.commit()
+      return { ...payload, expiresAt: Date.now() + 30000, cached: false }
+    }
     const expiresAt = Date.now() + 30 * 60 * 1000
     await connection.execute(
       'UPDATE ajo_consejo_cache SET respuesta = ?, vence_ms = ? WHERE id_usuario = ?',

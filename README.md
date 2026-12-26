@@ -359,6 +359,80 @@ El icono de papelera **Borrar conversación** del encabezado pide confirmación 
 
 El modelo de Gemini se configura en el entorno privado de Node con `GEMINI_MODEL` (por defecto `gemini-2.5-flash`; admite el nombre con o sin `models/`). Un HTTP 404 puede indicar que ese modelo no existe o no está disponible para la clave: consulta los modelos accesibles a tu proyecto, elige uno compatible con `generateContent`, actualiza `GEMINI_MODEL` y reinicia el backend. Cambiar el mensaje de error no restablece el acceso al proveedor. Los HTTP 401/403 requieren revisar autenticación/permisos y el 429 indica cuota o límite de solicitudes; Ajo conserva la respuesta local en esos casos. No compartas la clave ni la guardes en archivos de ejemplo o en Git.
 
+#### Diagnostico de Gemini con systemd
+
+El backend carga el `.env` de la raiz del proyecto mediante una ruta absoluta
+relativa a `server/environment.js`, antes de crear la conexion a MySQL o usar
+Gemini. Conserva la precedencia habitual: una variable ya definida por el proceso
+(incluidos `Environment=`, `EnvironmentFile=` o `node --env-file`) prevalece sobre
+el archivo. No sobrescribe claves ni cambia credenciales automaticamente.
+`GOOGLE_API_KEY` no se usa como sustituto y nunca reemplaza `GEMINI_API_KEY`.
+No se exige un prefijo de clave: se aceptan tambien claves que empiezan por `AQ`.
+
+La integracion usa REST nativo, no Vertex AI ni un SDK con seleccion automatica
+de credenciales: `POST https://generativelanguage.googleapis.com/v1beta/models/<modelo>:generateContent`,
+con `x-goog-api-key` y `trim()`, sin clave en la URL ni `Authorization: Bearer`.
+El exito de `GET /models` no demuestra el acceso a `generateContent`.
+
+Despues de actualizar los archivos, ejecuta en Ubuntu:
+
+```sh
+cd ~/Documentos/Apps
+node --test server/environment.test.js server/gemini.test.js server/ajo-advice-cache.test.js server/ajo.test.js saludFinanciera/frontend/ajo-chat.test.js
+npm run build
+node server/check-gemini.js
+sudo systemctl show apps -p User -p WorkingDirectory -p EnvironmentFiles -p FragmentPath -p DropInPaths -p MainPID
+sudo systemctl restart apps
+sudo systemctl status apps --no-pager
+sudo journalctl -u apps --since "5 minutes ago" --no-pager | grep -F '[GEMINI]'
+```
+
+`check-gemini.js` envia unicamente una instruccion sintetica para responder OK,
+usa el modelo y el cliente de produccion, no necesita MySQL y no imprime el texto
+generado. Consume una solicitud del proveedor. La prueba desde la terminal usa
+el entorno de esa terminal, NO el de `apps`; comprueba tambien una consulta nueva
+en Ajo y revisa sus logs. Una respuesta local correcta no demuestra exito de IA:
+busca `result: "ready"` / `"httpStatus":200` en `[GEMINI] generateContent`.
+
+Al arrancar, `[GEMINI] configuration` informa de la ruta del `.env`, si se cargo,
+el directorio de trabajo, el modelo, la fuente de la clave y banderas booleanas.
+`inheritedKeyOverridesFile: true` confirma que una clave heredada difiere de la
+del archivo. `googleApiKeyPresent` informa de una variable adicional, pero
+`googleApiKeyUsed` siempre es falso. No se imprimen claves, fragmentos, hashes,
+longitudes, prompts, respuestas ni datos financieros.
+
+Si hay un conflicto de fuentes, revisa **localmente y sin compartir su contenido**
+la unidad/drop-ins y sus `EnvironmentFile` indicados por `systemctl show`.
+Si quieres que la unica fuente de la clave sea el `.env` del proyecto (y este
+contiene tu clave vigente), puedes agregar con `sudo systemctl edit apps`:
+
+```ini
+[Service]
+UnsetEnvironment=GEMINI_API_KEY
+```
+
+Esto retira del proceso la variable definida por systemd para que la cargue el
+archivo; no modifica el archivo ni su clave. Si `ExecStart` inyecta otra clave con
+`env` o `node --env-file`, corrige esa fuente tambien. Si el directorio de trabajo
+es incorrecto, configura `WorkingDirectory` con la ruta absoluta real del proyecto.
+Tras editar una unidad: `sudo systemctl daemon-reload` y
+`sudo systemctl restart apps`. No publiques `systemctl cat`, `Environment`,
+`/proc/.../environ` ni el `.env`: pueden contener secretos.
+
+Cada generacion registra referencia local, modelo, estado HTTP y los codigos
+estructurados reconocidos de Google (`UNAUTHENTICATED`, `API_KEY_INVALID`,
+`CREDENTIALS_MISSING`, restricciones o cuota). El mensaje libre y los metadatos
+de Google no se imprimen porque pueden repetir credenciales o informacion de la
+solicitud. Errores de red, tiempo agotado, JSON invalido y respuesta vacia se
+distinguen del HTTP 401; no se convierten artificialmente en autenticacion fallida.
+
+Los consejos exitosos conservan su cache de 30 minutos, invalidada al reiniciar
+el backend. Los fallos no se guardan ni se reutilizan; el frontend reintenta los
+consejos a los 30 segundos. Se ignoran registros anteriores de la cache sin
+requerir borrar tablas ni aplicar SQL. Los avisos temporales de IA no se restauran
+como estado actual desde `sessionStorage`; las respuestas financieras locales se
+mantienen. Recarga el navegador despues de desplegar el frontend actualizado.
+
 Ajo aparece en las pantallas con sesión iniciada; su botón abre un chat que conserva el hilo en `sessionStorage` durante la pestaña y lo borra al cerrar sesión. Acepta texto libre u opciones rápidas. El backend usa siempre la sesión actual, solo permite operaciones de la cuenta del usuario y guarda gastos únicamente después de una confirmación. Las confirmaciones de gasto usan una clave persistida para no duplicar movimientos al pulsar dos veces; las evidencias se asocian mediante las rutas existentes, que vuelven a verificar permisos.
 
 Ajo reutiliza los servicios de Panorama/Cuentas, Calendario, Metas y Deudores. “¿Cuánto dinero tengo?” separa efectivo y débito, ahorro apartado, deuda de tarjetas y crédito disponible; un saldo desconocido aparece como dato pendiente, no como cero. Conserva la cuenta, los filtros y el periodo durante la conversación: prueba “¿Cuánto tengo en BBVA?”, elige una cuenta por su nombre si hay varias, continúa con “¿Y cuánto gasté de esa cuenta esta quincena?” y “Muéstrame el gasto más grande”. Puedes cambiar entre Mis datos y Familiar (solo consulta); cada petición familiar vuelve a comprobar la membresía, y no permite clasificar ni pagar movimientos ajenos.
@@ -832,7 +906,7 @@ Requiere el esquema previo de la aplicación y **MySQL 8.0.16 o posterior**, par
    CARD_IMAGE_DIR=/run/media/lenovoserver/discoDuro/Servidor/Admin/seguro de vida
    ```
 
-   El servidor carga `.env` desde su directorio de trabajo. Si defines la variable en una unidad de systemd en lugar de `.env`, usa `Environment="CARD_IMAGE_DIR=/run/media/lenovoserver/discoDuro/Servidor/Admin/seguro de vida"`. Los espacios pertenecen al nombre de carpeta; no los escapes dentro de `.env`. La aplicación no crea automáticamente esta carpeta ni usa una ubicación alternativa: un montaje ausente o permisos insuficientes se notifican al administrador. En Linux se comprueba además el montaje del disco de la ruta predeterminada.
+   El servidor carga `.env` desde la raíz del proyecto, independientemente del directorio de trabajo, sin sobrescribir variables heredadas. Si defines la variable en una unidad de systemd en lugar de `.env`, usa `Environment="CARD_IMAGE_DIR=/run/media/lenovoserver/discoDuro/Servidor/Admin/seguro de vida"`. Los espacios pertenecen al nombre de carpeta; no los escapes dentro de `.env`. La aplicación no crea automáticamente esta carpeta ni usa una ubicación alternativa: un montaje ausente o permisos insuficientes se notifican al administrador. En Linux se comprueba además el montaje del disco de la ruta predeterminada.
 
    Para impedir también que `apps` arranque sin ese disco, puedes añadir mediante `sudo systemctl edit apps`:
 

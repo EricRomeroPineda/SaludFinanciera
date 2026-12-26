@@ -6,6 +6,7 @@ import { readImage } from './evidence.js'
 import { saveMovementInTransaction, classifyExpense } from '../saludFinanciera/server/movements.js'
 import { getAjoGeminiContext, processAjoMessage } from '../saludFinanciera/server/ajo-service.js'
 import { getAjoSuggestion, answerAjoFinance, loadAjoSnapshot, compareAjoFortnights } from '../saludFinanciera/server/ajo-finance.js'
+import { generateGeminiContent, geminiConfiguration } from './gemini.js'
 
 function invalid(message, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode })
@@ -96,13 +97,9 @@ function runLocalOcr(image) {
 }
 
 async function geminiGuidance(context) {
-  const key = process.env.GEMINI_API_KEY?.trim()
+  const { key } = geminiConfiguration()
   if (!key) {
     return { status: 'unconfigured', message: 'GEMINI_API_KEY no está configurada; Ajo respondió con el procesamiento local.' }
-  }
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim().replace(/^models\//, '')
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model)) {
-    throw invalid('GEMINI_MODEL no es válido. Configura únicamente el nombre del modelo, sin URL. Ajo respondió localmente.', 502)
   }
   let prompt = context.indicators
     ? `Escribe exactamente tres consejos breves en español, uno por línea, sin numeración, máximo 90 caracteres cada uno, para un asistente financiero llamado Ajo. Basate exclusivamente en estas señales generales: ${JSON.stringify(context.indicators)}. Son registros incompletos, no la situación financiera completa. Usa tono amable y prudente; no afirmes "vas muy bien" sin evidencia ni inventes importes, categorías, fechas o datos personales. No digas "ingresos pendientes": la ausencia de ingresos registrados no significa que no haya movimientos ni que falte un cobro. Si solo hay gastos, comenta sobre esos gastos y aclara que no puedes comparar contra ingresos registrados; no pidas registrar ingresos ficticios ni concluyas que gasta demasiado. No saludes ni simules estar observando en tiempo real.`
@@ -111,39 +108,9 @@ async function geminiGuidance(context) {
   if (context.indicators) prompt += context.indicators.records === 'present'
     ? ' Hay movimientos suficientes para emitir un análisis parcial AHORA. Está prohibido pedir información, hacer preguntas al usuario o solicitar registrar ingresos, gastos, categorías, fechas o historial. No condiciones el análisis a completar datos ni conviertas los faltantes en el tema del mensaje. Trabaja exclusivamente con las señales disponibles; expresa conclusiones como relativas a lo registrado, no a toda su situación real.'
     : ' No hay movimientos ni en el mes actual ni en el anterior. Solo en este caso puedes sugerir registrar el primer movimiento para obtener un análisis; no inventes una evaluación.'
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: context.indicators ? 1024 : 100, temperature: 0.3 },
-    }),
-    signal: AbortSignal.timeout(8000),
+  const text = await generateGeminiContent(prompt, {
+    maxOutputTokens: context.indicators ? 1024 : 100, temperature: 0.3,
   })
-  if (!response.ok) {
-    let badRequestMessage = 'Gemini rechazó la solicitud (HTTP 400). Revisa que GEMINI_MODEL admita generateContent y esta configuración de generación; verifica también GEMINI_API_KEY y las condiciones de uso del proyecto.'
-    if (response.status === 400 && response.headers.get('content-type')?.includes('application/json')) {
-      const payload = await response.json()
-      const reasons = Array.isArray(payload.error?.details)
-        ? payload.error.details.map((detail) => detail?.reason) : []
-      if (reasons.includes('API_KEY_INVALID') || reasons.includes('API_KEY_EXPIRED')) {
-        badRequestMessage = 'Gemini rechazó la clave de API (HTTP 400). Reemplaza GEMINI_API_KEY por una clave vigente de Google AI Studio y reinicia el backend.'
-      }
-    }
-    const messages = {
-      400: badRequestMessage,
-      401: 'Gemini rechazó la autenticación (HTTP 401). Revisa GEMINI_API_KEY en el servidor y reinicia el backend.',
-      403: 'Gemini denegó el acceso (HTTP 403). Revisa los permisos, las restricciones de la clave y la disponibilidad del servicio para tu proyecto.',
-      404: `El modelo «${model}» no se encontró o no está disponible para tu clave (HTTP 404). Configura GEMINI_MODEL con un modelo que tu clave permita usar con generateContent y reinicia el backend.`,
-      429: 'Gemini alcanzó su cuota o límite de solicitudes (HTTP 429). Revisa la cuota del proyecto o inténtalo más tarde.',
-    }
-    const error = new Error(`${messages[response.status] || `Gemini no está disponible en este momento (HTTP ${response.status}).`} Ajo conservó la respuesta local; puedes seguir consultando tus finanzas.`)
-    error.statusCode = 502
-    throw error
-  }
-  const payload = await response.json()
-  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join(' ').trim()
-  if (!text) throw Object.assign(new Error('Gemini devolvió una respuesta vacía; Ajo conservó la respuesta local.'), { statusCode: 502 })
   return { status: 'ready', message: text.slice(0, 500) }
 }
 

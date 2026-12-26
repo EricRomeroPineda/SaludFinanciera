@@ -31,6 +31,49 @@ function state(changes = {}) {
   }
 }
 
+test('restoring chat removes obsolete provider warnings without discarding local financial answers', (t) => {
+  const saved = {
+    messages: [
+      { id: 'local', role: 'assistant', text: 'Respuesta local conservada.', data: { intent: 'balance' } },
+      { id: 'old', role: 'assistant', text: 'Gemini rechazó la autenticación (HTTP 401). Ajo conservó la respuesta local; puedes seguir consultando tus finanzas.' },
+      { id: 'transient', role: 'assistant', text: 'Aviso temporal', transientAi: true },
+    ],
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  let persisted
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: () => JSON.stringify(saved),
+    setItem: (_, value) => { persisted = JSON.parse(value) },
+  } })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original)
+    else delete globalThis.sessionStorage
+  })
+  const chat = state()
+  chat.restoreConversation()
+  assert.deepEqual(chat.messages.map((message) => message.id), ['local'])
+  chat.messages.push({ id: 'new', role: 'assistant', text: 'Fallo nuevo', transientAi: true })
+  chat.persistConversation()
+  assert.deepEqual(persisted.messages.map((message) => message.id), ['local'])
+})
+
+test('a new Gemini attempt replaces transient errors while preserving financial replies', async (t) => {
+  let aiStatus = 'error'
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    intent: 'balance', message: 'Respuesta financiera local.', available: 2000,
+    gemini: { status: aiStatus, message: aiStatus === 'error' ? 'Fallo temporal de IA' : 'Consejo actualizado' },
+  })))
+  const chat = state({ useGemini: true })
+  await chat.sendMessage('Consulta sintetica')
+  assert.equal(chat.messages.filter((message) => message.transientAi).length, 1)
+  assert.ok(chat.messages.some((message) => message.data?.available === 2000))
+  aiStatus = 'ready'
+  await chat.sendMessage('Otra consulta sintetica')
+  assert.equal(chat.messages.filter((message) => message.transientAi).length, 0)
+  assert.equal(chat.messages.filter((message) => message.data?.available === 2000).length, 2)
+  assert.ok(chat.messages.some((message) => message.text === 'Consejo actualizado'))
+})
+
 test('monthly rating displays the evaluated month, score color, saved date and next evaluation', () => {
   const rating = { month: '2026-11', score: 20, income: '1000', expenses: '800', evaluatedAt: '2026-11-30 12:00:00',
     nextEvaluation: '2026-12-31', days: 31 }
